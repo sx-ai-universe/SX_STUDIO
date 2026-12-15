@@ -158,7 +158,7 @@ export function SilenceCut() {
   );
 }
 
-function Slider({ label, v, set, min, max, step, fmt, hint }: { label: string; v: number; set: (n: number) => void; min: number; max: number; step: number; fmt: (v: number) => string; hint: string }) {
+export function Slider({ label, v, set, min, max, step, fmt, hint }: { label: string; v: number; set: (n: number) => void; min: number; max: number; step: number; fmt: (v: number) => string; hint: string }) {
   return (
     <label className="flex items-center gap-2" title={hint}>
       <span className="w-32 shrink-0 text-muted">{label}</span>
@@ -168,11 +168,11 @@ function Slider({ label, v, set, min, max, step, fmt, hint }: { label: string; v
   );
 }
 
-function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+export function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return <div className="rounded-xl bg-chip py-2"><div className="text-xs text-muted">{label}</div><div className={`text-lg font-semibold tabular-nums ${accent ? "text-red-300" : ""}`}>{value}</div></div>;
 }
 
-function CutWave({ wave, duration, cuts, on, time, onSeek }: { wave: Waveform | null; duration: number; cuts: [number, number][]; on: boolean[]; time: number; onSeek: (t: number) => void }) {
+export function CutWave({ wave, duration, cuts, on, time, onSeek }: { wave: Waveform | null; duration: number; cuts: [number, number][]; on: boolean[]; time: number; onSeek: (t: number) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current;

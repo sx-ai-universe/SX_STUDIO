@@ -22,7 +22,8 @@ from sx_engine.ai.llm import runtime as llm
 from sx_engine.core.jobs import jobs
 from sx_engine.captions import cues as cap_cues
 from sx_engine.captions import store as captions
-from sx_engine.edit import audio_clean, silence_cut
+from sx_engine.edit import audio_clean, auto_cut, silence_cut
+from sx_engine.media import derive as media_derive
 from sx_engine.media.library import cache_of
 from sx_engine.media import ff as media_ff
 from sx_engine.media import library
@@ -191,6 +192,24 @@ class AudioPreview(AudioJob):
     start: float = Field(0, ge=0)
     duration: float = Field(10, gt=0, le=30)
     bypass: bool = False
+
+
+class AutoCutAnalyze(BaseModel):
+    asset_id: str = Field(max_length=36)
+    language: Literal["auto", "bn", "en"] = "bn"
+    model_id: str | None = Field(None, max_length=60)
+    noise_db: float = Field(-35, ge=-80, le=-10)
+    min_silence: float = Field(0.6, ge=0.1, le=10)
+    padding: float = Field(0.15, ge=0, le=2)
+    pauses: bool = True
+    retakes: bool = True
+    fillers: bool = True
+    stutters: bool = False
+
+
+class AutoCutXml(BaseModel):
+    asset_id: str = Field(max_length=36)
+    cuts: list[list[float]] = Field(max_length=5000)
 
 
 class CueRender(BaseModel):
@@ -568,6 +587,40 @@ def create_app() -> FastAPI:
                 return silence_cut.render(p, info, cuts, out, rec["encoding"], hw_decode=rec["decoding"]["hardware"],
                                           on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled)
             return jobs.submit("silence-cut", f"Cut silences from {p.name}", run, target=f"cut:{body.asset_id}").to_dict()
+        return _cap_errors(go)
+
+    # ---------------- Auto Cut (Phase 7) ----------------
+    @app.post("/edit/autocut/analyze", dependencies=auth)
+    def autocut_analyze(body: AutoCutAnalyze) -> dict:
+        rec = _recommendation()
+
+        def go():
+            p, info, a, mid, get = captions.transcriber(body.asset_id, rec, body.language, body.model_id)
+
+            def run(job):
+                r = get(job)
+                job.update(0.97, "Finding pauses and retakes…")
+                sil = media_derive.silence(p, info, body.noise_db, body.min_silence)["silences"] if body.pauses else []
+                plan = auto_cut.build_plan(r["segments"], sil, float(info["duration"]), padding=body.padding,
+                                           use_pauses=body.pauses, use_retakes=body.retakes, use_fillers=body.fillers,
+                                           use_stutters=body.stutters)
+                return {**plan, "model_id": mid, "transcript_reused": bool(r.get("reused"))}
+            return jobs.submit("auto-cut", f"Auto Cut plan for {p.name}", run, target=f"autocut:{body.asset_id}").to_dict()
+        return _cap_errors(go)
+
+    @app.post("/edit/autocut/xml", dependencies=auth)
+    def autocut_xml(body: AutoCutXml) -> dict:
+        def go():
+            p, info, a = captions._source(body.asset_id)
+            if info.get("kind") not in ("video", "audio"):
+                raise ValueError("Only video or audio can be cut.")
+            dur = float(info["duration"])
+            keeps = silence_cut.keeps_from_cuts(silence_cut.validate_cuts(body.cuts, dur), dur)
+            stem = f"{Path(a.name or a.path).stem} - auto cut"
+            out = captions.unique_path(settings.exports_dir, stem, ".xml")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(auto_cut.premiere_xml(p, info, keeps, stem), encoding="utf-8")
+            return {"output": str(out), "pieces": len(keeps)}
         return _cap_errors(go)
 
     # ---------------- Audio Studio (Phase 7) ----------------

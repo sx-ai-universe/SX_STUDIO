@@ -102,9 +102,9 @@ def remove(track_id: str) -> None:
 
 
 # ---------------- create ----------------
-def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str | None = None,
-               max_chars: int = 42) -> Job:
-    """Background job: Whisper transcription (word timings) → readable caption lines → saved track."""
+def transcriber(asset_id: str, rec: dict, language: str = "auto", model_id: str | None = None):
+    """Validate and return (source path, info, asset, model id, get) where get(job) gives Whisper's result with word
+    timings, cached per file / model / language so a second use (captions, Auto Cut) does not run Whisper again."""
     p, info, a = _source(asset_id)
     if not info.get("has_audio"):
         raise ValueError("This file has no audio to transcribe.")
@@ -118,17 +118,27 @@ def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str |
         mid, device, ct = model_id, t["device"], t["compute_type"]
     else:
         mid, device, ct = asr.pick_model(rec)
-
     cache = cache_of(asset_id) / f"transcript-{mid}-{language}-{a.fingerprint or 'x'}.json"
 
-    def run(job: Job) -> dict:
-        if cache.exists():  # same file, model and language: reuse Whisper's result instead of running it again
+    def get(job: Job) -> dict:
+        if cache.exists():
             r = json.loads(cache.read_text(encoding="utf-8"))
             r["reused"] = True
-        else:
-            r = asr._transcribe(job, p, mid, device, ct, asr.LANGS[language])
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            cache.write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
+            return r
+        r = asr._transcribe(job, p, mid, device, ct, asr.LANGS[language])
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
+        return r
+    return p, info, a, mid, get
+
+
+def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str | None = None,
+               max_chars: int = 42) -> Job:
+    """Background job: Whisper transcription (word timings) → readable caption lines → saved track."""
+    p, info, a, mid, get = transcriber(asset_id, rec, language, model_id)
+
+    def run(job: Job) -> dict:
+        r = get(job)
         job.update(0.99, "Splitting into caption lines…")
         cues = C.build(r["segments"], max_chars=max_chars)
         track = _save_new(asset_id, cues, f"{r['language'].upper()} captions ({mid.replace('whisper-', '')})", "whisper",

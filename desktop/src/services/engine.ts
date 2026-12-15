@@ -147,6 +147,12 @@ export type SilencePlan = {
   cuts: [number, number][]; silences: [number, number][]; removed_seconds: number; new_duration: number; cut_count: number;
 };
 
+export type AutoCutPlan = {
+  duration: number; words: number; counts: Record<string, number>; removed_seconds: number; new_duration: number; cut_count: number;
+  model_id: string; transcript_reused: boolean;
+  cuts: { start: number; end: number; reason: string; text: string }[];
+};
+
 export type CuePos = { x: number; y: number; w: number; h: number; notdef: number };
 
 /** One caption drawn by SX Engine exactly as the export draws it, for a frame of w x h. Caller revokes the URL. */
@@ -330,6 +336,10 @@ export const Engine = {
     api<{ original: Loudness; processed: Loudness; target: number | null }>("/audio/measure", { method: "POST", body: JSON.stringify({ asset_id: assetId, settings }) }),
   renderAudio: (assetId: string, settings: AudioSettings) =>
     api<JobInfo>("/audio/render", { method: "POST", body: JSON.stringify({ asset_id: assetId, settings }) }),
+  analyzeAutoCut: (body: { asset_id: string; language: string; model_id?: string | null; noise_db: number; min_silence: number; padding: number; pauses: boolean; retakes: boolean; fillers: boolean; stutters: boolean }) =>
+    api<JobInfo>("/edit/autocut/analyze", { method: "POST", body: JSON.stringify(body) }),
+  autoCutXml: (assetId: string, cuts: [number, number][]) =>
+    api<{ output: string; pieces: number }>("/edit/autocut/xml", { method: "POST", body: JSON.stringify({ asset_id: assetId, cuts }) }),
   makeProxy: (id: string) => api<JobInfo>(`/assets/${id}/proxy`, { method: "POST" }),
   installModel: (id: string) => api<JobInfo>(`/models/${id}/install`, { method: "POST" }),
   verifyModel: (id: string) => api<JobInfo>(`/models/${id}/verify`, { method: "POST" }),
