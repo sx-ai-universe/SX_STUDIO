@@ -1,0 +1,89 @@
+"""Engine configuration: ports, token, and where user data lives."""
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _default_data_dir() -> Path:
+    base = os.environ.get("APPDATA") or str(Path.home() / ".config")
+    return Path(base) / "SX Studio"
+
+
+def _find_ffmpeg(name: str) -> str | None:
+    """Bundled copy first (packaged app), then PATH."""
+    bundled = os.environ.get("SX_FFMPEG_DIR")
+    if bundled:
+        p = Path(bundled) / f"{name}.exe"
+        if p.exists():
+            return str(p)
+    found = shutil.which(name)
+    if found:
+        return found
+    # A freshly installed FFmpeg is in the saved PATH, but programs started earlier
+    # still have the old PATH. Read the saved one from the registry.
+    return shutil.which(name, path=_saved_windows_path())
+
+
+def _saved_windows_path() -> str:
+    if os.name != "nt":
+        return ""
+    import winreg
+
+    parts = []
+    for root, key in ((winreg.HKEY_CURRENT_USER, r"Environment"),
+                      (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+        try:
+            with winreg.OpenKey(root, key) as k:
+                parts.append(os.path.expandvars(winreg.QueryValueEx(k, "Path")[0]))
+        except OSError:
+            pass
+    return os.pathsep.join(parts)
+
+
+@dataclass
+class Settings:
+    port: int = int(os.environ.get("SX_ENGINE_PORT", "8765"))
+    # No token given → a random one, so the API is never open by accident.
+    token: str = field(default_factory=lambda: os.environ.get("SX_ENGINE_TOKEN") or secrets.token_hex(32))
+    data_dir: Path = field(default_factory=lambda: Path(os.environ.get("SX_DATA_DIR") or _default_data_dir()))
+    allowed_origins: tuple[str, ...] = (
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "null",  # Electron loading file:// in the packaged app
+    )
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "sx_studio.db"
+
+    @property
+    def log_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+    @property
+    def ffmpeg(self) -> str | None:
+        return _find_ffmpeg("ffmpeg")
+
+    @property
+    def ffprobe(self) -> str | None:
+        return _find_ffmpeg("ffprobe")
+
+
+settings = Settings()
+
+
+def setup_logging() -> None:
+    settings.log_dir.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            logging.FileHandler(settings.log_dir / "engine.log", encoding="utf-8"),
+        ],
+    )

@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------- SX design tokens ---------- */
+:root {
+  --bg: #f3f2fb;
+  --bg-glow-1: rgba(139, 92, 246, 0.14);
+  --bg-glow-2: rgba(59, 130, 246, 0.1);
+  --sidebar: rgba(255, 255, 255, 0.75);
+  --panel: rgba(255, 255, 255, 0.72);
+  --panel-strong: rgba(255, 255, 255, 0.92);
+  --panel-border: rgba(91, 70, 200, 0.12);
+  --chip: rgba(91, 70, 200, 0.07);
+  --text: #17153a;
+  --muted: #5d5b80;
+  --faint: #8e8cab;
+  --accent-1: #8b5cf6;
+  --accent-2: #d946ef;
+  --accent-3: #3b82f6;
+  --cyan: #06b6d4;
+  --ok: #16a34a;
+  --shadow: 0 8px 30px rgba(60, 40, 140, 0.08);
+}
+.dark {
+  --bg: #0a0a1f;
+  --bg-glow-1: rgba(124, 58, 237, 0.18);
+  --bg-glow-2: rgba(37, 99, 235, 0.12);
+  --sidebar: rgba(17, 15, 46, 0.85);
+  --panel: rgba(28, 25, 72, 0.55);
+  --panel-strong: rgba(32, 29, 82, 0.9);
+  --panel-border: rgba(167, 139, 250, 0.12);
+  --chip: rgba(255, 255, 255, 0.06);
+  --text: #f4f3ff;
+  --muted: #b7b4dc;
+  --faint: #7d7aa8;
+  --ok: #22c55e;
+  --shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-strong: var(--panel-strong);
+  --color-line: var(--panel-border);
+  --color-chip: var(--chip);
+  --color-fg: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-ok: var(--ok);
+  --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(900px 600px at 30% -10%, var(--bg-glow-1), transparent 60%),
+    radial-gradient(800px 600px at 100% 100%, var(--bg-glow-2), transparent 60%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* Glass panel used everywhere */
+.glass {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+}
+.grad-accent { background: linear-gradient(90deg, var(--accent-1), var(--accent-2)); }
+.grad-text {
+  background: linear-gradient(90deg, #c084fc, #e879f9);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+:root:not(.dark) .grad-text { background-image: linear-gradient(90deg, #7c3aed, #c026d3); }
+
+.scroll-thin { scrollbar-width: thin; scrollbar-color: var(--panel-border) transparent; }
+
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent-1); outline-offset: 2px;
+}

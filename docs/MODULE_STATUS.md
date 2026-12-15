@@ -1,0 +1,27 @@
+# SX Studio — Module Status
+
+Legend: ✅ Completed & tested · 🟡 Partial · ⏳ Not started (shows "Coming Soon" in the app) · ⛔ Blocked
+
+| Module | Status | Phase | Notes |
+|---|---|---|---|
+| Desktop shell (Electron) | ✅ | 1 | Window, secure preload, starts/stops engine — launched and verified |
+| SX Engine (FastAPI) | ✅ | 1 | 127.0.0.1 only, token auth — 10 automated tests pass |
+| Database (SQLite) | ✅ | 1 | Projects, assets, activity; WAL mode; Bangla text round-trip tested |
+| Dashboard | ✅ | 2 | Matches reference layout; all numbers come from the engine |
+| Sidebar / top bar / search / notifications | ✅ | 2 | Collapsible sidebar, Ctrl+K search, Ctrl+N new project |
+| Dark / light theme | ✅ | 2 | Remembered between sessions |
+| Projects | ✅ | 2 | Create, rename, status, delete (record only, never media) |
+| Settings | 🟡 | 2 | Profile, theme, system info done; other sections later |
+| System detection | 🟡 | 3 | CPU/RAM/GPU/VRAM/disk/NVENC done; performance modes later |
+| SX AI Assistant panel | 🟡 | 2/9 | UI + runtime detection; shows Offline — no fake replies |
+| Video preview card | ✅ | 2 | Plays a local file the user picks |
+| Font & Typography / Font Manager | ⏳ | 4 | |
+| AI engine & model manager | ⏳ | 5 | |
+| Media engine / Assets | ⏳ | 6 | |
+| Caption Studio, SRT Editor, Silence & Cut, Auto Cut, Text Animation, Motion Graphics, Audio Studio, Templates | ⏳ | 7 | |
+| Voice Studio, Sound Effects, B-Roll, Cut Detection, 3D Carousel | ⏳ | 8 | |
+| AI Engineering / Editing assistants | ⏳ | 9 | |
+| Premiere Bridge | ⏳ | 10 | Premiere Pro not installed on this PC yet |
+| Render & Export | ⏳ | 11 | NVENC already verified working |
+| Windows installer + updater | ⏳ | 12 | |
+| SX Pro / Upgrade button | ⏳ | — | Disabled with explanation |

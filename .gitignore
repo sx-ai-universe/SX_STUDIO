@@ -1,0 +1,50 @@
+# --- secrets: never commit ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+engine/.dev-token
+
+# --- dependencies / builds ---
+node_modules/
+desktop/dist/
+desktop/release/
+build/
+engine/.venv/
+engine/build/
+engine/dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# --- large / user data ---
+models/*
+!models/README.md
+*.db
+*.db-wal
+*.db-shm
+logs/
+*.log
+tmp/
+
+# --- personal media (test footage stays local) ---
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.mxf
+*.wav
+*.mp3
+
+# --- OS / editor ---
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/
+.claude/settings.local.json
+
+# TypeScript build cache
+*.tsbuildinfo

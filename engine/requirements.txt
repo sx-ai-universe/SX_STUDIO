@@ -1,0 +1,10 @@
+# SX Engine — pinned versions, tested with Python 3.11.9 on Windows 11
+fastapi==0.115.6
+uvicorn==0.34.0
+pydantic==2.10.4
+sqlalchemy==2.0.36
+psutil==6.1.1
+nvidia-ml-py==12.560.30
+# tests
+pytest==8.3.4
+httpx==0.28.1

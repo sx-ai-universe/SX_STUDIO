@@ -1,0 +1,104 @@
+import { Bell, ChevronDown, Home, Moon, Search, Sun } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useApp } from "../stores/app";
+import { Avatar } from "./ui";
+
+function useClickAway(onAway: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onAway(); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [onAway]);
+  return ref;
+}
+
+export function TopBar() {
+  const { page, go, theme, toggleTheme, userName, notices, markNoticesRead, clearNotices, setSearchOpen } = useApp();
+  const [bellOpen, setBellOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const bellRef = useClickAway(() => setBellOpen(false));
+  const profileRef = useClickAway(() => setProfileOpen(false));
+  const unread = notices.filter((n) => !n.read).length;
+
+  const tab = (id: "projects" | "templates" | "assets", label: string) => (
+    <button onClick={() => go(id)}
+      className={`px-5 py-2 rounded-full text-[16px] font-medium transition-colors ${page === id ? "bg-chip text-fg" : "text-fg/90 hover:bg-chip"}`}>
+      {label}
+    </button>
+  );
+
+  return (
+    <header className="flex items-center gap-4 px-6 pt-3 pb-2">
+      <button onClick={() => go("dashboard")} title="Dashboard"
+        className="grid place-items-center w-12 h-12 rounded-full text-white shadow-lg"
+        style={{ background: "linear-gradient(135deg,#3b82f6,#6366f1)" }}>
+        <Home size={20} />
+      </button>
+      <nav className="glass !rounded-full flex items-center p-1">
+        {tab("projects", "Projects")}
+        {tab("templates", "Templates")}
+        {tab("assets", "Assets")}
+      </nav>
+
+      <button onClick={() => setSearchOpen(true)}
+        className="glass !rounded-full flex-1 max-w-[470px] mx-auto flex items-center gap-3 px-5 h-12 text-muted text-[15px] text-left">
+        <Search size={19} />
+        <span className="flex-1">Search tools, templates, assets…</span>
+        <kbd className="text-xs rounded-md px-2 py-1 bg-chip text-fg/80">Ctrl</kbd>
+        <kbd className="text-xs rounded-md px-2 py-1 bg-chip text-fg/80">K</kbd>
+      </button>
+
+      <div className="flex items-center gap-3 ml-auto">
+        <div ref={bellRef} className="relative">
+          <button onClick={() => { setBellOpen((v) => !v); markNoticesRead(); }} title="Notifications"
+            className="glass !rounded-full grid place-items-center w-12 h-12 relative">
+            <Bell size={20} />
+            {unread > 0 && <span className="absolute top-2.5 right-3 w-2.5 h-2.5 rounded-full bg-pink-500" />}
+          </button>
+          {bellOpen && (
+            <div className="absolute right-0 mt-2 w-80 glass !bg-panel-strong p-3 z-50">
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-semibold">Notifications</span>
+                {notices.length > 0 && <button onClick={clearNotices} className="text-xs text-muted hover:text-fg">Clear all</button>}
+              </div>
+              {notices.length === 0 ? (
+                <p className="text-sm text-muted py-4 text-center">No notifications yet.</p>
+              ) : (
+                <ul className="max-h-72 overflow-y-auto scroll-thin space-y-1">
+                  {notices.map((n) => (
+                    <li key={n.id} className="text-sm rounded-lg px-2 py-1.5 bg-chip">
+                      <span className={n.kind === "error" ? "text-red-400" : n.kind === "success" ? "text-ok" : ""}>{n.text}</span>
+                      <div className="text-[11px] text-faint">{new Date(n.at).toLocaleTimeString()}</div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+
+        <button onClick={toggleTheme} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          className="glass !rounded-full grid place-items-center w-12 h-12">
+          {theme === "dark" ? <Moon size={20} /> : <Sun size={20} />}
+        </button>
+
+        <div ref={profileRef} className="relative">
+          <button onClick={() => setProfileOpen((v) => !v)} className="flex items-center gap-3 pl-1 pr-2 h-12 rounded-full hover:bg-chip">
+            <Avatar name={userName} />
+            <span className="font-semibold text-[16px]">{userName}</span>
+            <ChevronDown size={18} />
+          </button>
+          {profileOpen && (
+            <div className="absolute right-0 mt-2 w-52 glass !bg-panel-strong p-1.5 z-50">
+              {([["settings", "Settings & profile"], ["projects", "My projects"], ["help", "Getting started"]] as const).map(([id, label]) => (
+                <button key={id} onClick={() => { go(id); setProfileOpen(false); }}
+                  className="w-full text-left text-sm rounded-lg px-3 py-2 hover:bg-chip">{label}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}

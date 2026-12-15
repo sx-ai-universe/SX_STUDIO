@@ -1,0 +1,74 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { PanelRightClose, PanelRightOpen } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AIPanel } from "./components/AIPanel";
+import { NewProjectDialog } from "./components/NewProjectDialog";
+import { SearchPalette } from "./components/SearchPalette";
+import { Sidebar } from "./components/Sidebar";
+import { TopBar } from "./components/TopBar";
+import { moduleById } from "./modules/registry";
+import { ComingSoon } from "./pages/ComingSoon";
+import { Dashboard } from "./pages/Dashboard";
+import { Help } from "./pages/Help";
+import { Projects } from "./pages/Projects";
+import { Settings } from "./pages/Settings";
+import { connect } from "./services/engine";
+import { useApp } from "./stores/app";
+
+function Page() {
+  const page = useApp((s) => s.page);
+  if (page === "dashboard") return <Dashboard />;
+  if (page === "projects") return <Projects />;
+  if (page === "settings") return <Settings />;
+  if (page === "help") return <Help />;
+  const m = moduleById(page);
+  return m ? <ComingSoon m={m} /> : <Dashboard />;
+}
+
+export default function App() {
+  const { theme, page, aiPanelOpen, toggleAiPanel, setNewProjectOpen, notify } = useApp();
+  const [engineError, setEngineError] = useState<string | null>(null);
+
+  useEffect(() => { document.documentElement.classList.toggle("dark", theme === "dark"); }, [theme]);
+
+  useEffect(() => {
+    connect().catch((e) => { setEngineError(e.message); notify(`SX Engine: ${e.message}`, "error"); });
+  }, [notify]);
+
+  // Ctrl+N: new project
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); setNewProjectOpen(true); } };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [setNewProjectOpen]);
+
+  return (
+    <div className="h-full flex">
+      <Sidebar />
+      <div className="flex-1 min-w-0 flex flex-col">
+        <TopBar />
+        {engineError && (
+          <div className="mx-6 mb-2 text-sm rounded-xl px-4 py-2 bg-red-500/10 text-red-400 border border-red-500/20">
+            SX Engine is not connected: {engineError}
+          </div>
+        )}
+        <div className="flex-1 min-h-0 flex gap-5 px-6 pb-5 pt-2">
+          <main className="flex-1 min-w-0 overflow-y-auto scroll-thin pr-1">
+            <AnimatePresence mode="wait">
+              <motion.div key={page} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+                <Page />
+              </motion.div>
+            </AnimatePresence>
+          </main>
+          {aiPanelOpen && <div className="w-[340px] shrink-0 hidden lg:block"><AIPanel /></div>}
+        </div>
+      </div>
+      <button onClick={toggleAiPanel} title={aiPanelOpen ? "Hide AI panel" : "Show AI panel"}
+        className="fixed right-2 bottom-2 p-1.5 rounded-lg text-faint hover:text-fg hover:bg-chip hidden lg:block">
+        {aiPanelOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+      </button>
+      <NewProjectDialog />
+      <SearchPalette />
+    </div>
+  );
+}

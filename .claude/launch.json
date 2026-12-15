@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "sx-engine",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/development/run-engine-dev.ps1"],
+      "port": 8765
+    },
+    {
+      "name": "sx-ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "desktop", "run", "dev:web"],
+      "port": 5173
+    }
+  ]
+}
