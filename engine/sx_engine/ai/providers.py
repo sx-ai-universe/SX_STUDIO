@@ -1,4 +1,4 @@
-"""AI provider status. Phase 2 only *detects* a local runtime; chat and tools arrive in Phase 5."""
+"""AI status for the dashboard / assistant panel: what is really running and installed."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,8 @@ import urllib.request
 OLLAMA_URL = os.environ.get("SX_OLLAMA_URL", "http://127.0.0.1:11434")
 
 
-def _ollama_models() -> list[str] | None:
+def ollama_models() -> list[str] | None:
+    """Models of a user-run Ollama, or None if Ollama is not running."""
     try:
         with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=1.5) as r:
             return [m["name"] for m in json.load(r).get("models", [])]
@@ -16,14 +17,21 @@ def _ollama_models() -> list[str] | None:
         return None
 
 
-def status() -> dict:
-    models = _ollama_models()
-    online = bool(models)
-    if models is None:
-        reason = "No local AI runtime is running yet. The AI Model Manager arrives in Phase 5."
-    elif not models:
-        reason = "A local AI runtime is running but has no models installed."
-    else:
+def status(llm: dict, asr_loaded: dict | None, installed: list[str]) -> dict:
+    online = llm["state"] == "running"
+    has_llm = any(i.startswith("qwen") for i in installed)
+    has_runtime = any(i.startswith("llama-") for i in installed)
+    if online:
         reason = None
-    return {"online": online, "provider": "ollama" if models is not None else None,
-            "models": models or [], "reason": reason}
+    elif llm["state"] == "starting":
+        reason = "The AI model is loading…"
+    elif llm["state"] == "error":
+        reason = llm["error"]
+    elif not (has_llm and has_runtime):
+        reason = "No AI model installed yet. Open the AI Model Manager to download one."
+    else:
+        reason = "An AI model is installed but not started."
+    return {"online": online, "state": llm["state"], "provider": llm["backend"],
+            "models": [llm["model_id"]] if online else [], "reason": reason,
+            "can_start": has_llm and has_runtime and llm["state"] in ("stopped", "error"),
+            "asr_loaded": asr_loaded, "installed": installed, "ollama": ollama_models()}

@@ -1,7 +1,7 @@
 // One list of every SX Studio module. The sidebar, search and Coming Soon pages all read from it,
 // so a module's status is written down in exactly one place.
 import {
-  AudioLines, Baseline, Box, Brain, CaseSensitive, Clapperboard, Cpu, Folder, Home, Images,
+  AudioLines, Baseline, Box, Boxes, Brain, CaseSensitive, Clapperboard, Cpu, Folder, Home, Images,
   LayoutTemplate, MessageSquareText, Mic, PenTool, ScanLine, Scissors, Settings, Sparkles,
   Subtitles, Type, Upload, Volume2, Workflow, type LucideIcon,
 } from "lucide-react";
@@ -52,6 +52,8 @@ export const MODULES = [
     features: ["Scene structure and pacing advice", "Caption and B-roll suggestions", "Social format recommendations"] },
   { id: "sx-ai", label: "SX AI Assistant", icon: Brain, status: "planned", phase: 9, description: "Natural-language command center",
     features: ["Bangla and English commands", "Plan → confirm → run → undo", "Validated tool calls only"] },
+  { id: "ai-models", label: "AI Model Manager", icon: Boxes, status: "ready", phase: 5, description: "Download, verify and run local AI models",
+    features: ["Whisper speech-to-text", "Local language models", "SHA-256 verified downloads"] },
   { id: "font-manager", label: "Font Manager", icon: Baseline, status: "ready", phase: 4, description: "Internal fonts without installing them in Windows",
     features: ["Scans assets/fonts", "Preview, search, favourites", "Glyph coverage validation"] },
   { id: "render-export", label: "Render & Export", icon: Upload, status: "planned", phase: 11, description: "Render queue with NVENC",

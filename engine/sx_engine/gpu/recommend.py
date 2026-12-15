@@ -52,14 +52,17 @@ def _pick_encoder(mode: Mode, ff: dict[str, Any]) -> dict[str, Any]:
 
 def _pick_llm(mode: Mode, budget_gb: float, ram_gb: float, has_gpu: bool) -> dict[str, Any]:
     # 4-bit quantized models: ~0.6 GB per billion parameters + ~1 GB context.
-    if mode != "cpu" and has_gpu and budget_gb >= 6.5:
-        return {"size": "7–9B", "quantization": "Q4", "device": "cuda",
-                "why": "Fits fully in VRAM; exact model chosen and tested in Phase 5."}
+    if mode != "cpu" and has_gpu and budget_gb >= 6.5 and mode != "performance":
+        return {"model_id": "qwen3-8b", "size": "8B", "quantization": "Q4_K_M", "device": "cuda",
+                "why": "Fits fully in your VRAM budget; best quality for Bangla and English."}
     if mode != "cpu" and has_gpu and budget_gb >= 3.5:
-        return {"size": "3–4B", "quantization": "Q4", "device": "cuda",
-                "why": "Smaller model to stay inside the VRAM budget."}
-    return {"size": "3–4B" if ram_gb >= 16 else "1–2B", "quantization": "Q4", "device": "cpu",
-            "why": "Runs on CPU and system RAM."}
+        return {"model_id": "qwen3-4b", "size": "4B", "quantization": "Q4_K_M", "device": "cuda",
+                "why": "Fast and fits the VRAM budget with room for video work."}
+    if ram_gb >= 16:
+        return {"model_id": "qwen3-4b", "size": "4B", "quantization": "Q4_K_M", "device": "cpu",
+                "why": "Runs on CPU and system RAM (slower than GPU)."}
+    return {"model_id": "qwen3-1.7b", "size": "1.7B", "quantization": "Q8_0", "device": "cpu",
+            "why": "Small model for limited RAM."}
 
 
 def recommend(info: dict[str, Any], mode: Mode, vram_budget_percent: int) -> dict[str, Any]:

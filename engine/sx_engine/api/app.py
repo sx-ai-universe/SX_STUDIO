@@ -14,7 +14,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from sx_engine import __version__
+from sx_engine.ai import assistant, asr, tools as ai_tools
 from sx_engine.ai import providers as ai_providers
+from sx_engine.ai.llm import runtime as llm
+from sx_engine.core.jobs import jobs
+from sx_engine.models import manager as models
 from sx_engine.core import user_settings
 from sx_engine.core.config import settings, setup_logging
 from sx_engine.gpu import detect, recommend
@@ -79,6 +83,50 @@ class CheckRequest(BaseModel):
     texts: list[str] = Field(min_length=1, max_length=50)
 
 
+class TranscribeRequest(BaseModel):
+    path: str = Field(min_length=3, max_length=1000)
+    model_id: str | None = Field(None, max_length=64)
+    language: Literal["auto", "bn", "en"] = "auto"
+
+
+class LLMStart(BaseModel):
+    model_id: str | None = Field(None, max_length=64)  # None = recommended / any installed
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=20)
+
+
+class ToolRun(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    arguments: dict = Field(default_factory=dict)
+
+
+def _recommendation() -> dict:
+    s = user_settings.load()
+    return recommend.recommend(detect.system_info(), s["performance_mode"], s["vram_budget_percent"])
+
+
+def _start_llm(model_id: str | None) -> dict:
+    rec = _recommendation()
+    info = detect.system_info()
+    if model_id is None:
+        wanted = rec["llm"]["model_id"]
+        installed = [m["id"] for m in models.catalog() if m["kind"] == "llm" and models.is_installed(m["id"])]
+        if not installed:
+            raise RuntimeError("No language model is installed. Install one in the AI Model Manager.")
+        model_id = wanted if wanted in installed else installed[-1]
+    runtime_id = models.best_runtime(info)
+    if not models.is_installed(runtime_id):
+        raise RuntimeError(f"The AI Runtime ({models.spec(runtime_id)['name']}) is not installed.")
+    return llm.start(model_id, runtime_id, use_gpu=rec["llm"]["device"] == "cuda")
+
+
 def _performance_payload() -> dict:
     s = user_settings.load()
     return {
@@ -94,6 +142,8 @@ async def lifespan(_app: FastAPI):
     asyncio.get_running_loop().run_in_executor(None, detect.system_info)
     log.info("SX Engine %s listening on 127.0.0.1:%s, data in %s", __version__, settings.port, settings.data_dir)
     yield
+    llm.stop()
+    jobs.shutdown()
 
 
 def create_app() -> FastAPI:
@@ -205,9 +255,120 @@ def create_app() -> FastAPI:
                         "fonts_used": used, "fallback": any(u != f.family for u in used)})
         return {"font": f.family, "results": out}
 
+    # ---------------- Jobs ----------------
+    @app.get("/jobs", dependencies=auth)
+    def list_jobs() -> list[dict]:
+        return [j.to_dict() for j in jobs.list()]
+
+    @app.get("/jobs/{job_id}", dependencies=auth)
+    def get_job(job_id: str) -> dict:
+        j = jobs.get(job_id)
+        if j is None:
+            raise HTTPException(404, "Job not found")
+        return j.to_dict()
+
+    @app.post("/jobs/{job_id}/cancel", dependencies=auth)
+    def cancel_job(job_id: str) -> dict:
+        if not jobs.cancel(job_id):
+            raise HTTPException(409, "Job is not running")
+        return {"cancelled": True}
+
+    # ---------------- AI Model Manager (Phase 5) ----------------
+    @app.get("/models", dependencies=auth)
+    def list_models() -> dict:
+        info = detect.system_info()
+        root = settings.models_dir
+        root.mkdir(parents=True, exist_ok=True)
+        import shutil as _sh
+        rec = _recommendation()
+        return {"models": models.list_models(info), "folder": str(root), "free_bytes": _sh.disk_usage(root).free,
+                "recommended": {"asr": f"whisper-{rec['transcription']['model']}", "llm": rec["llm"]["model_id"],
+                                "runtime": models.best_runtime(info)},
+                "recommendation": {"transcription": rec["transcription"], "llm": rec["llm"]}}
+
+    @app.post("/models/{model_id}/install", dependencies=auth)
+    def install_model(model_id: str) -> dict:
+        try:
+            return models.start_install(model_id).to_dict()
+        except KeyError:
+            raise HTTPException(404, "Unknown model")
+
+    @app.post("/models/{model_id}/verify", dependencies=auth)
+    def verify_model(model_id: str) -> dict:
+        try:
+            return models.start_verify(model_id).to_dict()
+        except KeyError:
+            raise HTTPException(404, "Unknown model")
+
+    @app.delete("/models/{model_id}", dependencies=auth, status_code=204, response_class=Response)
+    def remove_model(model_id: str) -> Response:
+        s = models.spec(model_id)
+        if s and (llm.model_id == model_id or (s["kind"] == "runtime" and llm.backend == "llama.cpp")):
+            llm.stop()  # never delete files a running AI server is using
+        if (asr.loaded() or {}).get("model_id") == model_id:
+            asr.unload()
+        try:
+            models.remove(model_id)
+        except KeyError:
+            raise HTTPException(404, "Unknown model")
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+        return Response(status_code=204)
+
+    # ---------------- Speech to text ----------------
+    @app.post("/asr/transcribe", dependencies=auth)
+    def transcribe(body: TranscribeRequest) -> dict:
+        try:
+            return asr.start_transcribe(body.path, _recommendation(), body.model_id, body.language).to_dict()
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+        except (RuntimeError, ValueError) as e:
+            raise HTTPException(409, str(e))
+
+    # ---------------- Local LLM ----------------
+    @app.get("/llm/status", dependencies=auth)
+    def llm_status() -> dict:
+        return llm.status()
+
+    @app.post("/llm/start", dependencies=auth)
+    def llm_start(body: LLMStart) -> dict:
+        if body.model_id and models.spec(body.model_id) is None:
+            raise HTTPException(404, "Unknown model")
+        try:
+            return _start_llm(body.model_id)
+        except (RuntimeError, ValueError) as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/llm/stop", dependencies=auth)
+    def llm_stop() -> dict:
+        llm.stop()
+        return llm.status()
+
+    @app.post("/ai/chat", dependencies=auth)
+    def ai_chat(body: ChatRequest) -> dict:
+        if llm.status()["state"] != "running":
+            raise HTTPException(409, "No AI model is running. Start one in the AI Model Manager.")
+        try:
+            return assistant.chat([m.model_dump() for m in body.messages])
+        except RuntimeError as e:
+            raise HTTPException(502, str(e))
+
+    @app.get("/ai/tools", dependencies=auth)
+    def ai_tool_list() -> list[dict]:
+        return ai_tools.describe()
+
+    @app.post("/ai/tools/run", dependencies=auth)
+    def ai_tool_run(body: ToolRun) -> dict:
+        """Runs a tool the user confirmed in the app. Validated again here."""
+        try:
+            return {"result": ai_tools.run(body.name, body.arguments)}
+        except ai_tools.ToolCallError as e:
+            raise HTTPException(422, str(e))
+
     @app.get("/ai/status", dependencies=auth)
     def ai_status() -> dict:
-        return ai_providers.status()
+        return ai_providers.status(llm.status(), asr.loaded(),
+                                   [m["id"] for m in models.catalog() if models.is_installed(m["id"])])
 
     @app.get("/dashboard/summary", dependencies=auth)
     def dashboard_summary() -> dict:

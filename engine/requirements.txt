@@ -13,5 +13,11 @@ fonttools==4.69.1
 Pillow==13.0.0
 numpy==2.4.6
 # tests
-pytest==8.3.4
+# AI engine (Phase 5)
 httpx==0.28.1
+faster-whisper==1.2.1
+ctranslate2==4.9.3
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40
+
+pytest==8.3.4

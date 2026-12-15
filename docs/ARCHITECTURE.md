@@ -24,7 +24,7 @@ SX Studio is two programs that ship in one installer:
 │ sx_engine/projects   SQLite models + project service                         │
 │ sx_engine/media      (Phase 6) FFprobe import, thumbnails, waveforms         │
 │ sx_engine/typography (Phase 4) HarfBuzz/FreeType Bangla renderer             │
-│ sx_engine/transcription (Phase 5) Faster-Whisper and other ASR adapters      │
+│ sx_engine/models + ai  Model Manager, Faster-Whisper ASR, LLM runtime, tools │
 │ sx_engine/ai         (Phase 5) LLM provider adapters + validated tools       │
 │ sx_engine/export     (Phase 11) render queue, NVENC with CPU fallback        │
 │ sx_engine/premiere   (Phase 10) SRT / XML / alpha overlay export             │
@@ -45,7 +45,7 @@ SX Studio is two programs that ship in one installer:
 |---|---|
 | Database, settings | `%APPDATA%\SX Studio\` (override with `SX_DATA_DIR`) |
 | Logs | `%APPDATA%\SX Studio\logs\` |
-| AI models (Phase 5) | `%LOCALAPPDATA%\SX Studio\models\` |
+| AI models & runtimes | `%LOCALAPPDATA%\SX Studio\models\<id>\` (+ `sx-installed.json` with file hashes) |
 | Bundled fonts | `assets/fonts/` (OFL licenses in `assets/fonts/licenses/`) |
 | User fonts | `%APPDATA%\SX Studio\fonts\` |
 
@@ -67,6 +67,14 @@ All routes need header `X-SX-Token`, except `/health`.
 | GET | `/system/drives` | every drive: total, free, percent |
 | GET / PUT | `/settings/performance` | mode + VRAM budget, and the resulting recommendation |
 | WS | `/ws/stats?token=…&interval=1` | live stats stream (token in query because browsers can't send WS headers; redacted from logs) |
-| GET | `/ai/status` | whether a local AI runtime is reachable |
+| GET | `/ai/status` | AI state: running model, installed models, why offline |
+| GET | `/models` | model catalog with install state, compatibility, recommendation |
+| POST | `/models/{id}/install` · `/verify` | background job: download+verify / re-check files |
+| DELETE | `/models/{id}` | remove a model from disk |
+| GET/POST | `/jobs`, `/jobs/{id}`, `/jobs/{id}/cancel` | background job progress / cancel |
+| POST | `/asr/transcribe` | Whisper transcription job (word timestamps) |
+| GET/POST | `/llm/status`, `/llm/start`, `/llm/stop` | local language model server |
+| POST | `/ai/chat` | assistant reply + validated tool proposal |
+| GET/POST | `/ai/tools`, `/ai/tools/run` | allowed tools / run a user-confirmed tool |
 
 Recommendation logic lives in `sx_engine/gpu/recommend.py`; user settings in `sx_engine/core/user_settings.py` (atomic writes).

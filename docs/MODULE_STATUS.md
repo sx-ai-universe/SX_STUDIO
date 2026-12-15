@@ -14,10 +14,10 @@ Legend: ✅ Completed & tested · 🟡 Partial · ⏳ Not started (shows "Coming
 | Settings | 🟡 | 2/3 | Profile, theme, system info, performance, live monitor, storage done; AI/model/shortcut/update sections later |
 | System detection & monitoring | ✅ | 3 | CPU/RAM/GPU/VRAM/temperature, all drives, NVENC + NVDEC verified by real encode/decode, CPU encoder list, live WebSocket monitor |
 | Performance modes | ✅ | 3 | Performance / Balanced / Quality / CPU Compatibility + VRAM budget; saved; drives model & encoder recommendations |
-| SX AI Assistant panel | 🟡 | 2/9 | UI + runtime detection; shows Offline — no fake replies |
+| SX AI Assistant panel | 🟡 | 5/9 | Real local chat (Qwen3 via llama.cpp), validated tool calls with confirmation; full command center in Phase 9 |
 | Video preview card | ✅ | 2 | Plays a local file the user picks |
 | Font & Typography / Font Manager | ✅ | 4 | HarfBuzz + FreeType renderer, font validation, test panel; 119 engine tests pass |
-| AI engine & model manager | ⏳ | 5 | |
+| AI engine & model manager | ✅ | 5 | Pinned + SHA-256-verified downloads with resume, Faster-Whisper ASR (GPU/CPU), llama.cpp / Ollama LLM, validated tools |
 | Media engine / Assets | ⏳ | 6 | |
 | Caption Studio, SRT Editor, Silence & Cut, Auto Cut, Text Animation, Motion Graphics, Audio Studio, Templates | ⏳ | 7 | |
 | Voice Studio, Sound Effects, B-Roll, Cut Detection, 3D Carousel | ⏳ | 8 | |

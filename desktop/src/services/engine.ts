@@ -75,7 +75,37 @@ export type SystemStats = {
 };
 export type Readiness = { checks: Record<string, boolean>; percent: number };
 export type DayCount = { date: string; count: number };
-export type AiStatus = { online: boolean; provider: string | null; models: string[]; reason: string | null };
+export type AiStatus = {
+  online: boolean; state: LlmState; provider: string | null; models: string[]; reason: string | null;
+  can_start: boolean; installed: string[]; asr_loaded: { model_id: string; device: string } | null; ollama: string[] | null;
+};
+export type LlmState = "stopped" | "starting" | "running" | "error";
+export type LlmStatus = { state: LlmState; backend: string | null; model_id: string | null; error: string | null; gpu_layers: number | null };
+export type JobInfo = {
+  id: string; kind: string; title: string; target: string | null; status: "queued" | "running" | "done" | "failed" | "cancelled";
+  progress: number | null; message: string; error: string | null; created: number; updated: number; result: unknown;
+};
+export type ModelInfo = {
+  id: string; kind: "asr" | "llm" | "runtime"; name: string; description: string; license: string; source: string; revision: string;
+  vram_gb: number | null; ram_gb: number | null; download_bytes: number; installed: boolean; disk_bytes: number; partial: boolean;
+  compatible: boolean; incompatible_reason: string | null; job: JobInfo | null;
+};
+export type ModelsResponse = {
+  models: ModelInfo[]; folder: string; free_bytes: number;
+  recommended: { asr: string; llm: string; runtime: string };
+  recommendation: { transcription: { model: string; device: string; compute_type: string; why: string }; llm: { model_id: string; device: string; why: string } };
+};
+export type Word = { start: number; end: number; word: string; probability: number };
+export type Transcript = {
+  file: string; model_id: string; device: string; compute_type: string; language: string; language_probability: number;
+  duration: number; processing_seconds: number; speed_x: number | null; text: string;
+  segments: { start: number; end: number; text: string; words: Word[] }[];
+};
+export type ToolCall = {
+  name: string; arguments: Record<string, unknown>; valid: boolean; error?: string; description?: string;
+  needs_confirmation?: boolean; result?: Record<string, unknown>;
+};
+export type ChatReply = { reply: string; tool_call: ToolCall | null; model: string };
 
 export type Drive = { mount: string; fstype: string; total_gb: number; free_gb: number; percent: number };
 export type PerfMode = "performance" | "balanced" | "quality" | "cpu";
@@ -168,6 +198,21 @@ export const Engine = {
   summary: () => api<{ projects: number; assets: number }>("/dashboard/summary"),
   activity: (days: number) => api<DayCount[]>(`/activity?days=${days}`),
   aiStatus: () => api<AiStatus>("/ai/status"),
+  models: () => api<ModelsResponse>("/models"),
+  installModel: (id: string) => api<JobInfo>(`/models/${id}/install`, { method: "POST" }),
+  verifyModel: (id: string) => api<JobInfo>(`/models/${id}/verify`, { method: "POST" }),
+  removeModel: (id: string) => api<void>(`/models/${id}`, { method: "DELETE" }),
+  job: (id: string) => api<JobInfo>(`/jobs/${id}`),
+  cancelJob: (id: string) => api<{ cancelled: boolean }>(`/jobs/${id}/cancel`, { method: "POST" }),
+  llmStatus: () => api<LlmStatus>("/llm/status"),
+  llmStart: (modelId?: string) => api<LlmStatus>("/llm/start", { method: "POST", body: JSON.stringify({ model_id: modelId ?? null }) }),
+  llmStop: () => api<LlmStatus>("/llm/stop", { method: "POST" }),
+  chat: (messages: { role: "user" | "assistant"; content: string }[]) =>
+    api<ChatReply>("/ai/chat", { method: "POST", body: JSON.stringify({ messages }) }),
+  runTool: (name: string, args: Record<string, unknown>) =>
+    api<{ result: Record<string, unknown> }>("/ai/tools/run", { method: "POST", body: JSON.stringify({ name, arguments: args }) }),
+  transcribe: (path: string, language: "auto" | "bn" | "en", modelId?: string) =>
+    api<JobInfo>("/asr/transcribe", { method: "POST", body: JSON.stringify({ path, language, model_id: modelId ?? null }) }),
   projects: (limit?: number) => api<Project[]>(`/projects${limit ? `?limit=${limit}` : ""}`),
   createProject: (name: string, type: ProjectType) =>
     api<Project>("/projects", { method: "POST", body: JSON.stringify({ name, type }) }),

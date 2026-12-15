@@ -64,6 +64,15 @@ class Settings:
         return Path(env) if env else Path(__file__).resolve().parents[3] / "assets"
 
     @property
+    def models_dir(self) -> Path:
+        """AI models and runtimes (large, re-downloadable) — kept out of Roaming on purpose."""
+        env = os.environ.get("SX_MODELS_DIR")
+        if env:
+            return Path(env)
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "SX Studio" / "models"
+
+    @property
     def font_dirs(self) -> list[tuple[Path, str]]:
         """(folder, source): fonts shipped with SX Studio, plus the user's own font folder."""
         return [(self.assets_dir / "fonts", "bundled"), (self.data_dir / "fonts", "user")]

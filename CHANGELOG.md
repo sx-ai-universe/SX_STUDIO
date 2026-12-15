@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — 2026-12-15 (Phase 5: AI engine & Model Manager)
+### Added
+- AI Model Manager page: Whisper (tiny → large-v3, large-v3-turbo), Qwen3 language models (0.6B–8B) and the llama.cpp AI Runtime (CUDA 13 / CUDA 12 / CPU, chosen automatically for the PC).
+- Every download is pinned to an exact source version and checked with SHA-256; interrupted downloads resume; disk-space check; Verify re-checks installed files; Remove with confirmation.
+- Background jobs with real progress, speed and cancel (`/jobs`).
+- Speech-to-text with Faster-Whisper on GPU (float16) or CPU (int8), automatic language detection (Bangla/English), word timestamps, VAD. Measured 64x realtime on RTX 3060 (tiny model).
+- Local LLM server (llama.cpp) bound to 127.0.0.1 with a random port and key, killed automatically if SX Engine exits or crashes; Ollama used if the user already runs it.
+- SX AI Assistant panel now chats for real (Bangla and English). The AI can only use 5 validated tools; actions that change something (create project, change performance mode) run only after the user presses Confirm. Facts (PC info, project list) are written from real data, never invented by the model.
+- 20 new tests (139 total): pinned catalog, simulated downloads (hash mismatch, resume, zip path traversal), tool validation, assistant honesty, API errors.
+
 ## 0.3.0 — 2026-12-15 (Phase 4: Bangla typography engine)
 ### Added
 - Bangla text renderer in SX Engine: HarfBuzz shaping + FreeType drawing, so যুক্তাক্ষর, কার, ফলা, রেফ, চন্দ্রবিন্দু and হসন্ত are correct (never FFmpeg drawtext).

@@ -8,6 +8,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { moduleById } from "./modules/registry";
 import { ComingSoon } from "./pages/ComingSoon";
+import { AIModels } from "./pages/AIModels";
 import { Dashboard } from "./pages/Dashboard";
 import { FontManager } from "./pages/FontManager";
 import { Typography } from "./pages/Typography";
@@ -25,6 +26,7 @@ function Page() {
   if (page === "help") return <Help />;
   if (page === "typography") return <Typography />;
   if (page === "font-manager") return <FontManager />;
+  if (page === "ai-models") return <AIModels />;
   const m = moduleById(page);
   return m ? <ComingSoon m={m} /> : <Dashboard />;
 }

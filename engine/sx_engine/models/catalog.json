@@ -1,0 +1,353 @@
+{
+ "version": 1,
+ "models": [
+  {
+   "id": "whisper-tiny",
+   "kind": "asr",
+   "name": "Whisper Tiny",
+   "description": "Very fast, low accuracy. Good for testing; weak for Bangla.",
+   "license": "MIT",
+   "source": "huggingface.co/Systran/faster-whisper-tiny",
+   "revision": "d90ca5fe260221311c53c58e660288d3deb8d356",
+   "vram_gb": 0.5,
+   "whisper_name": "tiny",
+   "files": [
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/config.json",
+     "path": "config.json",
+     "size": 2249,
+     "sha256": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/model.bin",
+     "path": "model.bin",
+     "size": 75538270,
+     "sha256": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/tokenizer.json",
+     "path": "tokenizer.json",
+     "size": 2203239,
+     "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/vocabulary.txt",
+     "path": "vocabulary.txt",
+     "size": 459861,
+     "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+    }
+   ]
+  },
+  {
+   "id": "whisper-small",
+   "kind": "asr",
+   "name": "Whisper Small",
+   "description": "Fast; usable on CPU. Bangla accuracy is basic.",
+   "license": "MIT",
+   "source": "huggingface.co/Systran/faster-whisper-small",
+   "revision": "536b0662742c02347bc0e980a01041f333bce120",
+   "vram_gb": 1.0,
+   "whisper_name": "small",
+   "files": [
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/config.json",
+     "path": "config.json",
+     "size": 2370,
+     "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/model.bin",
+     "path": "model.bin",
+     "size": 483546902,
+     "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/tokenizer.json",
+     "path": "tokenizer.json",
+     "size": 2203239,
+     "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/vocabulary.txt",
+     "path": "vocabulary.txt",
+     "size": 459861,
+     "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+    }
+   ]
+  },
+  {
+   "id": "whisper-medium",
+   "kind": "asr",
+   "name": "Whisper Medium",
+   "description": "Better accuracy, slower.",
+   "license": "MIT",
+   "source": "huggingface.co/Systran/faster-whisper-medium",
+   "revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
+   "vram_gb": 2.5,
+   "whisper_name": "medium",
+   "files": [
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-medium/resolve/08e178d48790749d25932bbc082711ddcfdfbc4f/config.json",
+     "path": "config.json",
+     "size": 2257,
+     "sha256": "3622a2ddc41ec0e0fd4e68c13c6830f03b90c38d89aaad184de02c8c642cf807"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-medium/resolve/08e178d48790749d25932bbc082711ddcfdfbc4f/model.bin",
+     "path": "model.bin",
+     "size": 1527906378,
+     "sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-medium/resolve/08e178d48790749d25932bbc082711ddcfdfbc4f/tokenizer.json",
+     "path": "tokenizer.json",
+     "size": 2203239,
+     "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-medium/resolve/08e178d48790749d25932bbc082711ddcfdfbc4f/vocabulary.txt",
+     "path": "vocabulary.txt",
+     "size": 459861,
+     "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+    }
+   ]
+  },
+  {
+   "id": "whisper-large-v3-turbo",
+   "kind": "asr",
+   "name": "Whisper Large v3 Turbo",
+   "description": "Near large-v3 quality at much higher speed. Best default on GPU.",
+   "license": "MIT",
+   "source": "huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2",
+   "revision": "4df90f75321148c3a29a9e2351b7ddf8f5b115a8",
+   "vram_gb": 2.5,
+   "whisper_name": "large-v3-turbo",
+   "files": [
+    {
+     "url": "https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/config.json",
+     "path": "config.json",
+     "size": 2263,
+     "sha256": "b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e"
+    },
+    {
+     "url": "https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/model.bin",
+     "path": "model.bin",
+     "size": 1617884929,
+     "sha256": "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da"
+    },
+    {
+     "url": "https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/preprocessor_config.json",
+     "path": "preprocessor_config.json",
+     "size": 340,
+     "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"
+    },
+    {
+     "url": "https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/tokenizer.json",
+     "path": "tokenizer.json",
+     "size": 2710337,
+     "sha256": "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd"
+    },
+    {
+     "url": "https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/vocabulary.json",
+     "path": "vocabulary.json",
+     "size": 1068114,
+     "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
+    }
+   ]
+  },
+  {
+   "id": "whisper-large-v3",
+   "kind": "asr",
+   "name": "Whisper Large v3",
+   "description": "Highest accuracy, slowest. Best for difficult Bangla audio.",
+   "license": "MIT",
+   "source": "huggingface.co/Systran/faster-whisper-large-v3",
+   "revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+   "vram_gb": 4.5,
+   "whisper_name": "large-v3",
+   "files": [
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/config.json",
+     "path": "config.json",
+     "size": 2394,
+     "sha256": "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/model.bin",
+     "path": "model.bin",
+     "size": 3087284237,
+     "sha256": "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/preprocessor_config.json",
+     "path": "preprocessor_config.json",
+     "size": 340,
+     "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/tokenizer.json",
+     "path": "tokenizer.json",
+     "size": 2480617,
+     "sha256": "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca"
+    },
+    {
+     "url": "https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/vocabulary.json",
+     "path": "vocabulary.json",
+     "size": 1068114,
+     "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
+    }
+   ]
+  },
+  {
+   "id": "qwen3-0.6b",
+   "kind": "llm",
+   "name": "Qwen3 0.6B",
+   "description": "Tiny; for testing or very old PCs.",
+   "license": "Apache-2.0",
+   "source": "huggingface.co/Qwen/Qwen3-0.6B-GGUF",
+   "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+   "vram_gb": 1.2,
+   "ram_gb": 2.7,
+   "files": [
+    {
+     "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fefcc72300e3a2ad315e1317431b06b590a/Qwen3-0.6B-Q8_0.gguf",
+     "path": "Qwen3-0.6B-Q8_0.gguf",
+     "size": 639446688,
+     "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+    }
+   ]
+  },
+  {
+   "id": "qwen3-1.7b",
+   "kind": "llm",
+   "name": "Qwen3 1.7B",
+   "description": "Small and quick; simple commands.",
+   "license": "Apache-2.0",
+   "source": "huggingface.co/Qwen/Qwen3-1.7B-GGUF",
+   "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+   "vram_gb": 2.5,
+   "ram_gb": 4.0,
+   "files": [
+    {
+     "url": "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/90862c4b9d2787eaed51d12237eafdfe7c5f6077/Qwen3-1.7B-Q8_0.gguf",
+     "path": "Qwen3-1.7B-Q8_0.gguf",
+     "size": 1834426016,
+     "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a"
+    }
+   ]
+  },
+  {
+   "id": "qwen3-4b",
+   "kind": "llm",
+   "name": "Qwen3 4B",
+   "description": "Good balance; understands Bangla and English.",
+   "license": "Apache-2.0",
+   "source": "huggingface.co/Qwen/Qwen3-4B-GGUF",
+   "revision": "bc640142c66e1fdd12af0bd68f40445458f3869b",
+   "vram_gb": 3.5,
+   "ram_gb": 5.0,
+   "files": [
+    {
+     "url": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf",
+     "path": "Qwen3-4B-Q4_K_M.gguf",
+     "size": 2497280256,
+     "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5"
+    }
+   ]
+  },
+  {
+   "id": "qwen3-8b",
+   "kind": "llm",
+   "name": "Qwen3 8B",
+   "description": "Best quality that fits a 12 GB GPU.",
+   "license": "Apache-2.0",
+   "source": "huggingface.co/Qwen/Qwen3-8B-GGUF",
+   "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
+   "vram_gb": 6.5,
+   "ram_gb": 8.0,
+   "files": [
+    {
+     "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf",
+     "path": "Qwen3-8B-Q4_K_M.gguf",
+     "size": 5027783488,
+     "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+    }
+   ]
+  },
+  {
+   "id": "llama-cuda13",
+   "kind": "runtime",
+   "name": "AI Runtime (NVIDIA, CUDA 13)",
+   "license": "MIT",
+   "description": "llama.cpp server for running AI models on NVIDIA GPUs (driver with CUDA 13+).",
+   "source": "github.com/ggml-org/llama.cpp",
+   "revision": "b13335",
+   "requires": {
+    "cuda_min": 13.0
+   },
+   "files": [
+    {
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13335/llama-b13335-bin-win-cuda-13.5-x64.zip",
+     "path": "llama-b13335-bin-win-cuda-13.5-x64.zip",
+     "size": 228865773,
+     "sha256": "90eb424837f9bf18a95d35f2d3484b24351b0590e0b508ccb75f1be3d205c23c",
+     "extract": true
+    },
+    {
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13335/cudart-llama-bin-win-cuda-13.5-x64.zip",
+     "path": "cudart-llama-bin-win-cuda-13.5-x64.zip",
+     "size": 426314199,
+     "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
+     "extract": true
+    }
+   ]
+  },
+  {
+   "id": "llama-cuda12",
+   "kind": "runtime",
+   "name": "AI Runtime (NVIDIA, CUDA 12)",
+   "license": "MIT",
+   "description": "llama.cpp server for older NVIDIA drivers (CUDA 12.4+).",
+   "source": "github.com/ggml-org/llama.cpp",
+   "revision": "b13335",
+   "requires": {
+    "cuda_min": 12.4
+   },
+   "files": [
+    {
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13335/llama-b13335-bin-win-cuda-12.4-x64.zip",
+     "path": "llama-b13335-bin-win-cuda-12.4-x64.zip",
+     "size": 388025552,
+     "sha256": "876b77f3cfbf8f4cdc36283583da78111d9d911bc91384513613372ee9519ea1",
+     "extract": true
+    },
+    {
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13335/cudart-llama-bin-win-cuda-12.4-x64.zip",
+     "path": "cudart-llama-bin-win-cuda-12.4-x64.zip",
+     "size": 391443627,
+     "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+     "extract": true
+    }
+   ]
+  },
+  {
+   "id": "llama-cpu",
+   "kind": "runtime",
+   "name": "AI Runtime (CPU only)",
+   "license": "MIT",
+   "description": "llama.cpp server for PCs without an NVIDIA GPU. Slower.",
+   "source": "github.com/ggml-org/llama.cpp",
+   "revision": "b13335",
+   "requires": {},
+   "files": [
+    {
+     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13335/llama-b13335-bin-win-cpu-x64.zip",
+     "path": "llama-b13335-bin-win-cpu-x64.zip",
+     "size": 27314733,
+     "sha256": "aca0b3e0b4869932c8ff912c44b581c607361711c81a82dac134d93301b63c49",
+     "extract": true
+    }
+   ]
+  }
+ ]
+}
