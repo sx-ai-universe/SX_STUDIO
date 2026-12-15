@@ -1,0 +1,211 @@
+"""Caption tracks: create from Whisper or SRT, edit, export SRT/VTT, preview, burn into a new video."""
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+
+from sqlalchemy import select
+
+from sx_engine.ai import asr
+from sx_engine.captions import burn as cburn
+from sx_engine.captions import cues as C
+from sx_engine.core.config import settings
+from sx_engine.core.jobs import Job, jobs
+from sx_engine.media.library import cache_of
+from sx_engine.projects.db import Activity, Asset, CaptionTrack, SessionLocal, utcnow
+
+
+def _asset(asset_id: str) -> tuple[Asset, dict]:
+    with SessionLocal() as s:
+        a = s.get(Asset, asset_id)
+        if a is None:
+            raise KeyError("asset")
+        return a, json.loads(a.probe_json or "{}")
+
+
+def _source(asset_id: str) -> tuple[Path, dict, Asset]:
+    a, info = _asset(asset_id)
+    p = Path(a.path)
+    if not p.is_file():
+        raise FileNotFoundError("The original file is missing. Relink it in Assets first.")
+    return p, info, a
+
+
+def to_dict(t: CaptionTrack, with_cues: bool = True) -> dict:
+    cues = json.loads(t.cues_json or "[]")
+    d = {"id": t.id, "asset_id": t.asset_id, "name": t.name, "language": t.language, "source": t.source,
+         "model_id": t.model_id, "count": len(cues), "style": cburn.CaptionStyle.from_dict(json.loads(t.style_json or "{}")).to_dict(),
+         "created_at": t.created_at.isoformat(), "updated_at": t.updated_at.isoformat() if t.updated_at else None}
+    if with_cues:
+        d["cues"] = cues
+    return d
+
+
+def list_tracks(asset_id: str | None = None) -> list[dict]:
+    with SessionLocal() as s:
+        q = select(CaptionTrack).order_by(CaptionTrack.updated_at.desc())
+        if asset_id:
+            q = q.where(CaptionTrack.asset_id == asset_id)
+        return [to_dict(t, with_cues=False) for t in s.scalars(q)]
+
+
+def get(track_id: str) -> dict:
+    with SessionLocal() as s:
+        t = s.get(CaptionTrack, track_id)
+        if t is None:
+            raise KeyError("track")
+        return to_dict(t)
+
+
+def _save_new(asset_id: str, cues: list[dict], name: str, source: str, language: str | None = None,
+              model_id: str | None = None, style: dict | None = None) -> dict:
+    with SessionLocal() as s:
+        a = s.get(Asset, asset_id)
+        if a is None:
+            raise KeyError("asset")
+        t = CaptionTrack(asset_id=asset_id, name=name[:200], source=source, language=language, model_id=model_id,
+                         cues_json=json.dumps(cues, ensure_ascii=False),
+                         style_json=json.dumps(cburn.CaptionStyle.from_dict(style).to_dict()))
+        s.add(t)
+        s.add(Activity(project_id=a.project_id, kind="captions_created"))
+        s.commit()
+        return to_dict(t)
+
+
+def update(track_id: str, *, cues: list[dict] | None = None, style: dict | None = None, name: str | None = None) -> dict:
+    with SessionLocal() as s:
+        t = s.get(CaptionTrack, track_id)
+        if t is None:
+            raise KeyError("track")
+        if cues is not None:
+            C.validate(cues)
+            a = s.get(Asset, t.asset_id)
+            t.cues_json = json.dumps(C.normalize(cues, a.duration if a else None), ensure_ascii=False)
+        if style is not None:
+            t.style_json = json.dumps(cburn.CaptionStyle.from_dict(style).to_dict())
+        if name:
+            t.name = name[:200]
+        t.updated_at = utcnow()
+        s.commit()
+        return to_dict(t)
+
+
+def remove(track_id: str) -> None:
+    with SessionLocal() as s:
+        t = s.get(CaptionTrack, track_id)
+        if t is None:
+            raise KeyError("track")
+        s.delete(t)
+        s.commit()
+
+
+# ---------------- create ----------------
+def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str | None = None,
+               max_chars: int = 42) -> Job:
+    """Background job: Whisper transcription (word timings) → readable caption lines → saved track."""
+    p, info, a = _source(asset_id)
+    if not info.get("has_audio"):
+        raise ValueError("This file has no audio to transcribe.")
+    if language not in asr.LANGS:
+        raise ValueError("language must be auto, bn or en")
+    if model_id:
+        from sx_engine.models import manager
+        if not manager.is_installed(model_id):
+            raise RuntimeError(f"{model_id} is not installed.")
+        t = rec["transcription"]
+        mid, device, ct = model_id, t["device"], t["compute_type"]
+    else:
+        mid, device, ct = asr.pick_model(rec)
+
+    cache = cache_of(asset_id) / f"transcript-{mid}-{language}-{a.fingerprint or 'x'}.json"
+
+    def run(job: Job) -> dict:
+        if cache.exists():  # same file, model and language: reuse Whisper's result instead of running it again
+            r = json.loads(cache.read_text(encoding="utf-8"))
+            r["reused"] = True
+        else:
+            r = asr._transcribe(job, p, mid, device, ct, asr.LANGS[language])
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
+        job.update(0.99, "Splitting into caption lines…")
+        cues = C.build(r["segments"], max_chars=max_chars)
+        track = _save_new(asset_id, cues, f"{r['language'].upper()} captions ({mid.replace('whisper-', '')})", "whisper",
+                          r["language"], mid)
+        return {"track_id": track["id"], "count": len(cues), "language": r["language"],
+                "language_probability": r["language_probability"], "model_id": mid, "device": r["device"],
+                "speed_x": r["speed_x"], "processing_seconds": r["processing_seconds"], "reused": r.get("reused", False)}
+    return jobs.submit("captions", f"Captions for {p.name}", run, target=f"captions:{asset_id}")
+
+
+def import_srt(asset_id: str, text: str, name: str = "Imported captions") -> dict:
+    _asset(asset_id)
+    return _save_new(asset_id, C.parse_srt(text), name, "srt")
+
+
+def blank(asset_id: str) -> dict:
+    a, _ = _asset(asset_id)
+    return _save_new(asset_id, [], "Captions", "manual")
+
+
+# ---------------- export ----------------
+def _safe_name(s: str) -> str:
+    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", s).strip(" .")
+    return s[:120] or "captions"
+
+
+def unique_path(folder: Path, stem: str, ext: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    p = folder / f"{_safe_name(stem)}{ext}"
+    n = 2
+    while p.exists():
+        p = folder / f"{_safe_name(stem)} ({n}){ext}"
+        n += 1
+    return p
+
+
+def export_text(track_id: str, fmt: str) -> tuple[str, str]:
+    t = get(track_id)
+    a, _ = _asset(t["asset_id"])
+    body = C.to_srt(t["cues"]) if fmt == "srt" else C.to_vtt(t["cues"])
+    return body, f"{Path(a.name or a.path).stem}.{fmt}"
+
+
+def save_text(track_id: str, fmt: str) -> str:
+    body, filename = export_text(track_id, fmt)
+    p = unique_path(settings.exports_dir, Path(filename).stem, f".{fmt}")
+    p.write_text(body, encoding="utf-8-sig" if fmt == "srt" else "utf-8")  # BOM: Premiere reads Bangla SRT correctly
+    return str(p)
+
+
+def preview(track_id: str, t: float, text: str | None = None, style: dict | None = None, width: int = 960) -> bytes:
+    tr = get(track_id)
+    p, info, _ = _source(tr["asset_id"])
+    st = cburn.CaptionStyle.from_dict(style if style is not None else tr["style"])
+    if text is None:
+        text = next((c["text"] for c in tr["cues"] if c["start"] <= t < c["end"]), None)
+    return cburn.preview(p, info, text, st, t, min(max(width, 160), 1920))
+
+
+def start_burn(track_id: str, encoding: dict, hw_decode: bool) -> Job:
+    tr = get(track_id)
+    p, info, a = _source(tr["asset_id"])
+    if info.get("kind") != "video":
+        raise ValueError("Captions can only be burned into a video.")
+    if not tr["cues"]:
+        raise ValueError("There are no caption lines yet.")
+    existing = jobs.active_for(f"burn:{track_id}")
+    if existing:
+        return existing
+    out = unique_path(settings.exports_dir, f"{Path(a.name or a.path).stem} - captions", ".mp4")
+    st = cburn.CaptionStyle.from_dict(tr["style"])
+
+    def run(job: Job) -> dict:
+        t0 = time.time()
+        r = cburn.burn(p, info, tr["cues"], st, out, encoding, hw_decode=hw_decode,
+                       on_progress=lambda x, msg: job.update(x, msg), cancelled=lambda: job.cancelled)
+        r["seconds"] = round(time.time() - t0, 1)
+        r["realtime_x"] = round(float(info["duration"]) / max(r["seconds"], 0.01), 2)
+        return r
+    return jobs.submit("burn", f"Burn captions into {p.name}", run, target=f"burn:{track_id}")

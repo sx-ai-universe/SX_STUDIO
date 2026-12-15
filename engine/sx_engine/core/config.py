@@ -45,6 +45,24 @@ def _saved_windows_path() -> str:
     return os.pathsep.join(parts)
 
 
+def _videos_folder() -> Path:
+    """The real Windows Videos folder (it may be moved, e.g. to OneDrive)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            import uuid
+            folderid_videos = uuid.UUID("18989B1D-99B5-455B-841C-AB7C74E4DDFC")
+            guid = (ctypes.c_ubyte * 16).from_buffer_copy(folderid_videos.bytes_le)
+            out = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(out)) == 0:
+                p = Path(out.value)
+                ctypes.windll.ole32.CoTaskMemFree(out)
+                return p
+        except Exception:
+            pass
+    return Path.home() / "Videos"
+
+
 @dataclass
 class Settings:
     port: int = int(os.environ.get("SX_ENGINE_PORT", "8765"))
@@ -81,6 +99,14 @@ class Settings:
     def font_dirs(self) -> list[tuple[Path, str]]:
         """(folder, source): fonts shipped with SX Studio, plus the user's own font folder."""
         return [(self.assets_dir / "fonts", "bundled"), (self.data_dir / "fonts", "user")]
+
+    @property
+    def exports_dir(self) -> Path:
+        """Finished videos/SRT go to the user's Videos\\SX Studio folder (SX_EXPORTS_DIR overrides)."""
+        env = os.environ.get("SX_EXPORTS_DIR")
+        if env:
+            return Path(env)
+        return _videos_folder() / "SX Studio"
 
     @property
     def db_path(self) -> Path:

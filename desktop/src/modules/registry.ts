@@ -20,9 +20,9 @@ export type ModuleDef = {
 
 export const MODULES = [
   { id: "dashboard", label: "Dashboard", icon: Home, status: "ready", phase: 2, description: "Overview of your projects and system", features: [] },
-  { id: "caption-studio", label: "Caption Studio", icon: MessageSquareText, status: "planned", phase: 7, description: "AI Bangla & English subtitles and animated captions",
-    features: ["Bangla / English / mixed transcription (Faster-Whisper)", "Word-level timestamps", "Caption editor with split, merge, undo", "Animated caption presets", "SRT / VTT / ASS / alpha video export"] },
-  { id: "srt-editor", label: "SRT Editor", icon: Subtitles, status: "planned", phase: 7, description: "Edit, retime and fix subtitle files",
+  { id: "caption-studio", label: "Caption Studio", icon: MessageSquareText, status: "ready", phase: 7, description: "AI Bangla & English subtitles burned into your video",
+    features: ["Bangla / English transcription (Faster-Whisper)", "Word-timed caption lines", "Caption editor with split, merge, undo", "Style presets with your own Bangla fonts", "SRT / VTT export and burn-in (NVENC)"] },
+  { id: "srt-editor", label: "SRT Editor", icon: Subtitles, status: "ready", phase: 7, description: "Edit, retime and fix subtitle files",
     features: ["UTF-8 Bangla-safe import/export", "Time shift and sync", "Split, merge, search & replace", "Line-length and character limits"] },
   { id: "silence-cut", label: "Silence & Cut", icon: Scissors, status: "planned", phase: 7, description: "Find and remove silent parts",
     features: ["Waveform view", "Threshold, padding and minimum-length controls", "Review every cut before applying", "Never changes the original file"] },

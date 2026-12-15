@@ -149,6 +149,13 @@ ipcMain.handle("sx:pick-folder", async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 
+// Highlights an exported file in Explorer. Only reveals; never opens or runs the file.
+ipcMain.handle("sx:show-in-folder", async (_e, p) => {
+  if (typeof p !== "string" || !path.isAbsolute(p) || !fs.existsSync(p)) return false;
+  shell.showItemInFolder(p);
+  return true;
+});
+
 // Opens the user's own font folder (fixed path, the page cannot choose another one).
 ipcMain.handle("sx:open-user-fonts", async () => {
   const dir = path.join(app.getPath("appData"), "SX Studio", "fonts");

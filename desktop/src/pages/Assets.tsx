@@ -2,9 +2,10 @@ import { AlertTriangle, AudioLines, Film, FolderOpen, FolderSearch, Image as Ima
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, EmptyState, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
-import { Engine, mediaUrl, type Asset, type AssetKind, type ImportResult, type JobInfo, type SilenceResult, type Transcript, type Waveform } from "../services/engine";
+import { Engine, mediaUrl, type Asset, type AssetKind, type ImportResult, type SilenceResult, type Transcript, type Waveform } from "../services/engine";
 import { useApp } from "../stores/app";
 import { JobBar } from "./AIModels";
+import { useJob } from "../hooks/useJob";
 
 const KINDS: { id: AssetKind | "all"; label: string }[] = [
   { id: "all", label: "All" }, { id: "video", label: "Video" }, { id: "audio", label: "Audio" }, { id: "image", label: "Images" }];
@@ -15,25 +16,6 @@ export const fmtDur = (s?: number | null) => {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 };
 const fmtSize = (b?: number | null) => (b == null ? "" : b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`);
-
-/** Polls a job until it ends. */
-function useJob(onDone?: (j: JobInfo) => void) {
-  const [job, setJob] = useState<JobInfo | null>(null);
-  const done = useRef(onDone);
-  done.current = onDone;
-  useEffect(() => {
-    if (!job || !["queued", "running"].includes(job.status)) return;
-    const t = setInterval(async () => {
-      try {
-        const j = await Engine.job(job.id);
-        setJob(j);
-        if (!["queued", "running"].includes(j.status)) done.current?.(j);
-      } catch { /* engine restarting */ }
-    }, 600);
-    return () => clearInterval(t);
-  }, [job]);
-  return [job, setJob] as const;
-}
 
 export function Assets() {
   const { notify, refresh } = useApp();

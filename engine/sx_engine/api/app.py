@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import io
 import json
 import logging
 from contextlib import asynccontextmanager
@@ -18,6 +19,8 @@ from sx_engine.ai import assistant, asr, tools as ai_tools
 from sx_engine.ai import providers as ai_providers
 from sx_engine.ai.llm import runtime as llm
 from sx_engine.core.jobs import jobs
+from sx_engine.captions import cues as cap_cues
+from sx_engine.captions import store as captions
 from sx_engine.media import ff as media_ff
 from sx_engine.media import library
 from sx_engine.models import manager as models
@@ -132,6 +135,51 @@ class SilenceRequest(BaseModel):
     min_silence: float = Field(0.5, ge=0.1, le=10)
 
 
+class CueIn(BaseModel):
+    id: str | None = Field(None, max_length=40)
+    start: float = Field(ge=0, le=86400)
+    end: float = Field(ge=0, le=86400)
+    text: str = Field(max_length=500)
+    words: list[dict] = Field(default_factory=list, max_length=200)
+
+
+class CaptionAuto(BaseModel):
+    asset_id: str = Field(max_length=36)
+    language: Literal["auto", "bn", "en"] = "auto"
+    model_id: str | None = Field(None, max_length=60)
+    max_chars: int = Field(42, ge=10, le=120)
+
+
+class CaptionImport(BaseModel):
+    asset_id: str = Field(max_length=36)
+    text: str = Field(min_length=5, max_length=2_000_000)
+    name: str = Field("Imported captions", max_length=200)
+
+
+class CaptionBlank(BaseModel):
+    asset_id: str = Field(max_length=36)
+
+
+class CaptionPatch(BaseModel):
+    cues: list[CueIn] | None = Field(None, max_length=20000)
+    style: dict | None = None
+    name: str | None = Field(None, max_length=200)
+
+
+class CueRender(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    style: dict = Field(default_factory=dict)
+    width: int = Field(ge=64, le=7680)
+    height: int = Field(ge=64, le=7680)
+
+
+class CaptionPreview(BaseModel):
+    t: float = Field(0, ge=0)
+    text: str | None = Field(None, max_length=500)
+    style: dict | None = None
+    width: int = Field(960, ge=160, le=1920)
+
+
 def _with_urls(a: dict) -> dict:
     """Short-lived signed links so <img>/<video> can load media without the engine token."""
     urls = {}
@@ -190,7 +238,7 @@ def create_app() -> FastAPI:
         allow_origins=list(settings.allowed_origins),
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["X-SX-Token", "Content-Type"],
-        expose_headers=["X-SX-Render-Stats"],
+        expose_headers=["X-SX-Render-Stats", "X-SX-Cue-Pos"],
     )
     auth = [Depends(require_token)]
 
@@ -386,6 +434,86 @@ def create_app() -> FastAPI:
         if f is None:
             raise HTTPException(404, "Not available")
         return FileResponse(f, headers={"Cache-Control": "private, max-age=3600"})
+
+    # ---------------- Captions / SRT (Phase 7) ----------------
+    def _cap_errors(fn):
+        try:
+            return fn()
+        except KeyError:
+            raise HTTPException(404, "Captions or asset not found")
+        except FileNotFoundError as e:
+            raise HTTPException(409, str(e))
+        except cap_cues.CueError as e:
+            raise HTTPException(422, str(e))
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(422 if isinstance(e, ValueError) else 409, str(e))
+        except media_ff.FFmpegError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/captions", dependencies=auth)
+    def list_captions(asset_id: str | None = None) -> list[dict]:
+        return captions.list_tracks(asset_id)
+
+    @app.post("/captions/auto", dependencies=auth)
+    def captions_auto(body: CaptionAuto) -> dict:
+        return _cap_errors(lambda: captions.start_auto(body.asset_id, _recommendation(), body.language, body.model_id,
+                                                       body.max_chars).to_dict())
+
+    @app.post("/captions/import", dependencies=auth)
+    def captions_import(body: CaptionImport) -> dict:
+        return _cap_errors(lambda: captions.import_srt(body.asset_id, body.text, body.name))
+
+    @app.post("/captions/blank", dependencies=auth)
+    def captions_blank(body: CaptionBlank) -> dict:
+        return _cap_errors(lambda: captions.blank(body.asset_id))
+
+    @app.post("/captions/render-cue", dependencies=auth)
+    def render_cue(body: CueRender) -> Response:
+        """The caption exactly as the export draws it, for a frame of width x height (the player size)."""
+        from sx_engine.captions import burn as cburn
+
+        def go():
+            img, pos = cburn.render_cue(body.text, cburn.CaptionStyle.from_dict(body.style), body.width, body.height)
+            buf = io.BytesIO()
+            img.save(buf, "PNG", compress_level=1)
+            return buf.getvalue(), pos
+        png, pos = _cap_errors(go)
+        return Response(png, media_type="image/png", headers={"X-SX-Cue-Pos": json.dumps(pos), "Cache-Control": "no-store"})
+
+    @app.get("/captions/{track_id}", dependencies=auth)
+    def get_captions(track_id: str) -> dict:
+        return _cap_errors(lambda: captions.get(track_id))
+
+    @app.put("/captions/{track_id}", dependencies=auth)
+    def put_captions(track_id: str, body: CaptionPatch) -> dict:
+        cues = [c.model_dump() for c in body.cues] if body.cues is not None else None
+        return _cap_errors(lambda: captions.update(track_id, cues=cues, style=body.style, name=body.name))
+
+    @app.delete("/captions/{track_id}", dependencies=auth, status_code=204, response_class=Response)
+    def delete_captions(track_id: str) -> Response:
+        _cap_errors(lambda: captions.remove(track_id))
+        return Response(status_code=204)
+
+    @app.get("/captions/{track_id}/export", dependencies=auth)
+    def export_captions(track_id: str, format: Literal["srt", "vtt"] = "srt") -> Response:
+        body, filename = _cap_errors(lambda: captions.export_text(track_id, format))
+        from urllib.parse import quote
+        return Response(body.encode("utf-8"), media_type="application/x-subrip" if format == "srt" else "text/vtt",
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
+
+    @app.post("/captions/{track_id}/save", dependencies=auth)
+    def save_captions(track_id: str, format: Literal["srt", "vtt"] = "srt") -> dict:
+        return {"path": _cap_errors(lambda: captions.save_text(track_id, format))}
+
+    @app.post("/captions/{track_id}/preview", dependencies=auth)
+    def preview_captions(track_id: str, body: CaptionPreview) -> Response:
+        jpg = _cap_errors(lambda: captions.preview(track_id, body.t, body.text, body.style, body.width))
+        return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.post("/captions/{track_id}/burn", dependencies=auth)
+    def burn_captions(track_id: str) -> dict:
+        rec = _recommendation()
+        return _cap_errors(lambda: captions.start_burn(track_id, rec["encoding"], rec["decoding"]["hardware"]).to_dict())
 
     # ---------------- Jobs ----------------
     @app.get("/jobs", dependencies=auth)

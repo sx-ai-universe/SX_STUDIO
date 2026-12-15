@@ -14,6 +14,7 @@ declare global {
       pickFiles: () => Promise<string[]>;
       pickFolder: () => Promise<string | null>;
       pathForFile: (file: File) => string;
+      showInFolder: (path: string) => Promise<boolean>;
       onEngineStatus: (cb: (s: string) => void) => () => void;
     };
   }
@@ -129,6 +130,46 @@ export type ImportResult = {
   updated: { id: string; name: string }[]; skipped: { path: string; reason: string }[]; errors: { path: string; reason: string }[];
 };
 
+export type CueWord = { start: number; end: number; word: string };
+export type Cue = { id: string; start: number; end: number; text: string; words: CueWord[] };
+export type CaptionStyle = {
+  font_id: string | null; size: number; color: string; stroke_width: number; stroke_color: string;
+  shadow_opacity: number; shadow_color: string; shadow_blur: number; shadow_dx: number; shadow_dy: number;
+  background_color: string | null; background_opacity: number; background_radius: number; background_padding: number;
+  letter_spacing: number; line_spacing: number; position_y: number; max_width: number; weight: number | null;
+};
+export type CaptionTrack = {
+  id: string; asset_id: string; name: string; language: string | null; source: "whisper" | "srt" | "manual";
+  model_id: string | null; count: number; style: CaptionStyle; created_at: string; updated_at: string | null; cues?: Cue[];
+};
+export type CuePos = { x: number; y: number; w: number; h: number; notdef: number };
+
+/** One caption drawn by SX Engine exactly as the export draws it, for a frame of w x h. Caller revokes the URL. */
+export async function renderCue(text: string, style: Partial<CaptionStyle>, width: number, height: number): Promise<{ url: string; pos: CuePos }> {
+  if (!conn) await connect();
+  const res = await fetch(`${conn!.url}/captions/render-cue`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-SX-Token": conn!.token },
+    body: JSON.stringify({ text, style, width: Math.round(width), height: Math.round(height) }),
+  });
+  if (!res.ok) {
+    let d = res.statusText;
+    try { const b = await res.json(); d = typeof b.detail === "string" ? b.detail : JSON.stringify(b.detail); } catch { /* */ }
+    throw new EngineError(d, res.status);
+  }
+  return { url: URL.createObjectURL(await res.blob()), pos: JSON.parse(res.headers.get("X-SX-Cue-Pos") ?? "{}") };
+}
+
+/** Exact export frame (video + caption) as a blob URL. */
+export async function captionPreview(trackId: string, t: number, style: Partial<CaptionStyle>, width = 960): Promise<string> {
+  if (!conn) await connect();
+  const res = await fetch(`${conn!.url}/captions/${trackId}/preview`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-SX-Token": conn!.token },
+    body: JSON.stringify({ t, style, width }),
+  });
+  if (!res.ok) throw new EngineError(res.statusText, res.status);
+  return URL.createObjectURL(await res.blob());
+}
+
 /** Absolute URL for a signed engine media link (thumbnails, video). */
 export const mediaUrl = (rel?: string) => (rel && conn ? `${conn.url}${rel}` : undefined);
 
@@ -242,6 +283,18 @@ export const Engine = {
   waveform: (id: string) => api<Waveform>(`/assets/${id}/waveform`),
   detectSilence: (id: string, noise_db: number, min_silence: number) =>
     api<SilenceResult>(`/assets/${id}/silence`, { method: "POST", body: JSON.stringify({ noise_db, min_silence }) }),
+  captionTracks: (assetId?: string) => api<CaptionTrack[]>(`/captions${assetId ? `?asset_id=${assetId}` : ""}`),
+  captionTrack: (id: string) => api<CaptionTrack>(`/captions/${id}`),
+  autoCaptions: (assetId: string, language: "auto" | "bn" | "en", modelId: string | null, maxChars: number) =>
+    api<JobInfo>("/captions/auto", { method: "POST", body: JSON.stringify({ asset_id: assetId, language, model_id: modelId, max_chars: maxChars }) }),
+  importCaptions: (assetId: string, text: string, name: string) =>
+    api<CaptionTrack>("/captions/import", { method: "POST", body: JSON.stringify({ asset_id: assetId, text, name }) }),
+  blankCaptions: (assetId: string) => api<CaptionTrack>("/captions/blank", { method: "POST", body: JSON.stringify({ asset_id: assetId }) }),
+  saveCaptions: (id: string, body: { cues?: Cue[]; style?: CaptionStyle; name?: string }) =>
+    api<CaptionTrack>(`/captions/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  removeCaptions: (id: string) => api<void>(`/captions/${id}`, { method: "DELETE" }),
+  exportCaptionsFile: (id: string, format: "srt" | "vtt") => api<{ path: string }>(`/captions/${id}/save?format=${format}`, { method: "POST" }),
+  burnCaptions: (id: string) => api<JobInfo>(`/captions/${id}/burn`, { method: "POST" }),
   makeProxy: (id: string) => api<JobInfo>(`/assets/${id}/proxy`, { method: "POST" }),
   installModel: (id: string) => api<JobInfo>(`/models/${id}/install`, { method: "POST" }),
   verifyModel: (id: string) => api<JobInfo>(`/models/${id}/verify`, { method: "POST" }),

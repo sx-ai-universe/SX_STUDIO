@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("sx", {
   pickFolder: () => ipcRenderer.invoke("sx:pick-folder"),
   // Real path of a file dropped onto the window (drag & drop import).
   pathForFile: (file) => webUtils.getPathForFile(file),
+  showInFolder: (p) => ipcRenderer.invoke("sx:show-in-folder", p),
   onEngineStatus: (cb) => {
     const handler = (_e, status) => cb(status);
     ipcRenderer.on("sx:engine-status", handler);

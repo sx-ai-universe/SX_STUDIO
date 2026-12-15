@@ -48,3 +48,7 @@ Desktop.ini
 
 # TypeScript build cache
 *.tsbuildinfo
+
+# User-provided test media and fonts (personal / unknown license) - never upload
+/VIDEO/
+/Bangla Fonts/
