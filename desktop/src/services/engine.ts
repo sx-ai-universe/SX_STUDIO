@@ -302,6 +302,11 @@ export async function renderText(text: string, fontId: string, style: RenderStyl
   return { url: URL.createObjectURL(await res.blob()), stats };
 }
 
+export type Storage = {
+  picked: Record<"output_dir" | "models_dir" | "cache_dir", string | null>;
+  effective: Record<"output_dir" | "models_dir" | "cache_dir" | "data_dir", string>;
+};
+
 /** Loads an internal font into the page so the browser can draw it too (for side-by-side comparison). */
 const loadedFaces = new Map<string, Promise<string>>();
 export function loadFontFace(f: FontInfo): Promise<string> {
@@ -367,8 +372,14 @@ export const Engine = {
   addSpellingFix: (wrong: string, right: string) => api<{ fixes: Record<string, string> }>("/captions-spelling", { method: "POST", body: JSON.stringify({ wrong, right }) }),
   removeSpellingFix: (wrong: string) => api<{ fixes: Record<string, string> }>(`/captions-spelling/${encodeURIComponent(wrong)}`, { method: "DELETE" }),
   fixSpelling: (id: string, apply: boolean) => api<{ changes: SpellingChange[]; count: number; applied: boolean }>(`/captions/${id}/fix-spelling?apply=${apply}`, { method: "POST" }),
-  exportCaptionsFile: (id: string, format: "srt" | "vtt") => api<{ path: string }>(`/captions/${id}/save?format=${format}`, { method: "POST" }),
-  burnCaptions: (id: string) => api<JobInfo>(`/captions/${id}/burn`, { method: "POST" }),
+  exportCaptionsFile: (id: string, format: "srt" | "vtt" | "json" | "txt", folder?: string | null) =>
+    api<{ path: string }>(`/captions/${id}/save?format=${format}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST" }),
+  burnCaptions: (id: string, folder?: string | null) => api<JobInfo>(`/captions/${id}/burn${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST" }),
+  transparentCaptions: (id: string, folder: string | null, xml: boolean) =>
+    api<JobInfo>(`/captions/${id}/transparent?xml=${xml}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST" }),
+  storage: () => api<Storage>("/settings/storage"),
+  setStorage: (patch: Partial<Record<"output_dir" | "models_dir" | "cache_dir", string | null>>) =>
+    api<Storage>("/settings/storage", { method: "PUT", body: JSON.stringify(patch) }),
   planSilenceCut: (assetId: string, noise_db: number, min_silence: number, padding: number, min_cut: number) =>
     api<SilencePlan>("/edit/silence/detect", { method: "POST", body: JSON.stringify({ asset_id: assetId, noise_db, min_silence, padding, min_cut }) }),
   renderSilenceCut: (assetId: string, cuts: [number, number][]) =>

@@ -218,6 +218,70 @@ def parse_srt(text: str) -> list[dict]:
     return normalize(cues)
 
 
+def estimate_words(cues: list[dict]) -> list[dict]:
+    """Word timings for lines that have none (an imported SRT): each word gets a share of the line's time by
+    its length, with a little extra for the word before a comma. Instant; good enough for word animations."""
+    out = []
+    for c in cues:
+        if c.get("words"):
+            out.append(c)
+            continue
+        ws = [w for w in str(c["text"]).split() if w]
+        if not ws:
+            out.append(c)
+            continue
+        weight = [len(w) + 2 + (2 if w[-1:] in ",;:।?!" else 0) for w in ws]
+        total, t, span = sum(weight), float(c["start"]), float(c["end"]) - float(c["start"])
+        words = []
+        for w, k in zip(ws, weight):
+            d = span * k / total
+            words.append({"start": round(t, 3), "end": round(t + d, 3), "word": w})
+            t += d
+        out.append({**c, "words": words})
+    return out
+
+
+def to_json(cues: list[dict], name: str) -> str:
+    import json
+    return json.dumps({"format": "sx-captions", "version": 1, "name": name,
+                       "cues": [{"start": c["start"], "end": c["end"], "text": c["text"],
+                                 "words": [{"start": w["start"], "end": w["end"], "word": w["word"]} for w in c.get("words") or []]}
+                                for c in cues]}, ensure_ascii=False, indent=1)
+
+
+def parse_json(text: str) -> list[dict]:
+    """SX Studio JSON, a plain list of {start, end, text}, or a Whisper-style {"segments": [...]}."""
+    import json
+    try:
+        data = json.loads(text.lstrip("\ufeff"))
+    except ValueError as e:
+        raise CueError(f"This JSON file could not be read: {e}") from e
+    items = data.get("cues") or data.get("segments") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        raise CueError("No caption lines found in this JSON file")
+    cues = []
+    for it in items[:20000]:
+        if not isinstance(it, dict):
+            continue
+        try:
+            s, e = float(it["start"]), float(it["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        words = []
+        for w in it.get("words") or []:
+            try:
+                words.append({"start": float(w["start"]), "end": float(w["end"]), "word": str(w.get("word") or w.get("text") or "").strip()})
+            except (KeyError, TypeError, ValueError):
+                continue
+        words = [w for w in words if w["word"]]
+        text = clean_text(str(it.get("text") or " ".join(w["word"] for w in words)))
+        if text and e > s:
+            cues.append({"id": _id(), "start": s, "end": e, "text": text, "words": words})
+    if not cues:
+        raise CueError("No caption lines found in this JSON file")
+    return normalize(cues)
+
+
 def shift(cues: list[dict], seconds: float) -> list[dict]:
     out = []
     for c in cues:

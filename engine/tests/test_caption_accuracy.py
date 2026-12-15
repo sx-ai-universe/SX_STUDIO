@@ -106,3 +106,75 @@ def test_clean_text_drops_broken_characters():
     from sx_engine.captions import cues as C
 
     assert C.clean_text("�উপার রি঵িউ") == "উপার রিভিউ"
+
+
+# ---- import / export / folders (0.7) ----
+def test_estimate_words_and_json_roundtrip():
+    from sx_engine.captions import cues as C
+    srt = "1\n00:00:01,000 --> 00:00:03,000\nআজকে আমরা, দেখব\n"
+    cues = C.estimate_words(C.parse_srt(srt))
+    ws = cues[0]["words"]
+    assert [w["word"] for w in ws] == ["আজকে", "আমরা,", "দেখব"]
+    assert ws[0]["start"] == 1.0 and abs(ws[-1]["end"] - 3.0) < 0.01
+    assert all(a["end"] <= b["start"] + 1e-6 for a, b in zip(ws, ws[1:]))
+    back = C.parse_json(C.to_json(cues, "x"))
+    assert back[0]["text"] == cues[0]["text"] and len(back[0]["words"]) == 3
+    seg = C.parse_json('{"segments":[{"start":0,"end":1.5,"text":" hello world "}]}')
+    assert seg[0]["text"] == "hello world"
+
+
+def test_bad_json_is_a_clear_error():
+    import pytest
+    from sx_engine.captions import cues as C
+    with pytest.raises(C.CueError):
+        C.parse_json("{not json")
+    with pytest.raises(C.CueError):
+        C.parse_json('{"cues": []}')
+
+
+def test_picked_folders(tmp_path, monkeypatch):
+    import json
+    from sx_engine.core import config, user_settings
+    monkeypatch.delenv("SX_EXPORTS_DIR", raising=False)
+    monkeypatch.delenv("SX_MODELS_DIR", raising=False)
+    s = config.Settings(data_dir=tmp_path)
+    out = tmp_path / "D" / "exports"
+    (tmp_path / "settings.json").write_text(json.dumps({"output_dir": str(out), "models_dir": str(tmp_path / "m")}))
+    assert s.exports_dir == out and s.models_dir == tmp_path / "m"
+    (tmp_path / "settings.json").write_text(json.dumps({"output_dir": "relative/path"}))
+    assert s.exports_dir != tmp_path / "relative/path"
+    assert user_settings.check_folder(str(out)) == str(out) and out.is_dir()
+    import pytest
+    with pytest.raises(ValueError):
+        user_settings.check_folder("not/absolute")
+
+
+def test_xml_with_caption_overlay(tmp_path):
+    from sx_engine.edit import auto_cut
+    info = {"fps": 25, "duration": 10, "kind": "video", "has_audio": True, "width": 1920, "height": 1080, "channels": 2}
+    x = auto_cut.premiere_xml(tmp_path / "a.mp4", info, [[0.0, 10.0]], "s", tmp_path / "caps.mov")
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(x.split("\n", 2)[2])
+    tracks = root.findall("./sequence/media/video/track")
+    assert len(tracks) == 2 and tracks[1].find("clipitem/file/name").text == "caps.mov"
+    assert tracks[1].find("clipitem/end").text == "250"
+
+
+def test_transparent_video(tmp_path):
+    import shutil, subprocess
+    import pytest
+    from sx_engine.captions import burn as B
+    from sx_engine.media import ff
+    try:
+        ff._bin("ffmpeg")
+    except Exception:
+        pytest.skip("no ffmpeg")
+    st = B.CaptionStyle.from_dict({})
+    out = tmp_path / "c.mov"
+    cues = [{"start": 0.2, "end": 1.0, "text": "আজকে আমরা", "words": []}]
+    r = B.transparent({"width": 320, "height": 180, "duration": 2.5, "fps": 25}, cues, st, out)
+    assert out.exists() and r["cues"] == 1
+    probe = subprocess.run([ff._bin("ffprobe"), "-v", "error", "-show_entries", "stream=codec_name,pix_fmt,width,nb_frames",
+                            "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout
+    assert "qtrle" in probe and "argb" in probe and "320" in probe
+    assert probe.strip().endswith(",62") or probe.strip().endswith(",63"), probe  # 2.5 s at 25 fps

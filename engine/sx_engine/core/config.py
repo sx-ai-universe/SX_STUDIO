@@ -1,6 +1,8 @@
 """Engine configuration: ports, token, and where user data lives."""
 from __future__ import annotations
 
+import json
+
 import logging
 import os
 import secrets
@@ -63,6 +65,19 @@ def _videos_folder() -> Path:
     return Path.home() / "Videos"
 
 
+def _picked(data_dir: Path, key: str) -> Path | None:
+    """A folder the user chose in Settings (settings.json), if it is set and usable."""
+    try:
+        v = json.loads((data_dir / "settings.json").read_text(encoding="utf-8")).get(key)
+    except (OSError, ValueError):
+        return None
+    if isinstance(v, str) and v.strip():
+        p = Path(v)
+        if p.is_absolute():
+            return p
+    return None
+
+
 @dataclass
 class Settings:
     port: int = int(os.environ.get("SX_ENGINE_PORT", "8765"))
@@ -84,7 +99,7 @@ class Settings:
     @property
     def cache_dir(self) -> Path:
         """Thumbnails, waveforms and preview copies. Safe to delete; rebuilt on demand."""
-        return self.data_dir / "cache"
+        return _picked(self.data_dir, "cache_dir") or self.data_dir / "cache"
 
     @property
     def models_dir(self) -> Path:
@@ -92,6 +107,9 @@ class Settings:
         env = os.environ.get("SX_MODELS_DIR")
         if env:
             return Path(env)
+        picked = _picked(self.data_dir, "models_dir")
+        if picked:
+            return picked
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
         return Path(base) / "SX Studio" / "models"
 
@@ -106,6 +124,9 @@ class Settings:
         env = os.environ.get("SX_EXPORTS_DIR")
         if env:
             return Path(env)
+        picked = _picked(self.data_dir, "output_dir")
+        if picked:
+            return picked
         return _videos_folder() / "SX Studio"
 
     @property

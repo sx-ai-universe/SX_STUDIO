@@ -19,7 +19,7 @@ Legend: ✅ Completed & tested · 🟡 Partial · ⏳ Not started (shows "Coming
 | Font & Typography / Font Manager | ✅ | 4 | HarfBuzz + FreeType renderer, font validation, test panel; 119 engine tests pass |
 | AI engine & model manager | ✅ | 5 | Pinned + SHA-256-verified downloads with resume, Faster-Whisper ASR (GPU/CPU), llama.cpp / Ollama LLM, validated tools |
 | Media engine / Assets | ✅ | 6 | FFprobe import, thumbnails, filmstrip, waveform, silence detection, NVENC→CPU preview copies, relink; originals never changed; 150 engine tests pass |
-| Caption Studio | ✅ | 7 | Whisper Bangla/English captions (pause-aligned clips, no dropped speech), Bangla spelling fixes + your own word fixes, doubtful-word review, editor, styles, all user fonts, burn-in (NVENC); tested on a real 4K Bangla video. Automatic text is not 100% correct: check doubtful words before publishing |
+| Caption Studio | ✅ | 7 | Whisper Bangla/English captions (pause-aligned clips, no dropped speech), Bangla spelling fixes + your own word fixes, doubtful-word review, editor, styles, all user fonts, burn-in (NVENC); tested on a real 4K Bangla video. Wide-screen workspace (lines · fixed preview · fonts · style); exports SRT/VTT/JSON/TXT, transparent .mov, Premiere XML and MP4 to a folder you choose; instant SRT/JSON import with word timing. Automatic text is not 100% correct: check doubtful words before publishing |
 | SRT Editor | ✅ | 7 | SRT/VTT import & export, retime, find & replace |
 | Silence & Cut | ✅ | 7 | Pause detection, per-cut review, preview, frame-accurate new video |
 | Audio Studio | ✅ | 7 | Noise reduction, EQ, de-esser, compressor, two-pass LUFS; A-B preview |

@@ -164,9 +164,21 @@ def fix_spelling(track_id: str, apply: bool) -> dict:
     return {"changes": report, "count": sum(len(x["changes"]) for x in report), "applied": bool(apply and report)}
 
 
+_BANGLA = re.compile(r"[\u0980-\u09FF]")
+
+
 def import_srt(asset_id: str, text: str, name: str = "Imported captions") -> dict:
+    """SRT, VTT or JSON. Lines without word timing get estimated ones (instant), Bangla gets the spelling fixes."""
     _asset(asset_id)
-    return _save_new(asset_id, C.parse_srt(text), name, "srt")
+    is_json = text.lstrip("\ufeff \r\n\t")[:1] in "[{"
+    cues = C.parse_json(text) if is_json else C.parse_srt(text)
+    cues = C.estimate_words(cues)
+    fixed = 0
+    if any(_BANGLA.search(c["text"]) for c in cues[:50]):
+        cues, report = spelling.fix_cues(cues)
+        fixed = sum(len(x["changes"]) for x in report)
+    t = _save_new(asset_id, cues, name, "json" if is_json else "srt", "bn" if fixed or any(_BANGLA.search(c["text"]) for c in cues[:50]) else None)
+    return {**t, "spelling_fixed": fixed}
 
 
 def blank(asset_id: str) -> dict:
@@ -193,13 +205,27 @@ def unique_path(folder: Path, stem: str, ext: str) -> Path:
 def export_text(track_id: str, fmt: str) -> tuple[str, str]:
     t = get(track_id)
     a, _ = _asset(t["asset_id"])
-    body = C.to_srt(t["cues"]) if fmt == "srt" else C.to_vtt(t["cues"])
-    return body, f"{Path(a.name or a.path).stem}.{fmt}"
+    stem = Path(a.name or a.path).stem
+    if fmt == "json":
+        body = C.to_json(t["cues"], t["name"])
+    elif fmt == "txt":
+        body = "\n".join(c["text"] for c in t["cues"]) + "\n"
+    else:
+        body = C.to_srt(t["cues"]) if fmt == "srt" else C.to_vtt(t["cues"])
+    return body, f"{stem}.{fmt}"
 
 
-def save_text(track_id: str, fmt: str) -> str:
+def out_folder(folder: str | None) -> Path:
+    """Where an export goes: the folder picked for this export, else the folder chosen in Settings."""
+    if folder:
+        from sx_engine.core import user_settings
+        return Path(user_settings.check_folder(folder))
+    return settings.exports_dir
+
+
+def save_text(track_id: str, fmt: str, folder: str | None = None) -> str:
     body, filename = export_text(track_id, fmt)
-    p = unique_path(settings.exports_dir, Path(filename).stem, f".{fmt}")
+    p = unique_path(out_folder(folder), Path(filename).stem, f".{fmt}")
     p.write_text(body, encoding="utf-8-sig" if fmt == "srt" else "utf-8")  # BOM: Premiere reads Bangla SRT correctly
     return str(p)
 
@@ -214,7 +240,39 @@ def preview(track_id: str, t: float, text: str | None = None, style: dict | None
     return cburn.preview(p, info, text, st, t, min(max(width, 160), 1920), cue)
 
 
-def start_burn(track_id: str, encoding: dict, hw_decode: bool) -> Job:
+def start_transparent(track_id: str, folder: str | None = None, with_xml: bool = False) -> Job:
+    """Captions alone on a transparent background (.mov with alpha); with_xml also writes a Premiere/
+    Resolve XML that puts the original video on V1 and the captions on V2."""
+    tr = get(track_id)
+    p, info, a = _source(tr["asset_id"])
+    if info.get("kind") != "video":
+        raise ValueError("Transparent captions need a video to match its size and length.")
+    if not tr["cues"]:
+        raise ValueError("There are no caption lines yet.")
+    existing = jobs.active_for(f"alpha:{track_id}")
+    if existing:
+        return existing
+    dest = out_folder(folder)
+    stem = Path(a.name or a.path).stem
+    out = unique_path(dest, f"{stem} - captions (transparent)", ".mov")
+    st = cburn.CaptionStyle.from_dict(tr["style"])
+
+    def run(job: Job) -> dict:
+        t0 = time.time()
+        r = cburn.transparent(info, tr["cues"], st, out, on_progress=lambda x, msg: job.update(x, msg),
+                              cancelled=lambda: job.cancelled)
+        if with_xml:
+            from sx_engine.edit import auto_cut
+            x = unique_path(dest, f"{stem} - captions", ".xml")
+            x.write_text(auto_cut.premiere_xml(p, info, [[0.0, float(info["duration"])]], f"{stem} - captions", out),
+                         encoding="utf-8")
+            r["xml"] = str(x)
+        r["seconds"] = round(time.time() - t0, 1)
+        return r
+    return jobs.submit("captions-alpha", f"Transparent captions for {p.name}", run, target=f"alpha:{track_id}")
+
+
+def start_burn(track_id: str, encoding: dict, hw_decode: bool, folder: str | None = None) -> Job:
     tr = get(track_id)
     p, info, a = _source(tr["asset_id"])
     if info.get("kind") != "video":
@@ -224,7 +282,7 @@ def start_burn(track_id: str, encoding: dict, hw_decode: bool) -> Job:
     existing = jobs.active_for(f"burn:{track_id}")
     if existing:
         return existing
-    out = unique_path(settings.exports_dir, f"{Path(a.name or a.path).stem} - captions", ".mp4")
+    out = unique_path(out_folder(folder), f"{Path(a.name or a.path).stem} - captions", ".mp4")
     st = cburn.CaptionStyle.from_dict(tr["style"])
 
     def run(job: Job) -> dict:

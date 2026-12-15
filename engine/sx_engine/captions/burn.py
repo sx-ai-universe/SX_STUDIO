@@ -252,6 +252,34 @@ def _overlay_list(cues: list[dict], st: CaptionStyle, W: int, H: int, duration: 
     return lst, missing
 
 
+def transparent(info: dict, cues: list[dict], st: CaptionStyle, out: Path, *,
+                on_progress: Callable[[float, str], None] | None = None,
+                cancelled: Callable[[], bool] | None = None) -> dict:
+    """Only the captions, on a transparent background, same size/fps/length as the video.
+    QuickTime Animation (RLE + alpha): lossless, and empty frames cost almost nothing."""
+    W, H, dur = info["width"], info["height"], float(info["duration"] or 0)
+    if not (W and H and dur):
+        raise ValueError("This file has no video picture to match.")
+    fps = float(info.get("fps") or 30.0)
+    work = out.parent / f".sx-captions-{out.stem}"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.stem + ".part.mov")
+    say = on_progress or (lambda *_: None)
+    try:
+        lst, missing = _overlay_list(cues, st, W, H, dur, work, lambda x: say(0.3 * x, "Drawing captions…"), fps)
+        # the fps filter (not -r) keeps every still's full duration; tpad makes it exactly as long as the video
+        ff.run(["-f", "concat", "-safe", "0", "-i", str(lst), "-vf", f"fps={fps:.6g},tpad=stop_mode=clone:stop_duration=5",
+                "-t", f"{dur:.3f}",
+                "-c:v", "qtrle", "-pix_fmt", "argb", str(tmp)], duration=dur,
+               on_progress=lambda x: say(0.3 + 0.7 * x, f"Writing transparent video… {round(x * 100)}%"),
+               cancelled=cancelled, timeout=12 * 3600)
+        tmp.replace(out)
+        return {"output": str(out), "cues": len(cues), "missing_glyphs": missing, "encoder": "qtrle (alpha)"}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        tmp.unlink(missing_ok=True)
+
+
 def burn(src: Path, info: dict, cues: list[dict], st: CaptionStyle, out: Path, encoding: dict, *,
          hw_decode: bool = False, on_progress: Callable[[float, str], None] | None = None,
          cancelled: Callable[[], bool] | None = None) -> dict:

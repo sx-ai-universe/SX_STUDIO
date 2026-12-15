@@ -602,16 +602,45 @@ def create_app() -> FastAPI:
         _cap_errors(lambda: captions.remove(track_id))
         return Response(status_code=204)
 
+    @app.get("/settings/storage", dependencies=auth)
+    def get_storage() -> dict:
+        s = user_settings.load()
+        return {"picked": {k: s.get(k) for k in user_settings.FOLDER_KEYS},
+                "effective": {"output_dir": str(settings.exports_dir), "models_dir": str(settings.models_dir),
+                              "cache_dir": str(settings.cache_dir), "data_dir": str(settings.data_dir)}}
+
+    @app.put("/settings/storage", dependencies=auth)
+    def put_storage(body: dict) -> dict:
+        patch = {}
+        for k in user_settings.FOLDER_KEYS:
+            if k in body:
+                v = body[k]
+                if v in (None, ""):
+                    patch[k] = None
+                elif isinstance(v, str) and len(v) < 500:
+                    try:
+                        patch[k] = user_settings.check_folder(v)
+                    except ValueError as e:
+                        raise HTTPException(400, str(e)) from e
+                else:
+                    raise HTTPException(400, f"{k}: not a folder path")
+        user_settings.save(patch)
+        return get_storage()
+
+    @app.post("/captions/{track_id}/transparent", dependencies=auth)
+    def transparent_captions(track_id: str, folder: str | None = None, xml: bool = False) -> dict:
+        return _cap_errors(lambda: captions.start_transparent(track_id, folder, xml).to_dict())
+
     @app.get("/captions/{track_id}/export", dependencies=auth)
-    def export_captions(track_id: str, format: Literal["srt", "vtt"] = "srt") -> Response:
+    def export_captions(track_id: str, format: Literal["srt", "vtt", "json", "txt"] = "srt") -> Response:
         body, filename = _cap_errors(lambda: captions.export_text(track_id, format))
         from urllib.parse import quote
-        return Response(body.encode("utf-8"), media_type="application/x-subrip" if format == "srt" else "text/vtt",
+        return Response(body.encode("utf-8"), media_type={"srt": "application/x-subrip", "vtt": "text/vtt", "json": "application/json", "txt": "text/plain"}[format],
                         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
 
     @app.post("/captions/{track_id}/save", dependencies=auth)
-    def save_captions(track_id: str, format: Literal["srt", "vtt"] = "srt") -> dict:
-        return {"path": _cap_errors(lambda: captions.save_text(track_id, format))}
+    def save_captions(track_id: str, format: Literal["srt", "vtt", "json", "txt"] = "srt", folder: str | None = None) -> dict:
+        return {"path": _cap_errors(lambda: captions.save_text(track_id, format, folder))}
 
     @app.post("/captions/{track_id}/preview", dependencies=auth)
     def preview_captions(track_id: str, body: CaptionPreview) -> Response:
@@ -619,9 +648,9 @@ def create_app() -> FastAPI:
         return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.post("/captions/{track_id}/burn", dependencies=auth)
-    def burn_captions(track_id: str) -> dict:
+    def burn_captions(track_id: str, folder: str | None = None) -> dict:
         rec = _recommendation()
-        return _cap_errors(lambda: captions.start_burn(track_id, rec["encoding"], rec["decoding"]["hardware"]).to_dict())
+        return _cap_errors(lambda: captions.start_burn(track_id, rec["encoding"], rec["decoding"]["hardware"], folder).to_dict())
 
     # ---------------- Silence & Cut (Phase 7) ----------------
     @app.post("/edit/silence/detect", dependencies=auth)

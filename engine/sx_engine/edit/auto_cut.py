@@ -124,7 +124,19 @@ def _pathurl(p: Path) -> str:
     return "file://localhost/" + quote(s, safe="/:")
 
 
-def premiere_xml(src: Path, info: dict, keeps: list[list[float]], name: str) -> str:
+def _overlay_track(overlay: Path | None, rate: str, length: int, w: int, h: int) -> str:
+    """V2: a transparent captions video covering the whole sequence."""
+    if overlay is None:
+        return ""
+    n = escape(overlay.name)
+    f = (f'<file id="file-2"><name>{n}</name><pathurl>{escape(_pathurl(overlay))}</pathurl>{rate}<duration>{length}</duration>'
+         f"<media><video><samplecharacteristics>{rate}<width>{w}</width><height>{h}</height></samplecharacteristics></video></media></file>")
+    return (f'<track><clipitem id="captions-1"><name>{n}</name><duration>{length}</duration>{rate}<start>0</start>'
+            f"<end>{length}</end><in>0</in><out>{length}</out>{f}<sourcetrack><mediatype>video</mediatype></sourcetrack>"
+            f"<compositemode>normal</compositemode></clipitem></track>")
+
+
+def premiere_xml(src: Path, info: dict, keeps: list[list[float]], name: str, overlay: Path | None = None) -> str:
     """xmeml v4 sequence of the kept parts — Premiere Pro: File ▸ Import. The source file is referenced, not copied."""
     fps = float(info.get("fps") or 30.0)
     tb, ntsc, real = _rate(fps)
@@ -160,7 +172,7 @@ def premiere_xml(src: Path, info: dict, keeps: list[list[float]], name: str) -> 
         pos += o - i
     video = (f"<video><format><samplecharacteristics>{rate}<width>{w}</width><height>{h}</height>"
              f"<pixelaspectratio>square</pixelaspectratio></samplecharacteristics></format>"
-             f"<track>{''.join(vclips)}</track></video>") if has_v else ""
+             f"<track>{''.join(vclips)}</track>{_overlay_track(overlay, rate, pos, w, h)}</video>") if has_v else ""
     audio = ("<audio>" + "".join(f"<track>{''.join(t)}</track>" for t in aclips) + "</audio>") if has_a else ""
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4"><sequence id="sequence-1">'
             f"<name>{escape(name)}</name><duration>{pos}</duration>{rate}"

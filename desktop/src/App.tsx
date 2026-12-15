@@ -65,6 +65,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", h);
   }, [setNewProjectOpen]);
 
+  // Editors that need the whole window: they fill the height and the AI panel steps aside.
+  const full = page === "caption-studio" || page === "srt-editor";
   return (
     <div className="h-full flex">
       <Sidebar />
@@ -75,21 +77,21 @@ export default function App() {
             SX Engine is not connected: {engineError}
           </div>
         )}
-        <div className="flex-1 min-h-0 flex gap-5 px-6 pb-5 pt-2">
-          <main className="flex-1 min-w-0 overflow-y-auto scroll-thin pr-1">
+        <div className={`flex-1 min-h-0 flex gap-5 pb-5 pt-2 ${full ? "px-4" : "px-6"}`}>
+          <main className={`flex-1 min-w-0 scroll-thin ${full ? "overflow-y-auto xl:overflow-hidden" : "overflow-y-auto pr-1"}`}>
             <AnimatePresence mode="wait">
-              <motion.div key={page} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+              <motion.div key={page} className={full ? "xl:h-full" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
                 <Page />
               </motion.div>
             </AnimatePresence>
           </main>
-          {aiPanelOpen && <div className="w-[340px] shrink-0 hidden lg:block"><AIPanel /></div>}
+          {aiPanelOpen && !full && <div className="w-[340px] shrink-0 hidden lg:block"><AIPanel /></div>}
         </div>
       </div>
-      <button onClick={toggleAiPanel} title={aiPanelOpen ? "Hide AI panel" : "Show AI panel"}
+      {!full && <button onClick={toggleAiPanel} title={aiPanelOpen ? "Hide AI panel" : "Show AI panel"}
         className="fixed right-2 bottom-2 p-1.5 rounded-lg text-faint hover:text-fg hover:bg-chip hidden lg:block">
         {aiPanelOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
-      </button>
+      </button>}
       <NewProjectDialog />
       <SearchPalette />
     </div>

@@ -1,9 +1,9 @@
-import { FileUp, MessageSquareText, Sparkles, Subtitles, Trash2 } from "lucide-react";
+import { Film, FileUp, FolderOpen, MessageSquareText, Sparkles, Subtitles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Dialog, EmptyState, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
+import { Dialog, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { isActive, useJob } from "../hooks/useJob";
-import { Engine, type CaptionTrack } from "../services/engine";
+import { Engine, type CaptionTrack, type ImportResult } from "../services/engine";
 import { useApp } from "../stores/app";
 import { JobBar } from "./AIModels";
 import { fmtDur } from "./Assets";
@@ -23,7 +23,25 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
   const [setup, setSetup] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
-  const { data: assets } = useEngineData(() => Engine.assets(), []);
+  const { data: assets, reload: reloadAssets } = useEngineData(() => Engine.assets(), []);
+  const [pathInput, setPathInput] = useState("");
+  const [importJob, setImportJob] = useJob((j) => {
+    if (j.status === "done") {
+      const r = j.result as ImportResult;
+      const first = r.imported[0]?.id ?? r.updated[0]?.id;
+      if (first) { setAssetId(first); setTrackId(null); setSetup(true); }
+      notify(r.imported.length || r.updated.length ? "Video added — now make or import its captions" : r.errors[0]?.reason ?? "Nothing was imported", r.errors.length ? "error" : "success");
+    } else if (j.status === "failed") notify(`Import failed: ${j.error}`, "error");
+    reloadAssets();
+  });
+  const importVideo = async (paths: string[]) => {
+    if (!paths.length) return;
+    try { setImportJob(await Engine.importAssets(paths)); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+  };
+  const pickVideo = async () => {
+    if (window.sx) { const p = await window.sx.pickMedia(); if (p) importVideo([p]); }
+    else notify("In the browser preview paste the file path below; the desktop app opens a file picker.", "info");
+  };
   const media = (assets ?? []).filter((a) => a.kind !== "image");
   const asset = media.find((a) => a.id === assetId) ?? null;
   const { data: tracks, reload: reloadTracks } = useEngineData(() => (assetId ? Engine.captionTracks(assetId) : Promise.resolve([])), [assetId]);
@@ -48,23 +66,37 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
     if (!assetId) return;
     if (f.size > 5_000_000) { notify("That file is too big for a subtitle file", "error"); return; }
     try {
-      const t = await Engine.importCaptions(assetId, await f.text(), f.name.replace(/\.(srt|vtt)$/i, ""));
-      notify(`${t.count} lines imported`, "success"); reloadTracks(); setTrackId(t.id);
+      const t = await Engine.importCaptions(assetId, await f.text(), f.name.replace(/\.(srt|vtt|json)$/i, "")) as CaptionTrack & { spelling_fixed?: number };
+      notify(`${t.count} lines imported${t.spelling_fixed ? `, ${t.spelling_fixed} spelling fix(es)` : ""} — word timing added`, "success"); reloadTracks(); setTrackId(t.id); setSetup(false);
     } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
   };
 
   const title = mode === "srt" ? "SRT Editor" : "Caption Studio";
   const Icon = mode === "srt" ? Subtitles : MessageSquareText;
 
+  const importCard = (
+    <div className="rounded-2xl border-2 border-dashed border-violet-400/40 bg-violet-500/5 p-6 text-center"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => { e.preventDefault(); const paths = window.sx ? [...e.dataTransfer.files].map((f) => window.sx!.pathForFile(f)).filter(Boolean) : []; if (paths.length) importVideo(paths); else notify("Drag & drop works in the desktop app — paste the path instead.", "info"); }}>
+      <Film size={34} className="mx-auto text-violet-300" />
+      <div className="font-semibold mt-2">Import a video</div>
+      <p className="text-sm text-muted mt-1">Choose a file from any drive or folder, or drop it here. The original is never changed.</p>
+      <div className="flex justify-center gap-2 mt-4"><PrimaryButton disabled={isActive(importJob)} onClick={pickVideo}><FolderOpen size={15} /> Choose file…</PrimaryButton></div>
+      <form className="flex gap-2 mt-3 max-w-xl mx-auto" onSubmit={(e) => { e.preventDefault(); importVideo([pathInput.trim().replace(/^"|"$/g, "")]); setPathInput(""); }}>
+        <input value={pathInput} onChange={(e) => setPathInput(e.target.value)} placeholder="…or paste a path, e.g. D:\Videos\clip.mp4" className="flex-1 min-w-0 bg-chip border border-line rounded-full px-4 h-10 text-sm outline-none" />
+        <GhostButton type="submit" disabled={!pathInput.trim()}>Import</GhostButton>
+      </form>
+      {importJob && isActive(importJob) && <div className="mt-3 text-left"><JobBar j={importJob} /></div>}
+    </div>
+  );
+
   if (assets && media.length === 0) {
-    return <Panel title={title}><EmptyState icon={<Icon size={28} />} title="Import a video first"
-      text="Captions are made for a video or audio file from your Assets library."
-      action={<PrimaryButton onClick={() => go("assets")}>Open Assets</PrimaryButton>} /></Panel>;
+    return <Panel title={<span className="flex items-center gap-2"><Icon size={18} className="text-violet-400" /> {title}</span>}>{importCard}</Panel>;
   }
 
   const open = !!(asset && track && track.asset_id === asset.id);
   return (
-    <div className="space-y-3">
+    <div className={`flex flex-col gap-3 ${open && !setup ? "xl:h-full" : ""}`}>
       {open && !setup && (
         <div className="glass px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
           <Icon size={18} className="text-violet-400" /><span className="font-semibold mr-1">{title}</span>
@@ -75,17 +107,19 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
             {tracks?.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.count} lines</option>)}
           </select>
           <GhostButton onClick={() => setSetup(true)}><Sparkles size={15} /> New captions</GhostButton>
+          <GhostButton onClick={pickVideo}><FolderOpen size={15} /> Import video</GhostButton>
           {job && isActive(job) && <div className="flex-1 min-w-[200px]"><JobBar j={job} /></div>}
         </div>
       )}
       {(!open || setup) && <Panel title={<span className="flex items-center gap-2"><Icon size={18} className="text-violet-400" /> {title}</span>}>
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
           <div className="space-y-3 min-w-0">
+            {!asset && importCard}
             <label className="block text-sm">
               <span className="text-muted">Video or audio</span>
               <select value={assetId ?? ""} onChange={(e) => { setAssetId(e.target.value || null); setTrackId(null); }}
                 className="mt-1 w-full bg-chip border border-line rounded-xl px-3 h-10 outline-none">
-                <option value="">— choose from Assets —</option>
+                <option value="">— or choose one already imported —</option>
                 {media.map((a) => <option key={a.id} value={a.id}>{a.name} · {fmtDur(a.duration)}{a.status !== "ok" ? ` (${a.status})` : ""}</option>)}
               </select>
             </label>
@@ -135,10 +169,10 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
               )}
               <div className="rounded-2xl bg-chip border border-line p-4 space-y-3">
                 <div className="font-medium flex items-center gap-2"><FileUp size={16} className="text-violet-300" /> {mode === "srt" ? "Open a subtitle file" : "Use a subtitle file"}</div>
-                <p className="text-sm text-muted">Import an .srt or .vtt file (Bangla or English) to edit, retime, restyle or burn into this video.</p>
-                <input ref={file} type="file" accept=".srt,.vtt,text/vtt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ""; }} />
+                <p className="text-sm text-muted">Import an .srt, .vtt or .json file (Bangla or English). It is read in a moment: every word gets its timing (for word animations) and Bangla spelling is fixed.</p>
+                <input ref={file} type="file" accept=".srt,.vtt,.json,text/vtt,application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ""; }} />
                 <div className="flex flex-wrap gap-2">
-                  <GhostButton onClick={() => file.current?.click()}><FileUp size={15} /> Import SRT / VTT</GhostButton>
+                  <GhostButton onClick={() => file.current?.click()}><FileUp size={15} /> Import SRT / VTT / JSON</GhostButton>
                   <GhostButton onClick={async () => { const t = await Engine.blankCaptions(asset.id); reloadTracks(); setTrackId(t.id); }}>Start empty</GhostButton>
                 </div>
               </div>
@@ -150,7 +184,7 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
 
       {trackErr && <ErrorNote message={trackErr} />}
       {open && asset && track && (
-        <CaptionEditor key={track.id} track={track} asset={asset} onChanged={reloadTracks} />
+        <div className="xl:flex-1 xl:min-h-0"><CaptionEditor key={track.id} track={track} asset={asset} onChanged={reloadTracks} /></div>
       )}
 
       <Dialog open={!!confirmDel} onClose={() => setConfirmDel(null)} title="Delete caption track?">

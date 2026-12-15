@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 — 2026-12-16 (Caption Studio for wide screens, exports to any folder)
+- Caption Studio fills the window: lines on the left, the video in the middle (it stays put while the line list scrolls with playback — “Follow” turns that off), style on the right. On very wide screens (2400 px and up, e.g. 5120×1440) fonts get their own panel. The AI panel steps aside in Caption Studio and SRT Editor.
+- Import a video straight from Caption Studio: “Choose file…” from any drive, drop a file, or paste a path.
+- Style panel: 16 full looks drawn with your font (switching looks leaves nothing behind), fonts as cards showing your own line in each font, size quick picks and boxed sliders, 16 colour sets, a 40-colour palette for text / spoken word / outline / shadow / box plus HEX and a colour picker, compact effects, animation and position cards.
+- Export window: SRT, VTT, JSON (with every word's timing), plain text, transparent captions video (.mov, QuickTime Animation with alpha, same size/fps/length as the video), transparent captions + Premiere/Resolve XML (video on V1, captions on V2), and burned-in MP4. Everything is saved to a folder you choose (“Change…”, or “Ask me where to save every time”).
+- Settings ▸ Storage folders: choose where exports, AI models and the preview cache go, so nothing big has to land on C:.
+- Importing SRT / VTT / JSON (SX Studio, plain list or Whisper-style) is instant: every word gets an estimated timing for word animations, and Bangla spelling fixes are applied.
+
 ## 0.6.1 — 2026-12-16 (caption accuracy)
 - Speech recognition no longer drops Bangla speech. CTranslate2 4.9 let Whisper write only 224 tokens per 30-second window, and Bangla needs about three tokens a letter, so long stretches of speech were missing from captions. Audio is now cut at pauses into clips of at most 10 s and the token limit is restored; every spoken stretch is transcribed.
 - Bangla (and not-yet-detected) speech uses Whisper Large v3 when installed; Large v3 Turbo garbled most Bangla words in testing.

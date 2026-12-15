@@ -1,8 +1,8 @@
-import { CheckCircle2, XCircle } from "lucide-react";
+import { CheckCircle2, FolderOpen, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DrivesPanel, LiveMonitor } from "../components/system/LiveMonitor";
 import { PerformancePanel } from "../components/system/PerformancePanel";
-import { ErrorNote, Panel } from "../components/ui";
+import { ErrorNote, GhostButton, Panel } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { Engine } from "../services/engine";
 import { useApp } from "../stores/app";
@@ -46,6 +46,7 @@ export function Settings() {
         <p className="text-xs text-faint mt-4">These preferences are remembered between sessions.</p>
       </Panel>
 
+      <StoragePanel />
       <Panel title="System">
         {error && <ErrorNote message={error} />}
         {info && (
@@ -70,5 +71,46 @@ export function Settings() {
       <LiveMonitor />
       <DrivesPanel />
     </div>
+  );
+}
+
+/** Where SX Studio puts big files. Nothing has to live on C: — pick any drive. */
+function StoragePanel() {
+  const { notify } = useApp();
+  const { data, reload } = useEngineData(Engine.storage, []);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const rows: { key: "output_dir" | "models_dir" | "cache_dir"; label: string; text: string }[] = [
+    { key: "output_dir", label: "Exports", text: "Videos, SRT, JSON, XML and transparent captions you export." },
+    { key: "models_dir", label: "AI models", text: "Whisper and language models you download (several GB each). Already downloaded models stay in the old folder — move them there yourself or download again." },
+    { key: "cache_dir", label: "Previews & cache", text: "Thumbnails, waveforms and preview copies. Safe to delete; rebuilt when needed." },
+  ];
+  const set = async (key: string, value: string | null) => {
+    try { await Engine.setStorage({ [key]: value }); reload(); notify(value ? `Saved: ${value}` : "Back to the default folder", "success"); }
+    catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+  };
+  return (
+    <Panel title="Storage folders">
+      <p className="text-sm text-muted mb-3">Choose a drive with free space for anything big. New files go to the folder you pick.</p>
+      <div className="space-y-2">
+        {rows.map((r) => (
+          <div key={r.key} className="rounded-xl bg-chip px-4 py-3 flex flex-wrap items-center gap-3">
+            <div className="min-w-[220px] flex-1">
+              <div className="font-medium text-sm">{r.label}</div>
+              <div className="text-xs break-all text-fg/90 mt-0.5">{data?.effective[r.key] ?? "…"}</div>
+              <div className="text-[11px] text-faint mt-0.5">{r.text}</div>
+            </div>
+            {window.sx ? (
+              <GhostButton onClick={async () => { const p = await window.sx!.pickFolder(); if (p) set(r.key, p); }}><FolderOpen size={15} /> Choose…</GhostButton>
+            ) : (
+              <span className="flex gap-1.5">
+                <input value={typed[r.key] ?? ""} onChange={(e) => setTyped({ ...typed, [r.key]: e.target.value })} placeholder="D:\\SX Studio" className="w-48 bg-black/30 rounded-full px-3 h-9 text-xs outline-none" />
+                <GhostButton disabled={!typed[r.key]?.trim()} onClick={() => set(r.key, typed[r.key].trim())}>Set</GhostButton>
+              </span>
+            )}
+            {data?.picked[r.key] && <button className="text-xs text-muted underline" onClick={() => set(r.key, null)}>Use default</button>}
+          </div>
+        ))}
+      </div>
+    </Panel>
   );
 }

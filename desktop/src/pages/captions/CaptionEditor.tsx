@@ -1,5 +1,6 @@
-import { ArrowDownToLine, BookCheck, Combine, Download, Eye, FolderOpen, Flame, Maximize, Pause, Play, Plus, Redo2, Scissors, SkipBack, SkipForward, SpellCheck, Square, Trash2, Undo2 } from "lucide-react";
+import { ArrowDownToLine, BookCheck, Combine, Download, Eye, FileJson, FileText, Film, Flame, FolderOpen, Layers, Maximize, Pause, Play, Plus, Redo2, Scissors, SkipBack, SkipForward, SpellCheck, Square, Subtitles, Trash2, Undo2 } from "lucide-react";
 import { CaptionTimeline } from "./CaptionTimeline";
+import { StylePanel, TextPanel } from "./CaptionStylePanels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
@@ -23,14 +24,6 @@ export const parseTc = (v: string): number | null => {
 };
 const newId = () => Math.random().toString(16).slice(2, 12);
 
-export const PRESETS: { name: string; style: Partial<CaptionStyle> }[] = [
-  { name: "Classic", style: { color: "#FFFFFF", stroke_width: 4, stroke_color: "#000000", shadow_opacity: 0.6, background_color: null, size: 64 } },
-  { name: "Yellow bold", style: { color: "#FFD400", stroke_width: 6, stroke_color: "#000000", shadow_opacity: 0.5, background_color: null, size: 72 } },
-  { name: "Box", style: { color: "#FFFFFF", stroke_width: 0, shadow_opacity: 0, background_color: "#000000", background_opacity: 0.65, size: 60 } },
-  { name: "Reel", style: { color: "#FFFFFF", stroke_width: 8, stroke_color: "#7C3AED", shadow_opacity: 0.7, background_color: null, size: 90, position_y: 0.7, max_width: 0.85 } },
-  { name: "Karaoke reel", style: { color: "#FFFFFF", stroke_width: 8, stroke_color: "#000000", shadow_opacity: 0.6, background_color: null, size: 88, position_y: 0.72, max_width: 0.85, animation: "pop", highlight_color: "#FFD400" } },
-  { name: "Word by word", style: { color: "#FFFFFF", stroke_width: 6, stroke_color: "#000000", shadow_opacity: 0.6, background_color: null, size: 76, animation: "reveal", highlight_color: "#22D3EE" } },
-];
 
 /* ---------------- live caption overlay (engine-rendered, same as export) ---------------- */
 /** Word timings of a cue's (possibly edited) text — same rule as the engine's word_times(). */
@@ -142,6 +135,9 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const [safe, setSafe] = useState(false);
   const { data: wave } = useEngineData(() => (asset.has_waveform ? Engine.waveform(asset.id) : Promise.resolve(null)), [asset.id]);
   const fps = asset.fps || 30;
+  const [exportOpen, setExportOpen] = useState(false);
+  const [follow, setFollow] = useState(true);
+  const wide = useWide(2400);
 
   /* ---- history ---- */
   const commit = useCallback((next: Cue[], key?: string) => {
@@ -205,11 +201,23 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const activeIdx = useMemo(() => cues.findIndex((c) => c.start <= time && time < c.end), [cues, time]);
   const overlay = useCueImage(activeIdx >= 0 ? cues[activeIdx] : null, style, rect.w, rect.h, time);
 
+  /** Scrolls only the line list (scrollIntoView would also move the page and push the video away). */
+  const scrollToRow = (i: number, center = false) => {
+    const box = list.current, el = box?.querySelector<HTMLElement>(`[data-i="${i}"]`);
+    if (!box || !el) return;
+    const top = el.offsetTop, bottom = top + el.offsetHeight;
+    let to: number | null = null;
+    if (center) to = top - box.clientHeight / 2 + el.offsetHeight / 2;
+    else if (top < box.scrollTop + 8) to = top - 8;
+    else if (bottom > box.scrollTop + box.clientHeight - 8) to = top - box.clientHeight * 0.3;
+    if (to !== null) box.scrollTo({ top: Math.max(0, to), behavior: "smooth" });
+  };
   useEffect(() => {
-    if (!playing || activeIdx < 0 || !list.current) return;
-    const el = list.current.querySelector<HTMLElement>(`[data-i="${activeIdx}"]`);
-    if (el && document.activeElement?.closest("[data-i]") === null) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [activeIdx, playing]);
+    if (!playing || !follow || activeIdx < 0) return;
+    if (document.activeElement?.closest?.("[data-i]")) return;  // the user is typing in a line
+    scrollToRow(activeIdx);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIdx, playing, follow]);
 
   const seek = (t: number, play = false) => {
     const v = video.current;
@@ -310,7 +318,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     const i = order.find((k) => cues[k].words.some(isDoubt));
     if (i === undefined) return;
     seek(cues[i].start + 0.001);
-    list.current?.querySelector<HTMLElement>(`[data-i="${i}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    scrollToRow(i, true);
   };
 
   /* ---- export ---- */
@@ -318,8 +326,15 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     if (j.status === "done") { const r = j.result as { output: string; encoder: string; realtime_x: number }; setExported(r.output); notify(`Video with captions ready (${r.encoder}, ${r.realtime_x}x realtime)`, "success"); }
     else if (j.status === "failed") notify(`Burn failed: ${j.error}`, "error");
   });
-  const saveFile = async (fmt: "srt" | "vtt") => {
-    try { const r = await Engine.exportCaptionsFile(track.id, fmt); setExported(r.path); notify(`${fmt.toUpperCase()} saved`, "success"); }
+  const [alphaJob, setAlphaJob] = useJob((j) => {
+    if (j.status === "done") { const r = j.result as { output: string; xml?: string }; setExported(r.xml ? `${r.xml}\n${r.output}` : r.output); notify(r.xml ? "Transparent captions + XML ready — import the XML in Premiere" : "Transparent captions video ready", "success"); }
+    else if (j.status === "failed") notify(`Export failed: ${j.error}`, "error");
+  });
+  const saveFile = async (fmt: "srt" | "vtt" | "json" | "txt", folder: string | null) => {
+    try {
+      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style });
+      const r = await Engine.exportCaptionsFile(track.id, fmt, folder); setExported(r.path); notify(`${fmt.toUpperCase()} saved`, "success");
+    }
     catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
   };
 
@@ -329,11 +344,13 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const other = fonts.filter((f) => !bangla.includes(f));
   const missing = overlay?.pos.notdef ?? 0;
 
-  const burning = isActive(burnJob);
+  const burning = isActive(burnJob) || isActive(alphaJob);
+  const sample = cues.find((c) => c.text.length > 8)?.text.split(/\s+/).slice(0, 3).join(" ") || "আজকে আমরা শিখব";
+  const styleProps = { style, set: editStyle, bangla, other, sample };
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3 xl:h-full">
       {/* ---- toolbar ---- */}
-      <div className="glass px-3 py-2 flex flex-wrap items-center gap-2">
+      <div className="glass px-3 py-2 flex flex-wrap items-center gap-2 shrink-0">
         <span className="font-semibold truncate max-w-[260px]" title={track.name}>{track.name}</span>
         <span className={`text-xs ${saved === "error" ? "text-red-400" : "text-faint"}`}>{saved === "saving" ? "Saving…" : saved === "error" ? "Not saved" : "Saved"}</span>
         <Sep />
@@ -346,29 +363,61 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
           Check {doubtful} doubtful →</button>}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <GhostButton onClick={async () => { try { setExact(await captionPreview(track.id, time, style, 1280)); } catch (e) { notify(String(e), "error"); } }}><Eye size={15} /> Exact frame</GhostButton>
-          <GhostButton onClick={() => saveFile("srt")}><Download size={15} /> SRT</GhostButton>
-          <GhostButton onClick={() => saveFile("vtt")}><Download size={15} /> VTT</GhostButton>
-          <PrimaryButton disabled={burning || !cues.length || asset.kind !== "video" || saved !== "saved"}
-            onClick={async () => { try { setExported(null); setBurnJob(await Engine.burnCaptions(track.id)); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}>
-            <Flame size={15} /> Burn into video
-          </PrimaryButton>
-          {burning && <GhostButton onClick={() => burnJob && Engine.cancelJob(burnJob.id)}>Cancel</GhostButton>}
+          <PrimaryButton disabled={burning || !cues.length} onClick={() => setExportOpen(true)}><Download size={15} /> Export</PrimaryButton>
+          {burning && <GhostButton onClick={() => { const j = isActive(burnJob) ? burnJob : alphaJob; if (j) Engine.cancelJob(j.id); }}>Cancel</GhostButton>}
         </div>
-        {burnJob && burning && <div className="w-full"><JobBar j={burnJob} /></div>}
+        {burnJob && isActive(burnJob) && <div className="w-full"><JobBar j={burnJob} /></div>}
+        {alphaJob && isActive(alphaJob) && <div className="w-full"><JobBar j={alphaJob} /></div>}
         {exported && (
           <div className="w-full rounded-xl bg-chip px-3 py-1.5 text-sm flex items-center gap-3">
             <span className="flex-1 break-all text-xs">Saved: {exported}</span>
-            {window.sx && <GhostButton onClick={() => window.sx!.showInFolder(exported)}><FolderOpen size={15} /> Show</GhostButton>}
+            {window.sx && <GhostButton onClick={() => window.sx!.showInFolder(exported.split("\n")[0])}><FolderOpen size={15} /> Show</GhostButton>}
+            <button className="text-faint text-xs" onClick={() => setExported(null)}>✕</button>
           </div>
         )}
       </div>
 
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_340px] min-[1800px]:grid-cols-[minmax(320px,0.95fr)_minmax(0,1.85fr)_minmax(300px,0.95fr)]">
-        {/* ---- preview + timeline ---- */}
-        <section className="glass p-4 min-w-0 xl:order-1 min-[1800px]:order-2">
+      <div className={`grid gap-3 xl:flex-1 xl:min-h-0 ${wide ? "grid-cols-[minmax(420px,560px)_minmax(0,1fr)_minmax(400px,500px)_minmax(400px,480px)]" : "xl:grid-cols-[minmax(340px,420px)_minmax(0,1fr)_minmax(360px,420px)]"}`}>
+        {/* ---- subtitle lines (left) ---- */}
+        <section className="glass p-4 min-w-0 flex flex-col h-[70vh] xl:h-auto xl:min-h-0 order-2 xl:order-1">
+          <div className="flex items-center justify-between mb-2 shrink-0">
+            <h2 className="font-semibold">Lines <span className="text-faint font-normal text-sm">({cues.length})</span></h2>
+            <div className="flex items-center gap-1.5">
+              <button onClick={() => setFollow((f) => !f)} title="Scroll the list with the video while it plays"
+                className={`px-2.5 h-8 rounded-full text-xs ${follow ? "bg-violet-500/20 text-violet-200" : "bg-chip text-muted"}`}>Follow</button>
+              <IconBtn title="Add a line at the playhead" onClick={() => addAt(time)}><Plus size={16} /></IconBtn>
+            </div>
+          </div>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 mb-3 text-sm shrink-0">
+            <div className="flex items-center gap-1.5 bg-chip rounded-full pl-3 pr-1 h-9 min-w-0">
+              <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find" className="w-0 flex-1 bg-transparent outline-none" />
+              <span className="text-faint">→</span>
+              <input value={repl} onChange={(e) => setRepl(e.target.value)} placeholder="Replace" className="w-0 flex-1 bg-transparent outline-none" />
+              <button className="px-2 h-7 rounded-full bg-black/30 text-xs" onClick={replaceAll}>All</button>
+            </div>
+            <div className="flex items-center gap-1.5 bg-chip rounded-full pl-3 pr-1 h-9">
+              <span className="text-muted text-xs">Shift</span>
+              <input value={shiftMs} onChange={(e) => setShiftMs(e.target.value.replace(/[^\d-]/g, ""))} className="w-12 bg-transparent outline-none text-right tabular-nums" />
+              <span className="text-xs text-faint">ms</span>
+              <button className="px-2 h-7 rounded-full bg-black/30 text-xs" onClick={shiftAll}>Apply</button>
+            </div>
+          </div>
+          <div ref={list} className="relative space-y-2 flex-1 min-h-0 overflow-y-auto scroll-thin pr-1">
+            {cues.length === 0 && <p className="text-sm text-muted">No lines yet. Move the playhead and press + to add one.</p>}
+            {cues.map((c, i) => (
+              <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1}
+                onPlay={() => seek(c.start + 0.001, true)} onText={(t) => setCue(i, { text: t, words: retime(c, t) }, `text:${c.id}`)} onRemember={remember}
+                onTime={(f, v) => setTime_(i, f, v)} onSetFromPlayhead={(f) => setTime_(i, f, String(time))}
+                onSplit={(caret) => split(i, caret)} onMerge={() => merge(i)} onRemove={() => remove(i)} />
+            ))}
+          </div>
+        </section>
+
+        {/* ---- preview + timeline (centre, stays put) ---- */}
+        <section className="glass p-4 min-w-0 flex flex-col xl:min-h-0 order-1 xl:order-2">
           {src ? (
-            <div ref={box} className="relative rounded-xl overflow-hidden bg-black">
-              <video ref={video} src={mediaUrl(src)} className="w-full max-h-[52vh] block mx-auto" playsInline
+            <div ref={box} className="relative rounded-xl overflow-hidden bg-black aspect-video xl:aspect-auto xl:flex-1 xl:min-h-[220px]">
+              <video ref={video} src={mediaUrl(src)} className="absolute inset-0 w-full h-full object-contain" playsInline
                 onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); if (video.current) setTime(video.current.currentTime); }}
                 onSeeked={(e) => setTime(e.currentTarget.currentTime)} onTimeUpdate={(e) => { if (!playing) setTime(e.currentTarget.currentTime); }}
                 onClick={() => { const v = video.current; if (v) { if (v.paused) v.play(); else v.pause(); } }} />
@@ -386,7 +435,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
               This video can't be played directly. Open it in Assets and press “Create preview copy”, then come back.
             </div>
           )}
-          <div className="flex items-center gap-2 mt-3">
+          <div className="flex items-center gap-2 mt-3 shrink-0">
             <IconBtn title="Back one frame (,)" onClick={() => seek(time - 1 / fps)}><SkipBack size={15} /></IconBtn>
             <button className="w-10 h-10 rounded-full grad-accent grid place-items-center text-white" onClick={() => { const v = video.current; if (v) { if (v.paused) v.play(); else v.pause(); } }} title="Play / pause (Space)">
               {playing ? <Pause size={17} /> : <Play size={17} />}
@@ -394,6 +443,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
             <IconBtn title="Forward one frame (.)" onClick={() => seek(time + 1 / fps)}><SkipForward size={15} /></IconBtn>
             <IconBtn title="Stop" onClick={() => { video.current?.pause(); seek(0); }}><Square size={13} /></IconBtn>
             <span className="text-xs tabular-nums text-muted ml-1">{tc(time)} / {tc(asset.duration ?? 0)}</span>
+            {missing > 0 && <span className="text-xs text-amber-400 ml-2">⚠ {missing} letter(s) missing in this font</span>}
             <div className="ml-auto flex items-center gap-1">
               <button onClick={() => setSafe((v) => !v)} title="Show the title-safe and action-safe areas"
                 className={`px-2.5 h-8 rounded-full text-xs ${safe ? "bg-cyan-500/20 text-cyan-200" : "bg-chip text-muted"}`}>Safe area</button>
@@ -401,50 +451,36 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
               <IconBtn title="Full screen" onClick={() => box.current?.requestFullscreen?.()}><Maximize size={14} /></IconBtn>
             </div>
           </div>
-          {missing > 0 && <p className="text-xs text-amber-400 mt-2">⚠ {missing} letter(s) are missing in this font — choose another font.</p>}
-          <CaptionTimeline cues={cues} duration={asset.duration ?? 1} time={time} active={activeIdx} wave={wave} isDoubt={isDoubt}
-            onSeek={seek} onSelect={(i) => { seek(cues[i].start + 0.001); list.current?.querySelector<HTMLElement>(`[data-i="${i}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }}
-            onRetime={(i, a, b) => commit(cues.map((c, j) => (j === i ? { ...c, start: a, end: b, words: shiftWords(c, a, b) } : c)))} />
+          <div className="shrink-0">
+            <CaptionTimeline cues={cues} duration={asset.duration ?? 1} time={time} active={activeIdx} wave={wave} isDoubt={isDoubt}
+              onSeek={seek} onSelect={(i) => { seek(cues[i].start + 0.001); scrollToRow(i, true); }}
+              onRetime={(i, a, b) => commit(cues.map((c, j) => (j === i ? { ...c, start: a, end: b, words: shiftWords(c, a, b) } : c)))} />
+          </div>
         </section>
 
-        {/* ---- style inspector ---- */}
-        <div className="min-w-0 xl:order-2 min-[1800px]:order-3">
-          <StylePanel style={style} onChange={editStyle} bangla={bangla} other={other} onSave={async (name) => {
-            try { await Engine.saveTemplate(name, "captions", style); notify("Saved to Templates", "success"); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
-          }} />
-        </div>
+        {/* ---- fonts (own panel on very wide screens) ---- */}
+        {wide && (
+          <section className="glass p-4 min-w-0 flex flex-col min-h-0 order-3">
+            <h2 className="font-semibold mb-3 shrink-0">Font & size</h2>
+            <div className="flex-1 min-h-0"><TextPanel {...styleProps} /></div>
+          </section>
+        )}
 
-        {/* ---- subtitle lines ---- */}
-        <section className="glass p-4 min-w-0 xl:order-3 xl:col-span-2 min-[1800px]:col-span-1 min-[1800px]:order-1">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="font-semibold">Lines <span className="text-faint font-normal text-sm">({cues.length})</span></h2>
-            <IconBtn title="Add a line at the playhead" onClick={() => addAt(time)}><Plus size={16} /></IconBtn>
-          </div>
-          <div className="flex flex-wrap gap-2 mb-3 text-sm">
-            <div className="flex items-center gap-1.5 bg-chip rounded-full pl-3 pr-1 h-9 flex-1 min-w-[220px]">
-              <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find" className="w-0 flex-1 bg-transparent outline-none" />
-              <span className="text-faint">→</span>
-              <input value={repl} onChange={(e) => setRepl(e.target.value)} placeholder="Replace" className="w-0 flex-1 bg-transparent outline-none" />
-              <button className="px-2 h-7 rounded-full bg-black/30 text-xs" onClick={replaceAll}>All</button>
-            </div>
-            <div className="flex items-center gap-1.5 bg-chip rounded-full pl-3 pr-1 h-9">
-              <span className="text-muted text-xs">Shift</span>
-              <input value={shiftMs} onChange={(e) => setShiftMs(e.target.value.replace(/[^\d-]/g, ""))} className="w-14 bg-transparent outline-none text-right tabular-nums" />
-              <span className="text-xs text-faint">ms</span>
-              <button className="px-2 h-7 rounded-full bg-black/30 text-xs" onClick={shiftAll}>Apply</button>
-            </div>
-          </div>
-          <div ref={list} className="space-y-2 max-h-[calc(100vh-260px)] overflow-y-auto scroll-thin pr-1">
-            {cues.length === 0 && <p className="text-sm text-muted">No lines yet. Move the playhead and press + to add one.</p>}
-            {cues.map((c, i) => (
-              <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1}
-                onPlay={() => seek(c.start + 0.001, true)} onText={(t) => setCue(i, { text: t, words: retime(c, t) }, `text:${c.id}`)} onRemember={remember}
-                onTime={(f, v) => setTime_(i, f, v)} onSetFromPlayhead={(f) => setTime_(i, f, String(time))}
-                onSplit={(caret) => split(i, caret)} onMerge={() => merge(i)} onRemove={() => remove(i)} />
-            ))}
+        {/* ---- style (right) ---- */}
+        <section className="glass p-4 min-w-0 flex flex-col h-[80vh] xl:h-auto xl:min-h-0 order-3 xl:order-4">
+          <h2 className="font-semibold mb-3 shrink-0">Style</h2>
+          <div className="flex-1 min-h-0">
+            <StylePanel {...styleProps} withText={!wide} onSave={async (name) => {
+              try { await Engine.saveTemplate(name, "captions", style); notify("Saved to Templates", "success"); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+            }} />
           </div>
         </section>
       </div>
+
+      <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} isVideo={asset.kind === "video"} ready={saved === "saved"}
+        onText={(fmt, folder) => saveFile(fmt, folder)}
+        onBurn={async (folder) => { try { setExported(null); setBurnJob(await Engine.burnCaptions(track.id, folder)); setExportOpen(false); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}
+        onAlpha={async (folder, xml) => { try { setExported(null); setAlphaJob(await Engine.transparentCaptions(track.id, folder, xml)); setExportOpen(false); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }} />
 
       <Dialog open={!!spell} onClose={() => setSpell(null)} title="Fix Bangla spelling">
         {spell && (spell.length === 0 ? <p className="text-sm text-muted">Nothing to fix — no known misspellings found. Words the speech recognition was unsure of are still worth a listen (orange).</p> : (
@@ -534,7 +570,7 @@ function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead,
   const [offer, setOffer] = useState<{ from: string; to: string }[]>([]);
   const doubt = c.words.filter(isDoubt).map((w) => w.word);
   return (
-    <div data-i={i} className={`rounded-xl border px-3 py-2 transition ${active ? "border-fuchsia-400 bg-fuchsia-500/10" : "border-line bg-chip"}`}>
+    <div data-i={i} className={`rounded-xl border px-3.5 py-3 transition ${active ? "border-fuchsia-400 bg-fuchsia-500/10" : "border-line bg-chip"}`}>
       <div className="flex items-center gap-1.5 flex-wrap">
         <span className="text-[11px] text-faint w-6">{i + 1}</span>
         <button onClick={onPlay} title="Play this line" className="w-6 h-6 rounded-full bg-black/30 grid place-items-center"><Play size={11} /></button>
@@ -552,7 +588,7 @@ function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead,
       </div>
       <textarea ref={ta} value={c.text} onChange={(e) => { if (before.current === null) before.current = c.text; onText(e.target.value); }} rows={Math.min(3, Math.max(1, Math.ceil(c.text.length / 48)))}
         onBlur={() => { if (before.current !== null) setOffer(wordFixes(before.current, c.text)); before.current = null; }}
-        className="mt-1.5 w-full bg-transparent outline-none resize-none text-[15px] leading-relaxed" lang="bn" />
+        className="mt-2 w-full bg-transparent outline-none resize-none text-[17px] leading-relaxed" lang="bn" />
       {doubt.length > 0 && <div className="text-[11px] text-amber-300/90" lang="bn">Not sure: {doubt.join(", ")}</div>}
       {offer.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]" lang="bn">
@@ -567,158 +603,71 @@ function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead,
   );
 }
 
-const COLOR_SETS: { name: string; c: Partial<CaptionStyle> }[] = [
-  { name: "Yellow & white", c: { color: "#FFFFFF", highlight_color: "#FFD400", stroke_color: "#000000" } },
-  { name: "Cyan & white", c: { color: "#FFFFFF", highlight_color: "#22D3EE", stroke_color: "#001018" } },
-  { name: "Orange & white", c: { color: "#FFFFFF", highlight_color: "#FB923C", stroke_color: "#1A0A00" } },
-  { name: "Purple & white", c: { color: "#FFFFFF", highlight_color: "#A855F7", stroke_color: "#12002A" } },
-  { name: "Red highlight", c: { color: "#FFFFFF", highlight_color: "#EF4444", stroke_color: "#000000" } },
-  { name: "Cinematic", c: { color: "#F5F1E8", highlight_color: "#E8C27A", stroke_color: "#000000", stroke_width: 0, shadow_opacity: 0.85, shadow_blur: 10 } },
-  { name: "Documentary", c: { color: "#FFFFFF", highlight_color: "#FFFFFF", stroke_color: "#000000", stroke_width: 0, background_color: "#000000", background_opacity: 0.55 } },
-];
-const TABS = ["Presets", "Text", "Color", "Effects", "Animation", "Position"] as const;
 
-function StylePanel({ style, onChange, bangla, other, onSave }: { style: CaptionStyle; onChange: (p: Partial<CaptionStyle>) => void; bangla: { id: string; family: string; style: string; source: string }[]; other: { id: string; family: string; style: string }[]; onSave: (name: string) => void }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Presets");
-  const [tplName, setTplName] = useState("");
-  const [fontQ, setFontQ] = useState("");
-  const slider = (label: string, key: keyof CaptionStyle, min: number, max: number, step: number, fmt: (v: number) => string = (v) => String(v)) => (
-    <label className="flex items-center gap-2 text-sm">
-      <span className="w-24 shrink-0 text-muted">{label}</span>
-      <input type="range" min={min} max={max} step={step} value={Number(style[key] ?? 0)} onChange={(e) => onChange({ [key]: +e.target.value } as Partial<CaptionStyle>)} className="flex-1 min-w-0 accent-violet-500" />
-      <span className="w-14 shrink-0 text-right tabular-nums whitespace-nowrap text-xs">{fmt(Number(style[key] ?? 0))}</span>
-    </label>
+/** True while the window is at least `px` wide (a 5120×1440 monitor gets an extra panel). */
+function useWide(px: number) {
+  const q = `(min-width: ${px}px)`;
+  const [on, setOn] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => { const m = window.matchMedia(q); const h = () => setOn(m.matches); m.addEventListener("change", h); return () => m.removeEventListener("change", h); }, [q]);
+  return on;
+}
+
+/* ---------------- export: every file goes to a folder the user chose ---------------- */
+function ExportDialog({ open, onClose, isVideo, ready, onText, onBurn, onAlpha }: {
+  open: boolean; onClose: () => void; isVideo: boolean; ready: boolean;
+  onText: (fmt: "srt" | "vtt" | "json" | "txt", folder: string | null) => void; onBurn: (folder: string | null) => void; onAlpha: (folder: string | null, xml: boolean) => void;
+}) {
+  const { notify } = useApp();
+  const { data: storage, reload } = useEngineData(() => (open ? Engine.storage() : Promise.resolve(null)), [open]);
+  const [ask, setAsk] = useState(() => localStorage.getItem("sx-export-ask") === "1");
+  const [typed, setTyped] = useState("");
+  const folder = storage?.effective.output_dir ?? "";
+  const change = async () => {
+    const p = window.sx ? await window.sx.pickFolder() : typed.trim();
+    if (!p) return;
+    try { await Engine.setStorage({ output_dir: p }); reload(); notify(`Exports now go to ${p}`, "success"); }
+    catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+  };
+  const where = async (): Promise<string | null | false> => {
+    if (!ask || !window.sx) return null;  // null = the folder shown above
+    const p = await window.sx.pickFolder();
+    return p ?? false;
+  };
+  const go = (fn: (f: string | null) => void) => async () => { const f = await where(); if (f !== false) fn(f); };
+  const Item = ({ icon, title, text, onClick, disabled, primary }: { icon: React.ReactNode; title: string; text: string; onClick: () => void; disabled?: boolean; primary?: boolean }) => (
+    <button disabled={disabled} onClick={onClick}
+      className={`text-left rounded-2xl p-3 flex gap-3 items-start transition disabled:opacity-40 ${primary ? "bg-violet-500/15 ring-1 ring-violet-400/50 hover:bg-violet-500/25" : "bg-chip hover:brightness-125"}`}>
+      <span className="w-9 h-9 rounded-xl bg-black/30 grid place-items-center shrink-0 text-violet-300">{icon}</span>
+      <span><b className="text-sm font-medium block">{title}</b><span className="text-xs text-muted">{text}</span></span>
+    </button>
   );
-  const color = (label: string, key: "color" | "stroke_color" | "background_color" | "shadow_color" | "highlight_color") => (
-    <label className="flex items-center justify-between gap-2 text-sm bg-chip rounded-xl px-3 py-1.5">
-      <span className="text-muted">{label}</span>
-      <span className="flex items-center gap-2">
-        <input value={(style[key] as string | null) ?? ""} onChange={(e) => /^#[0-9a-fA-F]{6}$/.test(e.target.value) && onChange({ [key]: e.target.value.toUpperCase() })}
-          className="w-[74px] bg-black/30 rounded px-1.5 py-0.5 text-xs uppercase tabular-nums outline-none" placeholder="#RRGGBB" key={String(style[key])} defaultValue={(style[key] as string | null) ?? ""} />
-        <input type="color" value={(style[key] as string | null) ?? "#000000"} onChange={(e) => onChange({ [key]: e.target.value.toUpperCase() })} className="w-8 h-8 rounded bg-transparent cursor-pointer" />
-      </span>
-    </label>
-  );
-  const fonts = bangla.filter((f) => `${f.family} ${f.style}`.toLowerCase().includes(fontQ.toLowerCase()));
-  const anim = style.animation ?? "none";
   return (
-    <section className="glass p-4">
-      <h2 className="font-semibold mb-2">Style</h2>
-      <div className="flex flex-wrap gap-1 mb-4 bg-black/20 rounded-xl p-1">
-        {TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={`flex-1 min-w-[64px] px-2 h-8 rounded-lg text-xs ${tab === t ? "grad-accent text-white" : "text-muted hover:text-fg"}`}>{t}</button>)}
+    <Dialog open={open} onClose={onClose} title="Export captions">
+      <div className="rounded-xl bg-chip px-3 py-2.5 flex items-center gap-2 text-sm">
+        <FolderOpen size={16} className="text-violet-300 shrink-0" />
+        <span className="flex-1 min-w-0"><span className="text-xs text-faint block">Save to</span><span className="break-all">{folder || "…"}</span></span>
+        {window.sx ? <GhostButton onClick={change}>Change…</GhostButton> : (
+          <span className="flex gap-1"><input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="D:\\SX Exports" className="w-40 bg-black/30 rounded-full px-3 h-8 text-xs outline-none" /><GhostButton onClick={change} disabled={!typed.trim()}>Set</GhostButton></span>
+        )}
       </div>
-
-      {tab === "Presets" && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            {PRESETS.map((p) => (
-              <button key={p.name} onClick={() => onChange(p.style)} className="rounded-xl bg-black/40 h-16 grid place-items-center hover:ring-1 ring-violet-400 transition" title={`Apply “${p.name}”`}>
-                <span className="text-[15px] font-bold" lang="bn" style={{ color: p.style.color, WebkitTextStroke: p.style.stroke_width ? `${Math.min(2, p.style.stroke_width / 4)}px ${p.style.stroke_color}` : undefined, background: p.style.background_color ? `${p.style.background_color}a6` : undefined, padding: "0 6px", borderRadius: 4 }}>
-                  আজকে <span style={{ color: p.style.animation && p.style.animation !== "none" ? p.style.highlight_color : undefined }}>আমরা</span>
-                </span>
-                <span className="text-[10px] text-faint -mt-2">{p.name}</span>
-              </button>
-            ))}
-          </div>
-          <p className="text-xs text-faint">More looks — and your saved ones — are in Templates.</p>
-          <div className="flex gap-2">
-            <input value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Name this look" className="flex-1 min-w-0 bg-chip border border-line rounded-full px-3 py-1.5 text-sm outline-none" />
-            <button disabled={!tplName.trim()} onClick={() => { onSave(tplName); setTplName(""); }} className="px-3 py-1.5 rounded-full text-sm bg-chip hover:brightness-125 disabled:opacity-40">Save as template</button>
-          </div>
-        </div>
-      )}
-
-      {tab === "Text" && (
-        <div className="space-y-2.5">
-          <input value={fontQ} onChange={(e) => setFontQ(e.target.value)} placeholder="Search fonts" className="w-full bg-chip border border-line rounded-full px-3 py-1.5 text-sm outline-none" />
-          <div className="max-h-56 overflow-y-auto scroll-thin space-y-1 pr-1">
-            {fonts.map((f) => (
-              <button key={f.id} onClick={() => onChange({ font_id: f.id })}
-                className={`w-full text-left rounded-lg px-3 py-1.5 text-sm flex items-center gap-2 ${style.font_id === f.id ? "bg-violet-500/25 ring-1 ring-violet-400" : "bg-chip hover:brightness-125"}`}>
-                <span className="flex-1 truncate">{f.family} <span className="text-faint">{f.style}</span></span>
-                {f.source === "user" && <span className="text-[10px] px-1.5 rounded bg-fuchsia-500/20 text-fuchsia-200">yours</span>}
-              </button>
-            ))}
-            {other.length > 0 && !fontQ && (
-              <details className="text-xs text-faint"><summary className="cursor-pointer py-1">Other fonts ({other.length}, no Bangla)</summary>
-                {other.map((f) => <button key={f.id} onClick={() => onChange({ font_id: f.id })} className="block w-full text-left px-3 py-1 hover:text-fg">{f.family} {f.style}</button>)}
-              </details>
-            )}
-          </div>
-          {slider("Size", "size", 24, 160, 1, (v) => `${v}px`)}
-          {slider("Letter space", "letter_spacing", -4, 20, 0.5, (v) => `${v}px`)}
-          {slider("Line height", "line_spacing", 0.9, 2, 0.05, (v) => `${v.toFixed(2)}×`)}
-          {slider("Max width", "max_width", 0.4, 1, 0.01, (v) => `${Math.round(v * 100)}%`)}
-          <p className="text-xs text-faint">Sizes are for a 1080p video and scale automatically for 4K, 720p and vertical videos.</p>
-        </div>
-      )}
-
-      {tab === "Color" && (
-        <div className="space-y-2">
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {COLOR_SETS.map((c) => (
-              <button key={c.name} onClick={() => onChange(c.c)} title={c.name} className="flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-chip text-xs hover:brightness-125">
-                <i className="w-3 h-3 rounded-full" style={{ background: c.c.color }} /><i className="w-3 h-3 rounded-full -ml-2.5 ring-1 ring-black/40" style={{ background: c.c.highlight_color }} />{c.name}
-              </button>
-            ))}
-          </div>
-          {color("Text", "color")}
-          {color("Spoken word", "highlight_color")}
-          {color("Outline", "stroke_color")}
-          {color("Shadow", "shadow_color")}
-          {style.background_color && color("Box", "background_color")}
-          <p className="text-xs text-faint">“Spoken word” is used by the highlight and pop animations.</p>
-        </div>
-      )}
-
-      {tab === "Effects" && (
-        <div className="space-y-2.5">
-          <div className="text-xs uppercase tracking-wide text-faint">Outline</div>
-          {slider("Width", "stroke_width", 0, 16, 0.5, (v) => `${v}px`)}
-          <div className="text-xs uppercase tracking-wide text-faint pt-1">Shadow / glow</div>
-          {slider("Strength", "shadow_opacity", 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`)}
-          {slider("Softness", "shadow_blur", 0, 40, 1, (v) => `${v}px`)}
-          {slider("Offset X", "shadow_dx", -20, 20, 1, (v) => `${v}px`)}
-          {slider("Offset Y", "shadow_dy", -20, 20, 1, (v) => `${v}px`)}
-          <div className="flex gap-1.5">
-            <button className="px-2.5 h-7 rounded-full bg-chip text-xs" onClick={() => onChange({ shadow_opacity: 0.6, shadow_blur: 8, shadow_dx: 0, shadow_dy: 4, shadow_color: "#000000" })}>Drop shadow</button>
-            <button className="px-2.5 h-7 rounded-full bg-chip text-xs" onClick={() => onChange({ shadow_opacity: 0.9, shadow_blur: 22, shadow_dx: 0, shadow_dy: 0, shadow_color: style.highlight_color ?? "#A855F7" })}>Outer glow</button>
-          </div>
-          <div className="text-xs uppercase tracking-wide text-faint pt-1 flex items-center gap-2">Background box
-            <input type="checkbox" checked={!!style.background_color} onChange={(e) => onChange({ background_color: e.target.checked ? "#000000" : null })} className="accent-violet-500" />
-          </div>
-          {style.background_color && <>
-            {slider("Opacity", "background_opacity", 0.1, 1, 0.05, (v) => `${Math.round(v * 100)}%`)}
-            {slider("Rounding", "background_radius", 0, 48, 1, (v) => `${v}px`)}
-            {slider("Padding", "background_padding", 0, 48, 1, (v) => `${v}px`)}
-          </>}
-        </div>
-      )}
-
-      {tab === "Animation" && (
-        <div className="space-y-2">
-          {ANIMS.map(([v, l]) => (
-            <button key={v} onClick={() => onChange({ animation: v })}
-              className={`w-full text-left rounded-xl px-3 py-2 text-sm ${anim === v ? "bg-violet-500/25 ring-1 ring-violet-400" : "bg-chip hover:brightness-125"}`}>{l}</button>
-          ))}
-          {anim !== "none" && anim !== "fade" && color("Spoken word", "highlight_color")}
-          <p className="text-xs text-faint">Word animations follow the speech timing of each word. Play the video to see them.</p>
-        </div>
-      )}
-
-      {tab === "Position" && (
-        <div className="space-y-2.5">
-          <div className="grid grid-cols-3 gap-1.5">
-            {[["Top", 0.12], ["Middle", 0.5], ["Bottom", 0.85]].map(([l, v]) => (
-              <button key={l as string} onClick={() => onChange({ position_y: v as number })}
-                className={`h-9 rounded-lg text-sm ${Math.abs((style.position_y ?? 0.85) - (v as number)) < 0.02 ? "grad-accent text-white" : "bg-chip"}`}>{l}</button>
-            ))}
-          </div>
-          {slider("Height", "position_y", 0.05, 0.95, 0.01, (v) => `${Math.round(v * 100)}%`)}
-          {slider("Max width", "max_width", 0.4, 1, 0.01, (v) => `${Math.round(v * 100)}%`)}
-          <p className="text-xs text-faint">Turn on “Safe area” under the video to keep captions inside what every screen shows.</p>
-        </div>
-      )}
-    </section>
+      {window.sx && <label className="flex items-center gap-2 text-xs text-muted mt-2"><input type="checkbox" checked={ask} onChange={(e) => { setAsk(e.target.checked); localStorage.setItem("sx-export-ask", e.target.checked ? "1" : "0"); }} className="accent-violet-500" /> Ask me where to save every time</label>}
+      {!ready && <p className="text-xs text-amber-300 mt-2">Saving your last change… one moment.</p>}
+      <div className="text-[11px] uppercase tracking-wider text-faint mt-4 mb-2">Subtitle files</div>
+      <div className="grid grid-cols-2 gap-2">
+        <Item icon={<Subtitles size={17} />} title="SRT" text="Premiere, YouTube, every player" onClick={go((f) => onText("srt", f))} />
+        <Item icon={<Subtitles size={17} />} title="VTT" text="Web players" onClick={go((f) => onText("vtt", f))} />
+        <Item icon={<FileJson size={17} />} title="JSON" text="Lines with every word's timing" onClick={go((f) => onText("json", f))} />
+        <Item icon={<FileText size={17} />} title="Text" text="Just the words, one line each" onClick={go((f) => onText("txt", f))} />
+      </div>
+      <div className="text-[11px] uppercase tracking-wider text-faint mt-4 mb-2">Video</div>
+      <div className="grid grid-cols-1 gap-2">
+        <Item primary icon={<Layers size={17} />} title="Transparent captions + Premiere XML" disabled={!isVideo || !ready}
+          text="Captions on a see-through background (.mov) and an XML that opens in Premiere/Resolve with your video on V1 and the captions on V2." onClick={go((f) => onAlpha(f, true))} />
+        <Item icon={<Film size={17} />} title="Transparent captions only (.mov)" disabled={!isVideo || !ready}
+          text="Same size, frame rate and length as your video — put it on a track above it in any editor." onClick={go((f) => onAlpha(f, false))} />
+        <Item icon={<Flame size={17} />} title="Video with captions burned in (.mp4)" disabled={!isVideo || !ready}
+          text="A new copy of the video with the captions drawn in. Your original is never changed." onClick={go((f) => onBurn(f))} />
+      </div>
+    </Dialog>
   );
 }
