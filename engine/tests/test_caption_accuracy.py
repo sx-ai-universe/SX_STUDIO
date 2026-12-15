@@ -178,3 +178,55 @@ def test_transparent_video(tmp_path):
                             "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout
     assert "qtrle" in probe and "argb" in probe and "320" in probe
     assert probe.strip().endswith(",62") or probe.strip().endswith(",63"), probe  # 2.5 s at 25 fps
+
+
+# ---- fonts: free catalog + the user's own font files (0.7.1) ----
+import pytest as _pytest
+
+
+@_pytest.fixture(autouse=True)
+def _rescan_fonts_after():
+    yield
+    from sx_engine.typography.fonts import fonts
+    fonts._scanned = False  # a test may have pointed the registry at a temporary folder
+
+
+def _font_bytes():
+    from pathlib import Path
+    from sx_engine.core.config import settings
+    return (settings.assets_dir / "fonts" / "display" / "Galada-Regular.ttf").read_bytes()
+
+
+def test_add_user_font_and_reject_junk(tmp_path, monkeypatch):
+    import pytest
+    from sx_engine.core.config import settings
+    from sx_engine.typography import catalog
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    r = catalog.add_user_font("My Font.ttf", _font_bytes())
+    assert r["bangla"] and (tmp_path / "fonts" / "My Font.ttf").exists()
+    again = catalog.add_user_font("My Font.ttf", _font_bytes())  # same file twice: no copy
+    assert again["path"] == r["path"]
+    with pytest.raises(ValueError):
+        catalog.add_user_font("evil.exe", b"MZ")
+    with pytest.raises(ValueError):
+        catalog.add_user_font("fake.ttf", b"not a font at all")
+
+
+def test_catalog_install_uses_checked_downloads(tmp_path, monkeypatch):
+    import pytest
+    from sx_engine.core.config import settings
+    from sx_engine.typography import catalog
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    good = _font_bytes()
+    monkeypatch.setattr(catalog, "_get", lambda url, limit: good if url.endswith(".ttf") else b"OFL")
+    r = catalog.install("mina")
+    assert len(r["files"]) == 2 and catalog.is_installed(catalog._spec("mina"))
+    assert {f["id"]: f["installed"] for f in catalog.listing()["fonts"]}["mina"]
+    catalog.remove("mina")
+    assert not catalog.is_installed(catalog._spec("mina"))
+    monkeypatch.setattr(catalog, "_get", lambda url, limit: b"<html>error</html>")
+    with pytest.raises(ValueError):
+        catalog.install("atma")
+    assert not list((tmp_path / "fonts" / "free").glob("*.ttf"))  # nothing half-installed
+    assert all(f["kind"] in ("stylish", "normal") for f in catalog.listing()["fonts"])
+    assert not any("bongolipi" in u or "lipighor" in u for c in catalog.CATALOG for u in c["files"])

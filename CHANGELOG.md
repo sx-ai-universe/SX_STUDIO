@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 — 2026-12-16 (get fonts inside the app)
+- Font Manager ▸ Get fonts: one-click download of free stylish Bangla fonts (Atma, Baloo Da 2, Mina, Anek Bangla) and clean ones (Tiro Bangla Italic, more Hind Siliguri weights) from Google Fonts. All are SIL Open Font License; each download is checked to be a real font before it is saved, and the licence is saved next to it.
+- “Add font file…” copies a font you own (.ttf/.otf/.ttc) into SX Studio's font folder. Downloaded and added fonts appear in Caption Studio's fonts and styles at once.
+- Codepotro Abu Sayed (stylish, OFL) is now bundled with SX Studio.
+- Bongolipi and Lipighor fonts are not offered for download: their licences forbid sharing them. Font Manager links to both foundries; buy or download there and add the file.
+
 ## 0.7.0 — 2026-12-16 (Caption Studio for wide screens, exports to any folder)
 - Caption Studio fills the window: lines on the left, the video in the middle (it stays put while the line list scrolls with playback — “Follow” turns that off), style on the right. On very wide screens (2400 px and up, e.g. 5120×1440) fonts get their own panel. The AI panel steps aside in Caption Studio and SRT Editor.
 - Import a video straight from Caption Studio: “Choose file…” from any drive, drop a file, or paste a path.

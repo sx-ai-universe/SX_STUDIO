@@ -10,7 +10,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -384,6 +384,40 @@ def create_app() -> FastAPI:
         fonts.scan()
         shaping.load.cache_clear()
         return list_fonts()
+
+    @app.get("/fonts/catalog", dependencies=auth)
+    def font_catalog() -> dict:
+        from sx_engine.typography import catalog
+        return catalog.listing()
+
+    @app.post("/fonts/catalog/{font_id}", dependencies=auth)
+    def font_catalog_install(font_id: str) -> dict:
+        from sx_engine.typography import catalog
+        try:
+            return catalog.install(font_id)
+        except KeyError:
+            raise HTTPException(404, "Not in the font list")
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        except OSError as e:  # no internet, GitHub unreachable, disk full
+            raise HTTPException(502, f"Download failed: {getattr(e, 'reason', None) or e}")
+
+    @app.delete("/fonts/catalog/{font_id}", dependencies=auth)
+    def font_catalog_remove(font_id: str) -> dict:
+        from sx_engine.typography import catalog
+        try:
+            return catalog.remove(font_id)
+        except KeyError:
+            raise HTTPException(404, "Not in the font list")
+
+    @app.post("/fonts/upload", dependencies=auth)
+    async def font_upload(request: Request, name: str = Query(..., max_length=200)) -> dict:
+        from sx_engine.typography import catalog
+        data = await request.body()
+        try:
+            return catalog.add_user_font(name, data)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
 
     @app.get("/fonts/{font_id}/file", dependencies=auth)
     def font_file(font_id: str) -> FileResponse:

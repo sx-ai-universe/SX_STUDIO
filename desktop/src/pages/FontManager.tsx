@@ -1,6 +1,6 @@
-import { AlertTriangle, CheckCircle2, FolderOpen, RefreshCw, Search, Star } from "lucide-react";
-import { useMemo, useState } from "react";
-import { EmptyState, ErrorNote, GhostButton, Panel } from "../components/ui";
+import { AlertTriangle, CheckCircle2, Download, ExternalLink, FilePlus2, FolderOpen, RefreshCw, Search, Star, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { EmptyState, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { useRenderedText } from "../hooks/useRenderedText";
 import { Engine, type FontInfo } from "../services/engine";
@@ -36,6 +36,8 @@ export function FontManager() {
   const userFolder = data?.folders.find((f) => f.source === "user")?.path;
 
   return (
+    <div className="space-y-5">
+    <FontStore onChanged={reload} />
     <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <Panel title="Font Manager" action={
         <div className="flex gap-2">
@@ -84,6 +86,70 @@ export function FontManager() {
           <p className="text-sm text-muted">Select a font.</p>}
       </Panel>
     </div>
+    </div>
+  );
+}
+
+/** Free fonts to download (open licence), your own font files, and where to get paid foundry fonts. */
+function FontStore({ onChanged }: { onChanged: () => void }) {
+  const { notify } = useApp();
+  const { data, reload } = useEngineData(Engine.fontCatalog, []);
+  const [busy, setBusy] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const act = async (id: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(id);
+    try { await fn(); reload(); onChanged(); notify(ok, "success"); }
+    catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+    finally { setBusy(null); }
+  };
+  const addFiles = async (files: File[]) => {
+    for (const f of files) {
+      setBusy("upload");
+      try {
+        const r = await Engine.uploadFont(f);
+        notify(r.bangla ? `“${r.family}” added — it is in Caption Studio's fonts now` : `“${r.family}” added (it has no Bangla letters, so it shows under English fonts)`, r.bangla ? "success" : "info");
+      } catch (e) { notify(`${f.name}: ${e instanceof Error ? e.message : e}`, "error"); }
+    }
+    setBusy(null); onChanged();
+  };
+  const groups: ["stylish" | "normal", string][] = [["stylish", "Stylish Bangla fonts"], ["normal", "Clean everyday fonts"]];
+  return (
+    <Panel title="Get fonts" action={
+      <PrimaryButton disabled={busy === "upload"} onClick={() => file.current?.click()}><FilePlus2 size={15} /> Add font file…</PrimaryButton>}>
+      <input ref={file} type="file" multiple accept=".ttf,.otf,.ttc" className="hidden" onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ""; if (fs.length) addFiles(fs); }} />
+      <p className="text-sm text-muted mb-4">Download free fonts with one click, or add a font file you own. Every font you add appears in Caption Studio's fonts and styles right away.</p>
+      {groups.map(([k, title]) => (
+        <div key={k} className="mb-4">
+          <div className="text-[11px] uppercase tracking-wider text-faint mb-2">{title}</div>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 min-[2400px]:grid-cols-6">
+            {(data?.fonts ?? []).filter((f) => f.kind === k).map((f) => (
+              <div key={f.id} className="rounded-2xl bg-chip p-3 flex flex-col gap-2">
+                <div className="flex items-start gap-2">
+                  <div className="flex-1 min-w-0"><div className="font-medium truncate">{f.family}</div><div className="text-xs text-muted">{f.note}</div></div>
+                  {f.installed && <CheckCircle2 size={16} className="text-ok shrink-0" />}
+                </div>
+                <div className="text-[11px] text-faint">{f.files} file{f.files > 1 ? "s" : ""} · {f.size_kb >= 1000 ? `${(f.size_kb / 1024).toFixed(1)} MB` : `${f.size_kb} KB`} · free ({f.license_name})</div>
+                {f.installed ? (
+                  <GhostButton disabled={busy === f.id} onClick={() => act(f.id, () => Engine.removeCatalogFont(f.id), `${f.family} removed`)}><Trash2 size={14} /> Remove</GhostButton>
+                ) : (
+                  <PrimaryButton disabled={busy === f.id} onClick={() => act(f.id, () => Engine.installFont(f.id), `${f.family} downloaded — ready in Caption Studio`)}>
+                    <Download size={14} /> {busy === f.id ? "Downloading…" : "Download"}</PrimaryButton>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="text-[11px] uppercase tracking-wider text-faint mb-2">Paid foundry fonts</div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {(data?.foundries ?? []).map((f) => (
+          <a key={f.name} href={f.url} target="_blank" rel="noreferrer" className="rounded-2xl bg-chip p-3 flex gap-3 items-start hover:brightness-125">
+            <ExternalLink size={16} className="text-violet-300 mt-0.5 shrink-0" />
+            <span><b className="text-sm font-medium block">{f.name}</b><span className="text-xs text-muted">{f.note}</span></span>
+          </a>
+        ))}
+      </div>
+    </Panel>
   );
 }
 

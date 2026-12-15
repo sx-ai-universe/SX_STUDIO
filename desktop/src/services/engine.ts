@@ -302,6 +302,11 @@ export async function renderText(text: string, fontId: string, style: RenderStyl
   return { url: URL.createObjectURL(await res.blob()), stats };
 }
 
+export type FontCatalog = {
+  fonts: { id: string; family: string; kind: "stylish" | "normal"; note: string; size_kb: number; files: number; installed: boolean; license_name: string }[];
+  foundries: { name: string; url: string; note: string }[];
+};
+
 export type Storage = {
   picked: Record<"output_dir" | "models_dir" | "cache_dir", string | null>;
   effective: Record<"output_dir" | "models_dir" | "cache_dir" | "data_dir", string>;
@@ -327,6 +332,11 @@ export function loadFontFace(f: FontInfo): Promise<string> {
 
 export const Engine = {
   fonts: () => api<{ fonts: FontInfo[]; folders: { path: string; source: string }[] }>("/fonts"),
+  fontCatalog: () => api<FontCatalog>("/fonts/catalog"),
+  installFont: (id: string) => api<{ id: string; installed: boolean }>(`/fonts/catalog/${id}`, { method: "POST" }),
+  removeCatalogFont: (id: string) => api<{ id: string; installed: boolean }>(`/fonts/catalog/${id}`, { method: "DELETE" }),
+  uploadFont: (file: File) => api<{ path: string; family: string; style: string; bangla: boolean; id: string | null }>(
+    `/fonts/upload?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" } }),
   refreshFonts: () => api<{ fonts: FontInfo[]; folders: { path: string; source: string }[] }>("/fonts/refresh", { method: "POST" }),
   typographySamples: () => api<{ sentences: string[]; features: { label: string; text: string }[] }>("/typography/samples"),
   checkText: (fontId: string, texts: string[]) =>
