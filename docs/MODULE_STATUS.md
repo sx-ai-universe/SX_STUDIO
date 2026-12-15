@@ -16,7 +16,7 @@ Legend: ✅ Completed & tested · 🟡 Partial · ⏳ Not started (shows "Coming
 | Performance modes | ✅ | 3 | Performance / Balanced / Quality / CPU Compatibility + VRAM budget; saved; drives model & encoder recommendations |
 | SX AI Assistant panel | 🟡 | 2/9 | UI + runtime detection; shows Offline — no fake replies |
 | Video preview card | ✅ | 2 | Plays a local file the user picks |
-| Font & Typography / Font Manager | ⏳ | 4 | |
+| Font & Typography / Font Manager | ✅ | 4 | HarfBuzz + FreeType renderer, font validation, test panel; 119 engine tests pass |
 | AI engine & model manager | ⏳ | 5 | |
 | Media engine / Assets | ⏳ | 6 | |
 | Caption Studio, SRT Editor, Silence & Cut, Auto Cut, Text Animation, Motion Graphics, Audio Studio, Templates | ⏳ | 7 | |

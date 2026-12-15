@@ -25,6 +25,8 @@ type AppState = {
   refresh: () => void;
   setNewProjectOpen: (v: boolean) => void;
   setSearchOpen: (v: boolean) => void;
+  favoriteFonts: string[];
+  toggleFavoriteFont: (id: string) => void;
 };
 
 export const useApp = create<AppState>()(
@@ -51,11 +53,15 @@ export const useApp = create<AppState>()(
       refresh: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
       setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),
       setSearchOpen: (searchOpen) => set({ searchOpen }),
+      favoriteFonts: [],
+      toggleFavoriteFont: (id) => set((s) => ({
+        favoriteFonts: s.favoriteFonts.includes(id) ? s.favoriteFonts.filter((x) => x !== id) : [...s.favoriteFonts, id],
+      })),
     }),
     {
       name: "sx-studio-ui",
       // Only preferences are remembered between sessions.
-      partialize: (s) => ({ page: s.page, theme: s.theme, sidebarCollapsed: s.sidebarCollapsed, aiPanelOpen: s.aiPanelOpen, userName: s.userName }),
+      partialize: (s) => ({ page: s.page, theme: s.theme, sidebarCollapsed: s.sidebarCollapsed, aiPanelOpen: s.aiPanelOpen, userName: s.userName, favoriteFonts: s.favoriteFonts }),
     },
   ),
 );

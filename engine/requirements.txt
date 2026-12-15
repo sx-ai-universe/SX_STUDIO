@@ -6,6 +6,12 @@ pydantic==2.10.4
 sqlalchemy==2.0.36
 psutil==6.1.1
 nvidia-ml-py==12.560.30
+# Bangla typography (Phase 4): HarfBuzz shaping, FreeType rasterizing, font metadata
+uharfbuzz==0.57.0
+freetype-py==2.5.1
+fonttools==4.69.1
+Pillow==13.0.0
+numpy==2.4.6
 # tests
 pytest==8.3.4
 httpx==0.28.1

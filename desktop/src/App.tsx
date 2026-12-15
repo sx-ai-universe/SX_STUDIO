@@ -9,6 +9,8 @@ import { TopBar } from "./components/TopBar";
 import { moduleById } from "./modules/registry";
 import { ComingSoon } from "./pages/ComingSoon";
 import { Dashboard } from "./pages/Dashboard";
+import { FontManager } from "./pages/FontManager";
+import { Typography } from "./pages/Typography";
 import { Help } from "./pages/Help";
 import { Projects } from "./pages/Projects";
 import { Settings } from "./pages/Settings";
@@ -21,6 +23,8 @@ function Page() {
   if (page === "projects") return <Projects />;
   if (page === "settings") return <Settings />;
   if (page === "help") return <Help />;
+  if (page === "typography") return <Typography />;
+  if (page === "font-manager") return <FontManager />;
   const m = moduleById(page);
   return m ? <ComingSoon m={m} /> : <Dashboard />;
 }

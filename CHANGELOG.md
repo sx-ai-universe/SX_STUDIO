@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — 2026-12-15 (Phase 4: Bangla typography engine)
+### Added
+- Bangla text renderer in SX Engine: HarfBuzz shaping + FreeType drawing, so যুক্তাক্ষর, কার, ফলা, রেফ, চন্দ্রবিন্দু and হসন্ত are correct (never FFmpeg drawtext).
+- Mixed Bangla/English text: each part is shaped with a font that has its letters, with automatic fallback (Noto Sans Bengali / Noto Sans).
+- Caption styling: colour, outline, shadow, background box, letter/line spacing, alignment, word wrap, variable weight. Canvas sized from the real ink, so nothing is clipped.
+- Font Manager: loads fonts from `assets/fonts` and `%APPDATA%\SX Studio\fonts` without installing them in Windows; checks Bangla character coverage and shaping rules; finds duplicates; favourites.
+- 6 bundled Bangla fonts (Noto Sans/Serif Bengali, Hind Siliguri Regular/Bold, Tiro Bangla, Galada) + Noto Sans, all SIL Open Font License (licenses in `assets/fonts/licenses`).
+- Font & Typography page: caption style preview and the Bangla Font Test Panel (engine render vs. app render, pass/fail per test).
+- API: `/fonts`, `/fonts/refresh`, `/fonts/{id}/file`, `/typography/render`, `/typography/check`, `/typography/samples`.
+- 98 new automated tests (119 total): no missing glyphs, conjuncts form, ই-কার reorders, রেফ forms, no clipping, golden-image comparison, API validation.
+
 ## 0.2.0 — 2026-12-15 (Phase 3: system detection)
 ### Added
 - NVDEC hardware-decode test (real decode of a 4:2:0 clip), CPU encoder availability list.

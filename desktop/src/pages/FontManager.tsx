@@ -1,0 +1,135 @@
+import { AlertTriangle, CheckCircle2, FolderOpen, RefreshCw, Search, Star } from "lucide-react";
+import { useMemo, useState } from "react";
+import { EmptyState, ErrorNote, GhostButton, Panel } from "../components/ui";
+import { useEngineData } from "../hooks/useEngineData";
+import { useRenderedText } from "../hooks/useRenderedText";
+import { Engine, type FontInfo } from "../services/engine";
+import { useApp } from "../stores/app";
+
+const CATS = ["all", "favorites", "bengali", "english", "display", "user"] as const;
+
+export function FontManager() {
+  const { favoriteFonts, toggleFavoriteFont, notify, theme } = useApp();
+  const { data, error, reload } = useEngineData(Engine.fonts);
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState<(typeof CATS)[number]>("all");
+  const [sample, setSample] = useState("আমার সোনার বাংলা — ক্ষ জ্ঞ কর্ম প্রীতি");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const list = useMemo(() => (data?.fonts ?? []).filter((f) => {
+    if (cat === "favorites" && !favoriteFonts.includes(f.id)) return false;
+    if (cat === "user" && f.source !== "user") return false;
+    if (!["all", "favorites", "user"].includes(cat) && f.category !== cat) return false;
+    return !q || `${f.family} ${f.style} ${f.file}`.toLowerCase().includes(q.toLowerCase());
+  }), [data, cat, q, favoriteFonts]);
+
+  const current = list.find((f) => f.id === selected) ?? list[0];
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try { await Engine.refreshFonts(); await reload(); notify("Font list refreshed", "success"); }
+    catch (e) { notify(`Font refresh failed: ${e instanceof Error ? e.message : e}`, "error"); }
+    finally { setRefreshing(false); }
+  };
+
+  const userFolder = data?.folders.find((f) => f.source === "user")?.path;
+
+  return (
+    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <Panel title="Font Manager" action={
+        <div className="flex gap-2">
+          {window.sx && <GhostButton onClick={() => window.sx!.openUserFontsFolder()} title={userFolder}><FolderOpen size={16} /> <span className="whitespace-nowrap">Add fonts</span></GhostButton>}
+          <GhostButton onClick={refresh} disabled={refreshing}><RefreshCw size={16} className={refreshing ? "animate-spin" : ""} /> Refresh</GhostButton>
+        </div>}>
+        <p className="text-sm text-muted mb-3">
+          Fonts are loaded from SX Studio's own folders — no Windows installation needed.
+          {userFolder && <> To add your own, copy .ttf / .otf files into <code className="text-xs bg-chip px-1 rounded">{userFolder}</code> and press Refresh.</>}
+        </p>
+        <div className="flex items-center gap-2 rounded-xl bg-chip border border-line px-3 h-10 mb-3">
+          <Search size={16} className="text-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search fonts…" className="flex-1 bg-transparent outline-none text-sm" />
+        </div>
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {CATS.map((c) => (
+            <button key={c} onClick={() => setCat(c)}
+              className={`px-3 py-1 rounded-full text-sm capitalize ${cat === c ? "grad-accent text-white" : "bg-chip text-muted hover:text-fg"}`}>{c}</button>
+          ))}
+        </div>
+        {error && <ErrorNote message={error} />}
+        {!error && data && list.length === 0 && <EmptyState icon={<Search size={28} />} title="No fonts" text="No fonts match this filter." />}
+        <ul className="space-y-1.5 max-h-[60vh] overflow-y-auto scroll-thin pr-1">
+          {list.map((f) => (
+            <li key={f.id}>
+              <button onClick={() => setSelected(f.id)}
+                className={`w-full text-left rounded-xl px-3 py-2.5 border flex items-center gap-3 ${current?.id === f.id ? "border-violet-400 bg-violet-500/10" : "border-transparent bg-chip hover:brightness-125"}`}>
+                <span role="button" tabIndex={0} title={favoriteFonts.includes(f.id) ? "Remove favourite" : "Add favourite"}
+                  onClick={(e) => { e.stopPropagation(); toggleFavoriteFont(f.id); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); toggleFavoriteFont(f.id); } }}>
+                  <Star size={16} className={favoriteFonts.includes(f.id) ? "fill-amber-400 text-amber-400" : "text-faint"} />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium truncate">{f.family} <span className="text-muted font-normal">{f.style}</span></div>
+                  <div className="text-xs text-faint truncate">{f.file} · {f.category} · {f.size_kb} KB{f.is_variable ? " · variable" : ""}</div>
+                </div>
+                <FontBadge f={f} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+
+      <Panel title={current ? `${current.family} ${current.style}` : "Preview"}>
+        {current ? <FontDetail f={current} sample={sample} setSample={setSample} dark={theme === "dark"} /> :
+          <p className="text-sm text-muted">Select a font.</p>}
+      </Panel>
+    </div>
+  );
+}
+
+function FontBadge({ f }: { f: FontInfo }) {
+  if (!f.valid || f.problems.length) return <span className="flex items-center gap-1 text-xs text-amber-400"><AlertTriangle size={14} /> Check</span>;
+  if (f.duplicate_of) return <span className="text-xs text-faint">Duplicate</span>;
+  if (f.supports_bengali) return <span className="flex items-center gap-1 text-xs text-ok"><CheckCircle2 size={14} /> বাংলা</span>;
+  return <span className="text-xs text-faint">Latin</span>;
+}
+
+function FontDetail({ f, sample, setSample, dark }: { f: FontInfo; sample: string; setSample: (s: string) => void; dark: boolean }) {
+  const [size, setSize] = useState(48);
+  const wAxis = f.axes.wght;
+  const [weight, setWeight] = useState<number | null>(null);
+  const { url, stats, error, busy } = useRenderedText(sample, f.id, {
+    size, weight: wAxis ? (weight ?? wAxis[1]) : null, color: dark ? "#FFFFFF" : "#17153A", align: "left", max_width: 900,
+  });
+
+  const row = (k: string, v: React.ReactNode) => <div className="flex justify-between gap-3 py-1.5 border-b border-line text-sm"><span className="text-muted">{k}</span><span className="text-right">{v}</span></div>;
+
+  return (
+    <div>
+      <textarea value={sample} onChange={(e) => setSample(e.target.value)} rows={2} maxLength={500}
+        className="w-full rounded-xl bg-chip border border-line px-3 py-2 outline-none text-[15px]" />
+      <div className="flex items-center gap-4 mt-2 text-sm">
+        <label className="flex items-center gap-2">Size <input type="range" min={16} max={120} value={size} onChange={(e) => setSize(+e.target.value)} className="accent-violet-500" /> {size}px</label>
+        {wAxis && <label className="flex items-center gap-2">Weight <input type="range" min={wAxis[0]} max={wAxis[2]} step={50} value={weight ?? wAxis[1]} onChange={(e) => setWeight(+e.target.value)} className="accent-violet-500" /> {weight ?? wAxis[1]}</label>}
+      </div>
+      <div className="mt-3 rounded-xl border border-line bg-black/20 min-h-[120px] p-3 overflow-auto relative">
+        {error ? <ErrorNote message={error} /> : url ? <img src={url} alt={sample} className="max-w-full h-auto" /> : <span className="text-sm text-muted">Rendering…</span>}
+        {busy && <span className="absolute top-2 right-3 text-xs text-faint">rendering…</span>}
+      </div>
+      <p className="text-xs text-faint mt-1">Drawn by SX Engine (HarfBuzz + FreeType) — the same renderer used for captions and export.
+        {stats && <> {stats.notdef === 0 ? "No missing glyphs." : `${stats.notdef} missing glyph(s)!`}{stats.fonts_used.length > 1 ? ` Fallback used: ${stats.fonts_used.join(", ")}.` : ""}</>}</p>
+
+      <div className="mt-4">
+        {row("File", f.file)}
+        {row("Source", f.source === "bundled" ? "Bundled with SX Studio" : "Your fonts folder")}
+        {row("Weight", f.is_variable && wAxis ? `${wAxis[0]}–${wAxis[2]} (variable)` : f.weight)}
+        {row("Glyphs", f.glyph_count)}
+        {row("Bangla characters", `${Math.round(f.bengali_coverage * 100)}%${f.bengali_missing.length ? ` · missing ${f.bengali_missing.slice(0, 12).join(" ")}` : ""}`)}
+        {row("Bangla shaping rules", f.bengali_shaping ? "Yes" : "No")}
+        {row("Latin (English) letters", `${Math.round(f.latin_coverage * 100)}%`)}
+        {f.duplicate_of && row("Duplicate of", f.duplicate_of)}
+      </div>
+      {f.problems.map((p) => <div key={p} className="mt-2"><ErrorNote message={p} /></div>)}
+    </div>
+  );
+}

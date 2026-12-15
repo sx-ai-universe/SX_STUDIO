@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("sx", {
   getEngine: () => ipcRenderer.invoke("sx:get-engine"),
   appVersion: () => ipcRenderer.invoke("sx:app-version"),
   pickMedia: () => ipcRenderer.invoke("sx:pick-media"),
+  openUserFontsFolder: () => ipcRenderer.invoke("sx:open-user-fonts"),
   onEngineStatus: (cb) => {
     const handler = (_e, status) => cb(status);
     ipcRenderer.on("sx:engine-status", handler);

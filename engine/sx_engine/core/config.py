@@ -58,6 +58,17 @@ class Settings:
     )
 
     @property
+    def assets_dir(self) -> Path:
+        """Bundled assets: SX_ASSETS_DIR in the packaged app, the repo's assets/ in development."""
+        env = os.environ.get("SX_ASSETS_DIR")
+        return Path(env) if env else Path(__file__).resolve().parents[3] / "assets"
+
+    @property
+    def font_dirs(self) -> list[tuple[Path, str]]:
+        """(folder, source): fonts shipped with SX Studio, plus the user's own font folder."""
+        return [(self.assets_dir / "fonts", "bundled"), (self.data_dir / "fonts", "user")]
+
+    @property
     def db_path(self) -> Path:
         return self.data_dir / "sx_studio.db"
 

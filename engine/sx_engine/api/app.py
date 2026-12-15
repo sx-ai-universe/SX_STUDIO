@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from sx_engine import __version__
@@ -16,6 +18,8 @@ from sx_engine.ai import providers as ai_providers
 from sx_engine.core import user_settings
 from sx_engine.core.config import settings, setup_logging
 from sx_engine.gpu import detect, recommend
+from sx_engine.typography import render, samples, shaping
+from sx_engine.typography.fonts import fonts
 from sx_engine.projects import service
 from sx_engine.projects.db import init_db
 
@@ -44,6 +48,37 @@ class PerformanceUpdate(BaseModel):
     vram_budget_percent: int | None = Field(default=None, ge=30, le=90)
 
 
+HEX = r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+
+
+class RenderRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    font_id: str = Field(min_length=1, max_length=64)
+    size: float = Field(64, ge=8, le=400)
+    weight: float | None = Field(None, ge=100, le=1000)
+    color: str = Field("#FFFFFF", pattern=HEX)
+    stroke_width: float = Field(0, ge=0, le=30)
+    stroke_color: str = Field("#000000", pattern=HEX)
+    shadow_color: str = Field("#000000", pattern=HEX)
+    shadow_opacity: float = Field(0, ge=0, le=1)
+    shadow_blur: float = Field(6, ge=0, le=50)
+    shadow_dx: float = Field(3, ge=-100, le=100)
+    shadow_dy: float = Field(3, ge=-100, le=100)
+    letter_spacing: float = Field(0, ge=-20, le=100)
+    line_spacing: float = Field(1.2, ge=0.6, le=4)
+    align: Literal["left", "center", "right"] = "center"
+    max_width: float | None = Field(None, ge=50, le=8000)
+    background_color: str | None = Field(None, pattern=HEX)
+    background_opacity: float = Field(1, ge=0, le=1)
+    background_padding: float = Field(16, ge=0, le=200)
+    background_radius: float = Field(12, ge=0, le=200)
+
+
+class CheckRequest(BaseModel):
+    font_id: str = Field(min_length=1, max_length=64)
+    texts: list[str] = Field(min_length=1, max_length=50)
+
+
 def _performance_payload() -> dict:
     s = user_settings.load()
     return {
@@ -70,6 +105,7 @@ def create_app() -> FastAPI:
         allow_origins=list(settings.allowed_origins),
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["X-SX-Token", "Content-Type"],
+        expose_headers=["X-SX-Render-Stats"],
     )
     auth = [Depends(require_token)]
 
@@ -118,6 +154,56 @@ def create_app() -> FastAPI:
                 await asyncio.sleep(interval)
         except (WebSocketDisconnect, RuntimeError):
             pass
+
+    # ---------------- Fonts & typography (Phase 4) ----------------
+    @app.get("/fonts", dependencies=auth)
+    def list_fonts() -> dict:
+        return {"fonts": [f.to_dict() | {"path": None} for f in fonts.all()],
+                "folders": [{"path": str(p), "source": s} for p, s in settings.font_dirs]}
+
+    @app.post("/fonts/refresh", dependencies=auth)
+    def refresh_fonts() -> dict:
+        fonts.scan()
+        shaping.load.cache_clear()
+        return list_fonts()
+
+    @app.get("/fonts/{font_id}/file", dependencies=auth)
+    def font_file(font_id: str) -> FileResponse:
+        # Only files the scanner found can be served — never an arbitrary path.
+        f = fonts.get(font_id)
+        if f is None or not f.valid:
+            raise HTTPException(404, "Font not found")
+        return FileResponse(f.path, media_type="font/ttf")
+
+    @app.get("/typography/samples", dependencies=auth)
+    def typography_samples() -> dict:
+        return {"sentences": samples.SENTENCES, "features": [{"label": l, "text": t} for l, t in samples.FEATURES]}
+
+    @app.post("/typography/render", dependencies=auth)
+    def typography_render(body: RenderRequest) -> Response:
+        if fonts.get(body.font_id) is None:
+            raise HTTPException(404, "Font not found")
+        try:
+            png, stats = render.render_png(body.text, body.font_id, render.TextStyle(**body.model_dump(exclude={"text", "font_id"})))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return Response(png, media_type="image/png", headers={
+            "X-SX-Render-Stats": json.dumps({k: stats[k] for k in ("notdef", "glyphs", "lines", "fonts_used", "size")})})
+
+    @app.post("/typography/check", dependencies=auth)
+    def typography_check(body: CheckRequest) -> dict:
+        """Shapes each text and reports missing glyphs and fallback use — no image."""
+        f = fonts.get(body.font_id)
+        if f is None:
+            raise HTTPException(404, "Font not found")
+        loaded = shaping.load(f.id, 48.0, None)
+        out = []
+        for t in body.texts:
+            gl = shaping.shape(t, loaded)
+            used = sorted({g.font.info.family for g in gl})
+            out.append({"text": t, "glyphs": len(gl), "notdef": sum(g.gid == 0 for g in gl),
+                        "fonts_used": used, "fallback": any(u != f.family for u in used)})
+        return {"font": f.family, "results": out}
 
     @app.get("/ai/status", dependencies=auth)
     def ai_status() -> dict:

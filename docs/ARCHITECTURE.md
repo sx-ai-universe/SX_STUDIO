@@ -46,7 +46,8 @@ SX Studio is two programs that ship in one installer:
 | Database, settings | `%APPDATA%\SX Studio\` (override with `SX_DATA_DIR`) |
 | Logs | `%APPDATA%\SX Studio\logs\` |
 | AI models (Phase 5) | `%LOCALAPPDATA%\SX Studio\models\` |
-| Bundled fonts | `assets/fonts/` |
+| Bundled fonts | `assets/fonts/` (OFL licenses in `assets/fonts/licenses/`) |
+| User fonts | `%APPDATA%\SX Studio\fonts\` |
 
 ## API (Phase 1–2)
 

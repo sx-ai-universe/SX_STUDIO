@@ -10,6 +10,7 @@ declare global {
       getEngine: () => Promise<{ url: string | null; token: string | null; status: string; error: string | null }>;
       appVersion: () => Promise<string>;
       pickMedia: () => Promise<string | null>;
+      openUserFontsFolder: () => Promise<string>;
       onEngineStatus: (cb: (s: string) => void) => () => void;
     };
   }
@@ -101,7 +102,62 @@ export async function streamStats(onData: (s: SystemStats) => void, onClose: () 
   return () => { ws.onclose = null; ws.close(); };
 }
 
+export type FontInfo = {
+  id: string; file: string; source: "bundled" | "user"; category: string; family: string; style: string;
+  weight: number; is_variable: boolean; axes: Record<string, [number, number, number]>; glyph_count: number;
+  bengali_coverage: number; bengali_missing: string[]; bengali_shaping: boolean; latin_coverage: number;
+  size_kb: number; valid: boolean; problems: string[]; duplicate_of: string | null; supports_bengali: boolean;
+};
+export type RenderStyle = {
+  size?: number; weight?: number | null; color?: string; stroke_width?: number; stroke_color?: string;
+  shadow_color?: string; shadow_opacity?: number; shadow_blur?: number; shadow_dx?: number; shadow_dy?: number;
+  letter_spacing?: number; line_spacing?: number; align?: "left" | "center" | "right"; max_width?: number | null;
+  background_color?: string | null; background_opacity?: number; background_padding?: number; background_radius?: number;
+};
+export type RenderStats = { notdef: number; glyphs: number; lines: number; fonts_used: string[]; size: [number, number] };
+export type CheckResult = { text: string; glyphs: number; notdef: number; fonts_used: string[]; fallback: boolean };
+
+/** Renders text in SX Engine (HarfBuzz + FreeType) and returns a blob URL of the PNG. Caller revokes it. */
+export async function renderText(text: string, fontId: string, style: RenderStyle): Promise<{ url: string; stats: RenderStats }> {
+  if (!conn) await connect();
+  const res = await fetch(`${conn!.url}/typography/render`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-SX-Token": conn!.token },
+    body: JSON.stringify({ text, font_id: fontId, ...style }),
+  });
+  if (!res.ok) {
+    let d = res.statusText;
+    try { const b = await res.json(); d = typeof b.detail === "string" ? b.detail : JSON.stringify(b.detail); } catch { /* */ }
+    throw new EngineError(d, res.status);
+  }
+  const stats = JSON.parse(res.headers.get("X-SX-Render-Stats") ?? "{}") as RenderStats;
+  return { url: URL.createObjectURL(await res.blob()), stats };
+}
+
+/** Loads an internal font into the page so the browser can draw it too (for side-by-side comparison). */
+const loadedFaces = new Map<string, Promise<string>>();
+export function loadFontFace(f: FontInfo): Promise<string> {
+  if (!loadedFaces.has(f.id)) {
+    loadedFaces.set(f.id, (async () => {
+      if (!conn) await connect();
+      const res = await fetch(`${conn!.url}/fonts/${f.id}/file`, { headers: { "X-SX-Token": conn!.token } });
+      if (!res.ok) throw new EngineError("Font file unavailable", res.status);
+      const family = `sx-${f.id}`;
+      const face = new FontFace(family, await res.arrayBuffer());
+      await face.load();
+      document.fonts.add(face);
+      return family;
+    })());
+  }
+  return loadedFaces.get(f.id)!;
+}
+
 export const Engine = {
+  fonts: () => api<{ fonts: FontInfo[]; folders: { path: string; source: string }[] }>("/fonts"),
+  refreshFonts: () => api<{ fonts: FontInfo[]; folders: { path: string; source: string }[] }>("/fonts/refresh", { method: "POST" }),
+  typographySamples: () => api<{ sentences: string[]; features: { label: string; text: string }[] }>("/typography/samples"),
+  checkText: (fontId: string, texts: string[]) =>
+    api<{ font: string; results: CheckResult[] }>("/typography/check", { method: "POST", body: JSON.stringify({ font_id: fontId, texts }) }),
   drives: () => api<Drive[]>("/system/drives"),
   performance: () => api<Performance>("/settings/performance"),
   setPerformance: (patch: Partial<Performance["settings"]>) =>

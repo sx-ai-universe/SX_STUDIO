@@ -133,6 +133,13 @@ ipcMain.handle("sx:pick-media", async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 
+// Opens the user's own font folder (fixed path, the page cannot choose another one).
+ipcMain.handle("sx:open-user-fonts", async () => {
+  const dir = path.join(app.getPath("appData"), "SX Studio", "fonts");
+  fs.mkdirSync(dir, { recursive: true });
+  return shell.openPath(dir);
+});
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 else {

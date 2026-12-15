@@ -1,0 +1,202 @@
+"""Renders shaped text to a transparent RGBA image (PNG) with fill, outline, shadow and background.
+
+The canvas is sized from the actual inked pixels, so tall marks (রেফ, চন্দ্রবিন্দু) and
+low marks (উ-কার, ঊ-কার, র-ফলা) are never clipped.
+"""
+from __future__ import annotations
+
+import io
+import math
+from dataclasses import dataclass, field
+
+import freetype
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+from sx_engine.typography import shaping
+from sx_engine.typography.shaping import Glyph, LoadedFont
+
+
+@dataclass
+class TextStyle:
+    size: float = 64
+    weight: float | None = None  # variable fonts only
+    color: str = "#FFFFFF"
+    stroke_width: float = 0
+    stroke_color: str = "#000000"
+    shadow_color: str = "#000000"
+    shadow_opacity: float = 0.0
+    shadow_blur: float = 6
+    shadow_dx: float = 3
+    shadow_dy: float = 3
+    letter_spacing: float = 0  # px between clusters (never inside a conjunct)
+    line_spacing: float = 1.2  # multiple of the font's line height
+    align: str = "center"  # left / center / right
+    max_width: float | None = None  # wrap lines wider than this (px)
+    background_color: str | None = None
+    background_opacity: float = 1.0
+    background_padding: float = 16
+    background_radius: float = 12
+    padding: float = 8
+    features: dict = field(default_factory=dict)
+
+
+def _rgba(hex_color: str, alpha: float = 1.0) -> tuple[int, int, int, int]:
+    h = hex_color.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    if len(h) not in (6, 8) or any(c not in "0123456789abcdefABCDEF" for c in h):
+        raise ValueError(f"Bad colour: {hex_color}")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    a = int(h[6:8], 16) / 255 if len(h) == 8 else 1.0
+    return r, g, b, round(255 * a * alpha)
+
+
+def _width(glyphs: list[Glyph], spacing: float) -> float:
+    w, last = 0.0, None
+    for g in glyphs:
+        if spacing and last is not None and g.cluster != last:
+            w += spacing
+        w += g.x_advance
+        last = g.cluster
+    return w
+
+
+def _layout_lines(text: str, font: LoadedFont, st: TextStyle) -> list[list[Glyph]]:
+    """Shape each paragraph; wrap on spaces when max_width is set. Shaping is done per line,
+    so a conjunct is never split across lines."""
+    lines: list[list[Glyph]] = []
+    for para in text.split("\n"):
+        if not st.max_width or not para.strip():
+            lines.append(shaping.shape(para, font, st.weight, st.features))
+            continue
+        words, cur = para.split(" "), ""
+        for w in words:
+            trial = f"{cur} {w}" if cur else w
+            if cur and _width(shaping.shape(trial, font, st.weight, st.features), st.letter_spacing) > st.max_width:
+                lines.append(shaping.shape(cur, font, st.weight, st.features))
+                cur = w
+            else:
+                cur = trial
+        lines.append(shaping.shape(cur, font, st.weight, st.features))
+    return lines
+
+
+def _draw_mask(lines: list[list[Glyph]], font: LoadedFont, st: TextStyle) -> tuple[np.ndarray, dict]:
+    """Rasterize all glyphs into one 8-bit alpha mask. Returns (mask, stats)."""
+    line_h = font.line_height * st.line_spacing
+    widths = [_width(ln, st.letter_spacing) for ln in lines]
+    block_w = max(widths) if widths else 0
+    pieces = []  # (bitmap ndarray, left, top) in layout coordinates (y down, baseline of line 0 = 0)
+    notdef = 0
+    for li, ln in enumerate(lines):
+        x = {"left": 0, "center": (block_w - widths[li]) / 2, "right": block_w - widths[li]}.get(st.align, 0)
+        base_y = li * line_h
+        last = None
+        for g in ln:
+            if st.letter_spacing and last is not None and g.cluster != last:
+                x += st.letter_spacing
+            last = g.cluster
+            if g.gid == 0:
+                notdef += 1
+            gx, gy = x + g.x_offset, base_y - g.y_offset
+            ft = g.font.ft
+            with g.font.lock:
+                frac = gx - math.floor(gx)
+                ft.set_transform(freetype.Matrix(65536, 0, 0, 65536), freetype.Vector(int(frac * 64), 0))
+                ft.load_glyph(g.gid, freetype.FT_LOAD_DEFAULT | freetype.FT_LOAD_NO_BITMAP)
+                ft.glyph.render(freetype.FT_RENDER_MODE_NORMAL)
+                bm = ft.glyph.bitmap
+                if bm.width and bm.rows:
+                    arr = np.array(bm.buffer, dtype=np.uint8).reshape(bm.rows, bm.pitch)[:, :bm.width].copy()
+                    pieces.append((arr, math.floor(gx) + ft.glyph.bitmap_left, round(gy) - ft.glyph.bitmap_top))
+            x += g.x_advance
+    # Canvas = union of inked pixels and the nominal line boxes.
+    top = min([p[2] for p in pieces] + [-font.ascender])
+    bottom = max([p[2] + p[0].shape[0] for p in pieces] + [(len(lines) - 1) * line_h - font.descender])
+    left = min([p[1] for p in pieces] + [0])
+    right = max([p[1] + p[0].shape[1] for p in pieces] + [block_w])
+    pad = math.ceil(st.padding + st.stroke_width + (st.shadow_blur * 2 + max(abs(st.shadow_dx), abs(st.shadow_dy)) if st.shadow_opacity else 0)
+                    + (st.background_padding if st.background_color else 0))
+    W, H = math.ceil(right - left) + 2 * pad, math.ceil(bottom - top) + 2 * pad
+    mask = np.zeros((max(H, 1), max(W, 1)), dtype=np.uint8)
+    ox, oy = pad - math.floor(left), pad - math.floor(top)
+    for arr, px, py in pieces:
+        y0, x0 = py + oy, px + ox
+        region = mask[y0:y0 + arr.shape[0], x0:x0 + arr.shape[1]]
+        np.maximum(region, arr[:region.shape[0], :region.shape[1]], out=region)
+    stats = {"lines": len(lines), "glyphs": sum(len(ln) for ln in lines), "notdef": notdef,
+             "fonts_used": sorted({g.font.info.family for ln in lines for g in ln}),
+             "text_box": [pad, pad, W - pad, H - pad], "ink_box": _ink_box(mask)}
+    return mask, stats
+
+
+def _ink_box(mask: np.ndarray) -> list[int] | None:
+    ys, xs = np.nonzero(mask)
+    return None if len(xs) == 0 else [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+
+
+def _dilate(mask: np.ndarray, r: float) -> np.ndarray:
+    """Round outline: max of the mask shifted over a disc of radius r."""
+    ri = math.ceil(r)
+    out = mask.copy()
+    h, w = mask.shape
+    for dy in range(-ri, ri + 1):
+        for dx in range(-ri, ri + 1):
+            if dx * dx + dy * dy > r * r + 0.5:
+                continue
+            shifted = np.zeros_like(mask)
+            shifted[max(dy, 0):h + min(dy, 0), max(dx, 0):w + min(dx, 0)] = mask[max(-dy, 0):h - max(dy, 0), max(-dx, 0):w - max(dx, 0)]
+            np.maximum(out, shifted, out=out)
+    return out
+
+
+def _layer(mask: np.ndarray, rgba: tuple[int, int, int, int]) -> Image.Image:
+    img = Image.new("RGBA", (mask.shape[1], mask.shape[0]), rgba[:3] + (0,))
+    a = (mask.astype(np.uint16) * rgba[3] // 255).astype(np.uint8)
+    img.putalpha(Image.fromarray(a, "L"))
+    return img
+
+
+def render(text: str, font_id: str, st: TextStyle) -> tuple[Image.Image, dict]:
+    font = shaping.load(font_id, float(st.size), st.weight)
+    lines = _layout_lines(text, font, st)
+    mask, stats = _draw_mask(lines, font, st)
+    canvas = Image.new("RGBA", (mask.shape[1], mask.shape[0]), (0, 0, 0, 0))
+
+    if st.background_color and stats["ink_box"]:
+        x0, y0, x1, y1 = stats["ink_box"]
+        p = st.background_padding
+        bg = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        ImageDraw.Draw(bg).rounded_rectangle([x0 - p, y0 - p, x1 + p, y1 + p], radius=st.background_radius,
+                                             fill=_rgba(st.background_color, st.background_opacity))
+        canvas.alpha_composite(bg)
+
+    outline = _dilate(mask, st.stroke_width) if st.stroke_width > 0 else mask
+    if st.shadow_opacity > 0:
+        sh = _layer(outline, _rgba(st.shadow_color, st.shadow_opacity))
+        if st.shadow_blur:
+            sh = sh.filter(ImageFilter.GaussianBlur(st.shadow_blur))
+        moved = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        moved.paste(sh, (round(st.shadow_dx), round(st.shadow_dy)))
+        canvas.alpha_composite(moved)
+    if st.stroke_width > 0:
+        canvas.alpha_composite(_layer(outline, _rgba(st.stroke_color)))
+    canvas.alpha_composite(_layer(mask, _rgba(st.color)))
+    stats["size"] = list(canvas.size)
+    return canvas, stats
+
+
+def render_png(text: str, font_id: str, st: TextStyle) -> tuple[bytes, dict]:
+    img, stats = render(text, font_id, st)
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=False)
+    return buf.getvalue(), stats
+
+
+def render_naive(text: str, font_id: str, size: float) -> Image.Image:
+    """No shaping (what FFmpeg drawtext-style rendering does). For tests and the comparison view."""
+    font = shaping.load(font_id, float(size), None)
+    glyphs = shaping.shape_naive(text, font)
+    mask, _ = _draw_mask([glyphs], font, TextStyle(size=size))
+    return _layer(mask, (255, 255, 255, 255))
