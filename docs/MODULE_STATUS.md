@@ -22,7 +22,11 @@ Legend: ✅ Completed & tested · 🟡 Partial · ⏳ Not started (shows "Coming
 | Caption Studio | ✅ | 7 | Whisper Bangla/English captions, editor, styles, user fonts, burn-in (NVENC); tested on a real 4K Bangla video |
 | SRT Editor | ✅ | 7 | SRT/VTT import & export, retime, find & replace |
 | Silence & Cut | ✅ | 7 | Pause detection, per-cut review, preview, frame-accurate new video |
-| Auto Cut, Text Animation, Motion Graphics, Audio Studio, Templates | ⏳ | 7 | Next |
+| Audio Studio | ✅ | 7 | Noise reduction, EQ, de-esser, compressor, two-pass LUFS; A-B preview |
+| Auto Cut System | ✅ | 7 | Pauses, retakes, fillers from the transcript; new video or Premiere XML (XML not yet tried in Premiere) |
+| Text Animation | ✅ | 7 | Karaoke highlight, word reveal, pop, fade in captions |
+| Motion Graphics | ✅ | 7 | Lower third, title, callout; ProRes 4444 / WebM alpha; place on video |
+| Templates | ✅ | 7 | 13 built-in + user templates |
 | Voice Studio, Sound Effects, B-Roll, Cut Detection, 3D Carousel | ⏳ | 8 | |
 | AI Engineering / Editing assistants | ⏳ | 9 | |
 | Premiere Bridge | ⏳ | 10 | Premiere Pro not installed on this PC yet |

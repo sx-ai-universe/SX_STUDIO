@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Phase 7 (in progress): Caption Studio, SRT Editor, Silence & Cut
+## 0.6.0 — 2026-12-16 (Phase 7: editing modules)
 ### Added
 - Caption Studio: Bangla/English captions from Whisper word timings, split into readable lines; fixes for two real Whisper problems found on a Bangla test video (an invalid letter U+09B5 written for ভ, and words stretched over background music).
 - Caption editor: edit text and timing, set from playhead, split, merge, delete, add, undo/redo, find & replace, shift all, autosave; live preview drawn by SX Engine (identical to the export) and an exact export-frame view.
@@ -9,7 +9,13 @@
 - SRT Editor: import SRT/VTT (BOM, Windows line ends, tags tolerated), export SRT (UTF-8 with BOM for Premiere Pro) and VTT.
 - Silence & Cut: find pauses (threshold, minimum length, padding), review and untick every cut, hear the result before rendering, then make a new video with frame-accurate cuts and 10 ms audio fades (NVENC, CPU fallback).
 - Exports go to the Windows Videos\SX Studio folder; "Show in folder" in the desktop app.
-- 20 new tests (170 total).
+- Audio Studio: noise reduction, rumble cut, EQ (warmth, boxiness, clarity), de-esser, compressor, two-pass loudness to −14 / −16 / −23 LUFS; original/cleaned A-B preview; video stream copied untouched. Tested: −20.3 → −14.1 LUFS on the 4K test video in under 30 s.
+- Auto Cut: pauses, retakes (a phrase started again) and filler sounds from the transcript, each cut reviewable with its reason and words; new video or Premiere Pro XML. Single repeated words are off by default because Bangla repeats words on purpose (ছোট ছোট).
+- Text Animation: animated captions — highlight the spoken word, word-by-word reveal, pop-in, fade — driven by Whisper word timings; the renderer can colour or hide single words without moving anything (correct for pre-base vowel signs and conjuncts).
+- Motion Graphics: animated lower third, title and callout with Bangla text; transparent ProRes 4444 / WebM export, or placed on a video.
+- Templates: 13 built-in caption and motion templates (original designs, free to use) and your own saved templates.
+- Desktop: SX Studio Start menu / Desktop shortcuts, app icon; the app opens the built interface from the shortcut.
+- 42 new tests (192 total).
 
 ## 0.5.0 — 2026-12-15 (Phase 6: media engine & Assets library)
 ### Added

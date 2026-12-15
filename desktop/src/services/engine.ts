@@ -194,6 +194,40 @@ export async function audioPreview(assetId: string, settings: AudioSettings, sta
   return URL.createObjectURL(await res.blob());
 }
 
+export type MotionKind = "lower_third" | "title" | "callout";
+export type Graphic = {
+  kind: MotionKind; title: string; subtitle: string; font_id: string | null; accent: string; text_color: string;
+  box_color: string; box_opacity: number; position: "left" | "center" | "right"; size: number; duration: number;
+};
+export type Template = { id: string; name: string; category: "captions" | "motion"; builtin: boolean; license: string; data: Record<string, unknown>; created_at?: string };
+
+async function postBlob(path: string, body: unknown): Promise<Response> {
+  if (!conn) await connect();
+  const res = await fetch(`${conn!.url}${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-SX-Token": conn!.token }, body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let d = res.statusText;
+    try { const b = await res.json(); d = typeof b.detail === "string" ? b.detail : JSON.stringify(b.detail); } catch { /* */ }
+    throw new EngineError(d, res.status);
+  }
+  return res;
+}
+
+/** One frame of a motion graphic (transparent PNG) as a blob URL + how many characters the font cannot draw. */
+export async function motionFrame(graphic: Graphic, t: number, width: number, height: number): Promise<{ url: string; missing: number }> {
+  const res = await postBlob("/motion/preview", { graphic, t, width, height });
+  return { url: URL.createObjectURL(await res.blob()), missing: Number(res.headers.get("X-SX-Missing") ?? 0) };
+}
+
+/** Template thumbnail as a blob URL (the endpoint needs the engine token, so <img src> can't load it directly). */
+export async function templatePreview(id: string, width = 480): Promise<string> {
+  if (!conn) await connect();
+  const res = await fetch(`${conn!.url}/templates/${encodeURIComponent(id)}/preview?width=${width}`, { headers: { "X-SX-Token": conn!.token } });
+  if (!res.ok) throw new EngineError(res.statusText, res.status);
+  return URL.createObjectURL(await res.blob());
+}
+
 /** Exact export frame (video + caption) as a blob URL. */
 export async function captionPreview(trackId: string, t: number, style: Partial<CaptionStyle>, width = 960): Promise<string> {
   if (!conn) await connect();
@@ -343,6 +377,15 @@ export const Engine = {
     api<JobInfo>("/edit/autocut/analyze", { method: "POST", body: JSON.stringify(body) }),
   autoCutXml: (assetId: string, cuts: [number, number][]) =>
     api<{ output: string; pieces: number }>("/edit/autocut/xml", { method: "POST", body: JSON.stringify({ asset_id: assetId, cuts }) }),
+  motionKinds: () => api<{ kinds: Record<MotionKind, string>; default: Graphic }>("/motion/kinds"),
+  exportMotion: (graphic: Graphic, format: "prores" | "webm", width: number, height: number, fps: number) =>
+    api<JobInfo>("/motion/export", { method: "POST", body: JSON.stringify({ graphic, format, width, height, fps }) }),
+  burnMotion: (graphic: Graphic, assetId: string, at: number) =>
+    api<JobInfo>("/motion/burn", { method: "POST", body: JSON.stringify({ graphic, asset_id: assetId, at }) }),
+  templates: (category?: string) => api<{ categories: Record<string, string>; templates: Template[] }>(`/templates${category ? `?category=${category}` : ""}`),
+  saveTemplate: (name: string, category: "captions" | "motion", data: object) =>
+    api<Template>("/templates", { method: "POST", body: JSON.stringify({ name, category, data }) }),
+  deleteTemplate: (id: string) => api<{ ok: boolean }>(`/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
   makeProxy: (id: string) => api<JobInfo>(`/assets/${id}/proxy`, { method: "POST" }),
   installModel: (id: string) => api<JobInfo>(`/models/${id}/install`, { method: "POST" }),
   verifyModel: (id: string) => api<JobInfo>(`/models/${id}/verify`, { method: "POST" }),

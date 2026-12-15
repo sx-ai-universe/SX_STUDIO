@@ -90,6 +90,10 @@ All routes need header `X-SX-Token`, except `/health`.
 | POST | `/captions/render-cue`, `/captions/{id}/preview` | one caption as PNG (player overlay) / exact export frame |
 | POST | `/captions/{id}/burn` | background job: new video with captions (NVENC → libx264) |
 | POST | `/edit/silence/detect`, `/edit/silence/render` | pause plan / background job: new video without the chosen cuts |
+| POST | `/edit/autocut/analyze`, `/edit/autocut/xml` | job: cut plan (pauses, retakes, fillers) / Premiere Pro XML of kept parts |
+| GET / POST | `/audio/presets`, `/audio/measure`, `/audio/preview`, `/audio/render` | voice clean-up presets, loudness, 10 s WAV A/B, job: new file |
+| GET / POST | `/motion/kinds`, `/motion/preview`, `/motion/export`, `/motion/burn` | motion graphic frame PNG / job: alpha clip / job: on a video |
+| GET / POST / DELETE | `/templates`, `/templates/{id}`, `/templates/{id}/preview` | template library |
 | GET | `/media/{id}/{thumb\|strip\|proxy\|original}?exp&sig` | file stream with Range; HMAC-signed short-lived link instead of the token |
 
 Recommendation logic lives in `sx_engine/gpu/recommend.py`; user settings in `sx_engine/core/user_settings.py` (atomic writes).

@@ -23,6 +23,8 @@ from sx_engine.core.jobs import jobs
 from sx_engine.captions import cues as cap_cues
 from sx_engine.captions import store as captions
 from sx_engine.edit import audio_clean, auto_cut, silence_cut
+from sx_engine.motion import graphics as motion_gfx
+from sx_engine.templates import store as templates
 from sx_engine.media import derive as media_derive
 from sx_engine.media.library import cache_of
 from sx_engine.media import ff as media_ff
@@ -212,6 +214,33 @@ class AutoCutXml(BaseModel):
     cuts: list[list[float]] = Field(max_length=5000)
 
 
+class MotionPreview(BaseModel):
+    graphic: dict
+    t: float = Field(0, ge=0, le=60)
+    width: int = Field(960, ge=64, le=3840)
+    height: int = Field(540, ge=64, le=3840)
+
+
+class MotionExport(BaseModel):
+    graphic: dict
+    format: Literal["prores", "webm"] = "prores"
+    width: int = Field(1920, ge=64, le=7680)
+    height: int = Field(1080, ge=64, le=7680)
+    fps: float = Field(30, ge=10, le=120)
+
+
+class MotionBurn(BaseModel):
+    graphic: dict
+    asset_id: str = Field(max_length=36)
+    at: float = Field(0, ge=0)
+
+
+class TemplateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    category: Literal["captions", "motion"]
+    data: dict
+
+
 class CueRender(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     style: dict = Field(default_factory=dict)
@@ -289,7 +318,7 @@ def create_app() -> FastAPI:
         allow_origins=list(settings.allowed_origins),
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["X-SX-Token", "Content-Type"],
-        expose_headers=["X-SX-Render-Stats", "X-SX-Cue-Pos"],
+        expose_headers=["X-SX-Render-Stats", "X-SX-Cue-Pos", "X-SX-Missing"],
     )
     auth = [Depends(require_token)]
 
@@ -491,7 +520,7 @@ def create_app() -> FastAPI:
         try:
             return fn()
         except KeyError:
-            raise HTTPException(404, "Captions or asset not found")
+            raise HTTPException(404, "Not found")
         except FileNotFoundError as e:
             raise HTTPException(409, str(e))
         except cap_cues.CueError as e:
@@ -602,6 +631,69 @@ def create_app() -> FastAPI:
     def caption_animations() -> dict:
         from sx_engine.captions import burn as cburn
         return cburn.ANIMATIONS
+
+    # ---------------- Motion Graphics (Phase 7) ----------------
+    @app.get("/motion/kinds", dependencies=auth)
+    def motion_kinds() -> dict:
+        return {"kinds": motion_gfx.KINDS, "default": motion_gfx.to_dict(motion_gfx.Graphic.from_dict({}))}
+
+    @app.post("/motion/preview", dependencies=auth)
+    def motion_preview(body: MotionPreview) -> Response:
+        def go():
+            return motion_gfx.preview_png(motion_gfx.Graphic.from_dict(body.graphic), body.t, body.width, body.height)
+        png, missing = _cap_errors(go)
+        return Response(png, media_type="image/png", headers={"X-SX-Missing": str(missing), "Cache-Control": "no-store"})
+
+    @app.post("/motion/export", dependencies=auth)
+    def motion_export(body: MotionExport) -> dict:
+        def go():
+            g = motion_gfx.Graphic.from_dict(body.graphic)
+            ext = ".mov" if body.format == "prores" else ".webm"
+            name = "".join(ch for ch in g.title if ch.isalnum() or ch in " -_")[:40].strip() or "graphic"
+            out = captions.unique_path(settings.exports_dir, f"{name} - {motion_gfx.KINDS[g.kind].lower()}", ext)
+            W, H = body.width // 2 * 2, body.height // 2 * 2
+
+            def run(job):
+                return motion_gfx.export_alpha(g, W, H, body.fps, body.format, out,
+                                               on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled)
+            return jobs.submit("motion-export", f"Export {motion_gfx.KINDS[g.kind]}", run, target=f"motion:{out.name}").to_dict()
+        return _cap_errors(go)
+
+    @app.post("/motion/burn", dependencies=auth)
+    def motion_burn(body: MotionBurn) -> dict:
+        rec = _recommendation()
+
+        def go():
+            g = motion_gfx.Graphic.from_dict(body.graphic)
+            p, info, a = captions._source(body.asset_id)
+            if info.get("kind") != "video":
+                raise ValueError("Motion graphics can only be placed on a video.")
+            out = captions.unique_path(settings.exports_dir, f"{Path(a.name or a.path).stem} - {motion_gfx.KINDS[g.kind].lower()}", ".mp4")
+
+            def run(job):
+                return motion_gfx.burn(g, p, info, body.at, out, rec["encoding"], hw_decode=rec["decoding"]["hardware"],
+                                       on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled)
+            return jobs.submit("motion-burn", f"{motion_gfx.KINDS[g.kind]} on {p.name}", run, target=f"motionburn:{body.asset_id}").to_dict()
+        return _cap_errors(go)
+
+    # ---------------- Templates (Phase 7) ----------------
+    @app.get("/templates", dependencies=auth)
+    def list_templates(category: str | None = None) -> dict:
+        return {"categories": templates.CATEGORIES, "templates": templates.list_all(category)}
+
+    @app.post("/templates", dependencies=auth)
+    def create_template(body: TemplateIn) -> dict:
+        return _cap_errors(lambda: templates.create(body.name, body.category, body.data))
+
+    @app.delete("/templates/{tid}", dependencies=auth)
+    def delete_template(tid: str) -> dict:
+        _cap_errors(lambda: templates.remove(tid))
+        return {"ok": True}
+
+    @app.get("/templates/{tid}/preview", dependencies=auth)
+    def template_preview(tid: str, width: int = Query(480, ge=120, le=1280)) -> Response:
+        return Response(_cap_errors(lambda: templates.preview(tid, width)), media_type="image/jpeg",
+                        headers={"Cache-Control": "max-age=300"})
 
     # ---------------- Auto Cut (Phase 7) ----------------
     @app.post("/edit/autocut/analyze", dependencies=auth)

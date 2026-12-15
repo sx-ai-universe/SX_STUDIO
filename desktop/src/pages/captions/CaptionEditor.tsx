@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, GhostButton, Panel, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
 import { isActive, useJob } from "../../hooks/useJob";
+import { readPendingTemplate } from "../MotionGraphics";
 import { Engine, captionPreview, mediaUrl, renderCue, type Asset, type CaptionAnimation, type CaptionStyle, type CaptionTrack, type Cue, type CuePos } from "../../services/engine";
 import { useApp } from "../../stores/app";
 import { JobBar } from "../AIModels";
@@ -115,6 +116,15 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const undo = () => { if (!past.length) return; setFuture((f) => [cues, ...f]); setCues(past[past.length - 1]); setPast((p) => p.slice(0, -1)); lastKey.current = null; setDirty((d) => d + 1); };
   const redo = () => { if (!future.length) return; setPast((p) => [...p, cues]); setCues(future[0]); setFuture((f) => f.slice(1)); lastKey.current = null; setDirty((d) => d + 1); };
   const editStyle = (patch: Partial<CaptionStyle>) => { setStyle((s) => ({ ...s, ...patch })); setDirty((d) => d + 1); };
+  // a caption template chosen in Templates is applied to this track once
+  useEffect(() => {
+    const t = readPendingTemplate<Partial<CaptionStyle>>("captions");
+    if (!t) return;
+    const { font_id, ...rest } = t.data;
+    editStyle(font_id ? { ...rest, font_id } : rest);
+    notify(`Template “${t.name}” applied to these captions`, "success");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /* ---- autosave ---- */
   useEffect(() => {
@@ -280,7 +290,9 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
           {missing > 0 && <p className="text-xs text-amber-400 mt-2">⚠ {missing} letter(s) are missing in this font — choose another font.</p>}
         </Panel>
 
-        <StylePanel style={style} onChange={editStyle} bangla={bangla} other={other} />
+        <StylePanel style={style} onChange={editStyle} bangla={bangla} other={other} onSave={async (name) => {
+          try { await Engine.saveTemplate(name, "captions", style); notify("Saved to Templates", "success"); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+        }} />
 
         <Panel title="Export">
           <div className="flex flex-wrap gap-2">
@@ -396,7 +408,8 @@ function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead,
   );
 }
 
-function StylePanel({ style, onChange, bangla, other }: { style: CaptionStyle; onChange: (p: Partial<CaptionStyle>) => void; bangla: { id: string; family: string; style: string; source: string }[]; other: { id: string; family: string; style: string }[] }) {
+function StylePanel({ style, onChange, bangla, other, onSave }: { style: CaptionStyle; onChange: (p: Partial<CaptionStyle>) => void; bangla: { id: string; family: string; style: string; source: string }[]; other: { id: string; family: string; style: string }[]; onSave: (name: string) => void }) {
+  const [tplName, setTplName] = useState("");
   const slider = (label: string, key: keyof CaptionStyle, min: number, max: number, step: number, fmt: (v: number) => string = (v) => String(v)) => (
     <label className="flex items-center gap-2 text-sm">
       <span className="w-24 shrink-0 text-muted">{label}</span>
@@ -451,6 +464,10 @@ function StylePanel({ style, onChange, bangla, other }: { style: CaptionStyle; o
       </div>
       {style.background_color && <div className="mt-2">{slider("Box opacity", "background_opacity", 0.1, 1, 0.05, (v) => `${Math.round(v * 100)}%`)}</div>}
       <p className="text-xs text-faint mt-3">Sizes are for a 1080p video and scale automatically for 4K, 720p and vertical videos.</p>
+      <div className="flex gap-2 mt-4">
+        <input value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Template name" className="flex-1 min-w-0 bg-chip border border-line rounded-full px-3 py-1.5 text-sm outline-none" />
+        <button disabled={!tplName.trim()} onClick={() => { onSave(tplName); setTplName(""); }} className="px-3 py-1.5 rounded-full text-sm bg-chip hover:brightness-125 disabled:opacity-40">Save as template</button>
+      </div>
     </Panel>
   );
 }
