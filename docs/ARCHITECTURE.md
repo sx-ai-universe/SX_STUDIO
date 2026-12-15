@@ -45,6 +45,7 @@ SX Studio is two programs that ship in one installer:
 |---|---|
 | Database, settings | `%APPDATA%\SX Studio\` (override with `SX_DATA_DIR`) |
 | Logs | `%APPDATA%\SX Studio\logs\` |
+| Exported videos, SRT/VTT | the Windows Videos folder → `SX Studio\` (override with `SX_EXPORTS_DIR`) |
 | Thumbnails, waveforms, preview copies | `%APPDATA%\SX Studio\cache\assets\<id>\` (safe to delete; originals stay where the user keeps them) |
 | AI models & runtimes | `%LOCALAPPDATA%\SX Studio\models\<id>\` (+ `sx-installed.json` with file hashes) |
 | Bundled fonts | `assets/fonts/` (OFL licenses in `assets/fonts/licenses/`) |
@@ -83,6 +84,12 @@ All routes need header `X-SX-Token`, except `/health`.
 | POST | `/assets/{id}/relink`, `/assets/relink-search` | relink one file (content check) / find missing files in a folder |
 | GET / POST | `/assets/{id}/waveform`, `/assets/{id}/silence` | waveform peaks / silence detection |
 | POST | `/assets/{id}/proxy` | background job: 720p H.264 preview copy (NVENC → libx264 fallback) |
+| GET / POST | `/captions`, `/captions/auto`, `/captions/import`, `/captions/blank` | caption tracks: list / Whisper job / from SRT-VTT / empty |
+| GET / PUT / DELETE | `/captions/{id}` | read, save lines + style (validated), delete |
+| GET / POST | `/captions/{id}/export`, `/captions/{id}/save` | SRT/VTT download / save to Videos\SX Studio |
+| POST | `/captions/render-cue`, `/captions/{id}/preview` | one caption as PNG (player overlay) / exact export frame |
+| POST | `/captions/{id}/burn` | background job: new video with captions (NVENC → libx264) |
+| POST | `/edit/silence/detect`, `/edit/silence/render` | pause plan / background job: new video without the chosen cuts |
 | GET | `/media/{id}/{thumb\|strip\|proxy\|original}?exp&sig` | file stream with Range; HMAC-signed short-lived link instead of the token |
 
 Recommendation logic lives in `sx_engine/gpu/recommend.py`; user settings in `sx_engine/core/user_settings.py` (atomic writes).

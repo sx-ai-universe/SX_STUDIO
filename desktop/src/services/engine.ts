@@ -142,6 +142,11 @@ export type CaptionTrack = {
   id: string; asset_id: string; name: string; language: string | null; source: "whisper" | "srt" | "manual";
   model_id: string | null; count: number; style: CaptionStyle; created_at: string; updated_at: string | null; cues?: Cue[];
 };
+export type SilencePlan = {
+  duration: number; padding: number; min_cut: number; noise_db: number; min_silence: number;
+  cuts: [number, number][]; silences: [number, number][]; removed_seconds: number; new_duration: number; cut_count: number;
+};
+
 export type CuePos = { x: number; y: number; w: number; h: number; notdef: number };
 
 /** One caption drawn by SX Engine exactly as the export draws it, for a frame of w x h. Caller revokes the URL. */
@@ -295,6 +300,10 @@ export const Engine = {
   removeCaptions: (id: string) => api<void>(`/captions/${id}`, { method: "DELETE" }),
   exportCaptionsFile: (id: string, format: "srt" | "vtt") => api<{ path: string }>(`/captions/${id}/save?format=${format}`, { method: "POST" }),
   burnCaptions: (id: string) => api<JobInfo>(`/captions/${id}/burn`, { method: "POST" }),
+  planSilenceCut: (assetId: string, noise_db: number, min_silence: number, padding: number, min_cut: number) =>
+    api<SilencePlan>("/edit/silence/detect", { method: "POST", body: JSON.stringify({ asset_id: assetId, noise_db, min_silence, padding, min_cut }) }),
+  renderSilenceCut: (assetId: string, cuts: [number, number][]) =>
+    api<JobInfo>("/edit/silence/render", { method: "POST", body: JSON.stringify({ asset_id: assetId, cuts }) }),
   makeProxy: (id: string) => api<JobInfo>(`/assets/${id}/proxy`, { method: "POST" }),
   installModel: (id: string) => api<JobInfo>(`/models/${id}/install`, { method: "POST" }),
   verifyModel: (id: string) => api<JobInfo>(`/models/${id}/verify`, { method: "POST" }),

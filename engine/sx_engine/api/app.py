@@ -6,6 +6,7 @@ import hmac
 import io
 import json
 import logging
+from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -21,6 +22,7 @@ from sx_engine.ai.llm import runtime as llm
 from sx_engine.core.jobs import jobs
 from sx_engine.captions import cues as cap_cues
 from sx_engine.captions import store as captions
+from sx_engine.edit import silence_cut
 from sx_engine.media import ff as media_ff
 from sx_engine.media import library
 from sx_engine.models import manager as models
@@ -164,6 +166,19 @@ class CaptionPatch(BaseModel):
     cues: list[CueIn] | None = Field(None, max_length=20000)
     style: dict | None = None
     name: str | None = Field(None, max_length=200)
+
+
+class SilenceDetect(BaseModel):
+    asset_id: str = Field(max_length=36)
+    noise_db: float = Field(-35, ge=-80, le=-10)
+    min_silence: float = Field(0.6, ge=0.1, le=10)
+    padding: float = Field(0.15, ge=0, le=2)
+    min_cut: float = Field(0.3, ge=0.05, le=10)
+
+
+class SilenceRender(BaseModel):
+    asset_id: str = Field(max_length=36)
+    cuts: list[list[float]] = Field(max_length=5000)
 
 
 class CueRender(BaseModel):
@@ -514,6 +529,34 @@ def create_app() -> FastAPI:
     def burn_captions(track_id: str) -> dict:
         rec = _recommendation()
         return _cap_errors(lambda: captions.start_burn(track_id, rec["encoding"], rec["decoding"]["hardware"]).to_dict())
+
+    # ---------------- Silence & Cut (Phase 7) ----------------
+    @app.post("/edit/silence/detect", dependencies=auth)
+    def silence_detect(body: SilenceDetect) -> dict:
+        def go():
+            p, info, _ = captions._source(body.asset_id)
+            if not info.get("has_audio"):
+                raise ValueError("This file has no audio.")
+            return silence_cut.detect(p, info, body.noise_db, body.min_silence, body.padding, body.min_cut)
+        return _cap_errors(go)
+
+    @app.post("/edit/silence/render", dependencies=auth)
+    def silence_render(body: SilenceRender) -> dict:
+        rec = _recommendation()
+
+        def go():
+            p, info, a = captions._source(body.asset_id)
+            if info.get("kind") not in ("video", "audio"):
+                raise ValueError("Only video or audio can be cut.")
+            cuts = silence_cut.validate_cuts(body.cuts, float(info["duration"]))
+            ext = ".mp4" if info["kind"] == "video" else ".m4a"
+            out = captions.unique_path(settings.exports_dir, f"{Path(a.name or a.path).stem} - silence cut", ext)
+
+            def run(job):
+                return silence_cut.render(p, info, cuts, out, rec["encoding"], hw_decode=rec["decoding"]["hardware"],
+                                          on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled)
+            return jobs.submit("silence-cut", f"Cut silences from {p.name}", run, target=f"cut:{body.asset_id}").to_dict()
+        return _cap_errors(go)
 
     # ---------------- Jobs ----------------
     @app.get("/jobs", dependencies=auth)

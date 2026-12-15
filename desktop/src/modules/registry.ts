@@ -24,7 +24,7 @@ export const MODULES = [
     features: ["Bangla / English transcription (Faster-Whisper)", "Word-timed caption lines", "Caption editor with split, merge, undo", "Style presets with your own Bangla fonts", "SRT / VTT export and burn-in (NVENC)"] },
   { id: "srt-editor", label: "SRT Editor", icon: Subtitles, status: "ready", phase: 7, description: "Edit, retime and fix subtitle files",
     features: ["UTF-8 Bangla-safe import/export", "Time shift and sync", "Split, merge, search & replace", "Line-length and character limits"] },
-  { id: "silence-cut", label: "Silence & Cut", icon: Scissors, status: "planned", phase: 7, description: "Find and remove silent parts",
+  { id: "silence-cut", label: "Silence & Cut", icon: Scissors, status: "ready", phase: 7, description: "Find and remove silent parts",
     features: ["Waveform view", "Threshold, padding and minimum-length controls", "Review every cut before applying", "Never changes the original file"] },
   { id: "auto-cut", label: "Auto Cut System", icon: Workflow, status: "planned", phase: 7, description: "Smart editing of pauses and repeats",
     features: ["Pause and repeated-phrase detection", "Reviewable cut plan", "Export new sequence or Premiere XML"] },

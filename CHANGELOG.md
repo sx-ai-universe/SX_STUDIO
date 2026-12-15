@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Phase 7 (in progress): Caption Studio, SRT Editor, Silence & Cut
+### Added
+- Caption Studio: Bangla/English captions from Whisper word timings, split into readable lines; fixes for two real Whisper problems found on a Bangla test video (an invalid letter U+09B5 written for ভ, and words stretched over background music).
+- Caption editor: edit text and timing, set from playhead, split, merge, delete, add, undo/redo, find & replace, shift all, autosave; live preview drawn by SX Engine (identical to the export) and an exact export-frame view.
+- Caption style presets and font choice, including the user's own Bangla fonts (stored only on this PC, never uploaded).
+- Burn captions into a new video with the HarfBuzz/FreeType renderer (NVENC, CPU fallback). Tested on a 4K Bangla review video: 2:52 rendered in ~85 s.
+- SRT Editor: import SRT/VTT (BOM, Windows line ends, tags tolerated), export SRT (UTF-8 with BOM for Premiere Pro) and VTT.
+- Silence & Cut: find pauses (threshold, minimum length, padding), review and untick every cut, hear the result before rendering, then make a new video with frame-accurate cuts and 10 ms audio fades (NVENC, CPU fallback).
+- Exports go to the Windows Videos\SX Studio folder; "Show in folder" in the desktop app.
+- 20 new tests (170 total).
+
 ## 0.5.0 — 2026-12-15 (Phase 6: media engine & Assets library)
 ### Added
 - Assets page: import videos, audio and images (files, whole folders, or drag & drop in the desktop app); grid with thumbnails and hover-scrub filmstrip; search, type and project filters.

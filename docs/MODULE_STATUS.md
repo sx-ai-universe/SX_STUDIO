@@ -19,7 +19,10 @@ Legend: ✅ Completed & tested · 🟡 Partial · ⏳ Not started (shows "Coming
 | Font & Typography / Font Manager | ✅ | 4 | HarfBuzz + FreeType renderer, font validation, test panel; 119 engine tests pass |
 | AI engine & model manager | ✅ | 5 | Pinned + SHA-256-verified downloads with resume, Faster-Whisper ASR (GPU/CPU), llama.cpp / Ollama LLM, validated tools |
 | Media engine / Assets | ✅ | 6 | FFprobe import, thumbnails, filmstrip, waveform, silence detection, NVENC→CPU preview copies, relink; originals never changed; 150 engine tests pass |
-| Caption Studio, SRT Editor, Silence & Cut, Auto Cut, Text Animation, Motion Graphics, Audio Studio, Templates | ⏳ | 7 | |
+| Caption Studio | ✅ | 7 | Whisper Bangla/English captions, editor, styles, user fonts, burn-in (NVENC); tested on a real 4K Bangla video |
+| SRT Editor | ✅ | 7 | SRT/VTT import & export, retime, find & replace |
+| Silence & Cut | ✅ | 7 | Pause detection, per-cut review, preview, frame-accurate new video |
+| Auto Cut, Text Animation, Motion Graphics, Audio Studio, Templates | ⏳ | 7 | Next |
 | Voice Studio, Sound Effects, B-Roll, Cut Detection, 3D Carousel | ⏳ | 8 | |
 | AI Engineering / Editing assistants | ⏳ | 9 | |
 | Premiere Bridge | ⏳ | 10 | Premiere Pro not installed on this PC yet |
