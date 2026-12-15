@@ -162,6 +162,11 @@ class CaptionImport(BaseModel):
     name: str = Field("Imported captions", max_length=200)
 
 
+class SpellingFix(BaseModel):
+    wrong: str = Field(min_length=1, max_length=40)
+    right: str = Field(min_length=1, max_length=60)
+
+
 class CaptionBlank(BaseModel):
     asset_id: str = Field(max_length=36)
 
@@ -542,6 +547,25 @@ def create_app() -> FastAPI:
     @app.post("/captions/import", dependencies=auth)
     def captions_import(body: CaptionImport) -> dict:
         return _cap_errors(lambda: captions.import_srt(body.asset_id, body.text, body.name))
+
+    @app.get("/captions-spelling", dependencies=auth)
+    def spelling_list() -> dict:
+        from sx_engine.captions import spelling
+        return {"fixes": spelling.user_fixes.all(), "builtin": len(spelling.STEMS)}
+
+    @app.post("/captions-spelling", dependencies=auth)
+    def spelling_add(body: SpellingFix) -> dict:
+        from sx_engine.captions import spelling
+        return {"fixes": _cap_errors(lambda: spelling.user_fixes.add(body.wrong, body.right))}
+
+    @app.delete("/captions-spelling/{wrong}", dependencies=auth)
+    def spelling_remove(wrong: str) -> dict:
+        from sx_engine.captions import spelling
+        return {"fixes": spelling.user_fixes.remove(wrong)}
+
+    @app.post("/captions/{track_id}/fix-spelling", dependencies=auth)
+    def fix_spelling(track_id: str, apply: bool = False) -> dict:
+        return _cap_errors(lambda: captions.fix_spelling(track_id, apply))
 
     @app.post("/captions/blank", dependencies=auth)
     def captions_blank(body: CaptionBlank) -> dict:

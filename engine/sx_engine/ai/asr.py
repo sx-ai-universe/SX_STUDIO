@@ -38,6 +38,38 @@ _lock = threading.Lock()  # one model in memory at a time (VRAM)
 _loaded: dict = {"key": None, "model": None}
 
 
+PIPELINE = 2         # bump when transcription changes, so cached transcripts are made again
+MAX_LENGTH = 880   # CTranslate2 >= 4.9 lets Whisper write max_length/2 tokens: 440 + a 3-token prompt < 448 positions
+CLIP_SECONDS = 10.0
+
+
+def speech_clips(audio, sr: int = 16000, max_seconds: float = CLIP_SECONDS) -> list[float]:
+    """Speech stretches of at most `max_seconds`, joined at pauses: [start, end, start, end, …] in seconds.
+
+    Whisper works on 30 s windows, but a window holds at most ~440 text tokens and Bangla needs about three a
+    letter, so long windows lose the end of their speech. Short clips cut at pauses keep every word."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    clips: list[list[float]] = []
+    for s in get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=250, speech_pad_ms=150)):
+        a, b = s["start"] / sr, s["end"] / sr
+        if clips and b - clips[-1][0] <= max_seconds and a - clips[-1][1] < 1.5:
+            clips[-1][1] = b
+            continue
+        while b - a > max_seconds:          # a long stretch with no pause at all
+            clips.append([a, a + max_seconds])
+            a += max_seconds
+        clips.append([a, b])
+    return [round(x, 3) for c in clips for x in c]
+
+
+def _halves_max_length() -> bool:
+    import ctranslate2
+
+    major, minor = (int(x) for x in ctranslate2.__version__.split(".")[:2])
+    return (major, minor) >= (4, 9)
+
+
 def _load(model_id: str, device: str, compute_type: str):
     from faster_whisper import WhisperModel
 
@@ -51,6 +83,11 @@ def _load(model_id: str, device: str, compute_type: str):
     t = time.time()
     model = WhisperModel(str(path), device=device, compute_type=compute_type,
                          cpu_threads=max(1, (os.cpu_count() or 2) // 2))
+    # CTranslate2 4.9 stops Whisper after half of max_length tokens (224 of 448). Bangla needs about three tokens
+    # a letter, so a 30 s window of speech was cut off and whole sentences went missing. 896 gives back the
+    # model's real 448-token window (tests/test_asr_tokens.py guards this).
+    if _halves_max_length():
+        model.max_length = MAX_LENGTH
     log.info("Loaded %s on %s/%s in %.1fs", model_id, device, compute_type, time.time() - t)
     _loaded.update(key=key, model=model)
     return model
@@ -68,9 +105,14 @@ def loaded() -> dict | None:
     return {"model_id": k[0], "device": k[1], "compute_type": k[2]} if k else None
 
 
-def pick_model(rec: dict) -> tuple[str, str, str]:
-    """Model from the performance recommendation, falling back to whatever Whisper model is installed."""
+def pick_model(rec: dict, language: str | None = None) -> tuple[str, str, str]:
+    """Model from the performance recommendation, falling back to whatever Whisper model is installed.
+
+    Bangla (or not yet known) speech gets large-v3 when it is installed: on Bangla, large-v3-turbo leaves out
+    and garbles far more words (measured on a 3-minute Bangla review), and accuracy matters more than speed."""
     t = rec["transcription"]
+    if language in (None, "bn") and t["device"] == "cuda" and manager.is_installed("whisper-large-v3"):
+        return "whisper-large-v3", t["device"], t["compute_type"]
     wanted = f"whisper-{t['model']}"
     if manager.is_installed(wanted):
         return wanted, t["device"], t["compute_type"]
@@ -93,8 +135,15 @@ def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: 
             device, compute_type = "cpu", "int8"
             model = _load(model_id, device, compute_type)
         t0 = time.time()
-        segments, info = model.transcribe(str(path), language=language, word_timestamps=True, vad_filter=True,
-                                          beam_size=5, condition_on_previous_text=False)
+        from faster_whisper import decode_audio
+
+        job.update(0.0, "Finding speech…")
+        audio = decode_audio(str(path), sampling_rate=16000)
+        clips = speech_clips(audio)
+        if not clips:
+            raise RuntimeError("No speech found in this file.")
+        segments, info = model.transcribe(audio, language=language, word_timestamps=True, vad_filter=False,
+                                          clip_timestamps=clips, beam_size=5, condition_on_previous_text=False)
         out = []
         for seg in segments:  # generator: decoding happens while we iterate
             job.check_cancel()
@@ -123,6 +172,6 @@ def start_transcribe(path: str, rec: dict, model_id: str | None = None, language
         t = rec["transcription"]
         mid, device, ct = model_id, t["device"], t["compute_type"]
     else:
-        mid, device, ct = pick_model(rec)
+        mid, device, ct = pick_model(rec, LANGS[language])
     return jobs.submit("transcribe", f"Transcribe {p.name}",
                        lambda j: _transcribe(j, p, mid, device, ct, LANGS[language]), target=str(p))

@@ -1,10 +1,10 @@
-import { ArrowDownToLine, Combine, Download, Eye, FolderOpen, Flame, Pause, Play, Plus, Redo2, Scissors, Trash2, Undo2 } from "lucide-react";
+import { ArrowDownToLine, BookCheck, Combine, Download, Eye, FolderOpen, Flame, Pause, Play, Plus, Redo2, Scissors, SpellCheck, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, GhostButton, Panel, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
 import { isActive, useJob } from "../../hooks/useJob";
 import { readPendingTemplate } from "../MotionGraphics";
-import { Engine, captionPreview, mediaUrl, renderCue, type Asset, type CaptionAnimation, type CaptionStyle, type CaptionTrack, type Cue, type CuePos } from "../../services/engine";
+import { Engine, captionPreview, mediaUrl, renderCue, type Asset, type CaptionAnimation, type CaptionStyle, type CaptionTrack, type Cue, type CuePos, type CueWord, type SpellingChange } from "../../services/engine";
 import { useApp } from "../../stores/app";
 import { JobBar } from "../AIModels";
 
@@ -83,6 +83,38 @@ export const ANIMS: [CaptionAnimation, string][] = [
 ];
 
 /* ---------------- editor ---------------- */
+/** Doubtful words, worth a listen. Whisper is over-sure on Bangla (95% of words score above 0.73, misheard ones
+ *  included), so a Bangla word under 0.8 is doubtful, except very common short words. English words inside Bangla
+ *  speech score low but are nearly always right. A word mixing in other scripts or broken characters is always
+ *  doubtful (Whisper sometimes writes "�Уপার"). */
+export const DOUBT = 0.8;
+const COMMON = new Set("একটা একটি এটা এই যে সে তো না আর যদি এবং আমরা আমি আপনি কিন্তু হবে আছে".split(" "));
+export const isDoubt = (w: CueWord) => {
+  const t = w.word.replace(/[।,.!?;:"'“”‘’()–—-]/g, "");
+  if (/[^\u0980-\u09FFA-Za-z0-9\u200C\u200D]/.test(t)) return true;
+  return (w.p ?? 1) < DOUBT && /[\u0980-\u09FF]/.test(t) && !COMMON.has(t);
+};
+
+/** New word list for edited text: a word keeps its timing when the word count is unchanged; otherwise the
+ *  line's time is shared by length, so word animations keep working after a correction. */
+export function retime(c: Cue, text: string): CueWord[] {
+  const toks = text.trim().split(/\s+/).filter(Boolean);
+  if (!toks.length || !c.words.length) return [];
+  if (toks.length === c.words.length) return c.words.map((w, k) => (w.word === toks[k] ? w : { start: w.start, end: w.end, word: toks[k] }));
+  const a = c.words[0].start, b = c.words[c.words.length - 1].end, total = toks.reduce((n, t) => n + t.length, 0);
+  let at = a;
+  return toks.map((t) => { const d = ((b - a) * t.length) / total; const w = { start: Math.round(at * 1000) / 1000, end: Math.round((at + d) * 1000) / 1000, word: t }; at += d; return w; });
+}
+
+/** Single words the user changed (same word count), offered as "always fix this". */
+function wordFixes(before: string, after: string): { from: string; to: string }[] {
+  const strip = (w: string) => w.replace(/^["'“‘(]+|[।,.!?;:"'”’)॥]+$/g, "");
+  const a = before.trim().split(/\s+/), b = after.trim().split(/\s+/);
+  if (a.length !== b.length) return [];
+  const out = a.map((w, k) => ({ from: strip(w), to: strip(b[k]) })).filter((x) => x.from && x.to && x.from !== x.to);
+  return out.length <= 3 ? out : [];
+}
+
 export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack; asset: Asset; onChanged: () => void }) {
   const { notify } = useApp();
   const [cues, setCues] = useState<Cue[]>(track.cues ?? []);
@@ -104,6 +136,8 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const [exact, setExact] = useState<string | null>(null);
   const [exported, setExported] = useState<string | null>(null);
   const { data: fontData } = useEngineData(Engine.fonts);
+  const [spell, setSpell] = useState<SpellingChange[] | null>(null);
+  const [fixList, setFixList] = useState<Record<string, string> | null>(null);
 
   /* ---- history ---- */
   const commit = useCallback((next: Cue[], key?: string) => {
@@ -244,6 +278,36 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     notify(n ? `Replaced ${n} time(s)` : "Not found", n ? "success" : "info");
   };
 
+  /* ---- spelling ---- */
+  const checkSpelling = async () => {
+    try {
+      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style });
+      setSpell((await Engine.fixSpelling(track.id, false)).changes);
+    } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+  };
+  const applySpelling = async () => {
+    try {
+      const r = await Engine.fixSpelling(track.id, true);
+      const t = await Engine.captionTrack(track.id);
+      commit(t.cues ?? []);
+      setSpell(null);
+      notify(`${r.count} word(s) fixed — Ctrl+Z undoes it`, "success");
+    } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+  };
+  const remember = async (from: string, to: string) => {
+    try { setFixList((await Engine.addSpellingFix(from, to)).fixes); notify(`From now on “${from}” is written “${to}” in new captions`, "success"); }
+    catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+  };
+  const doubtful = cues.reduce((n, c) => n + c.words.filter(isDoubt).length, 0);
+  const nextDoubt = () => {
+    const from = activeIdx >= 0 ? activeIdx + 1 : cues.findIndex((c) => c.start > time);
+    const order = [...cues.keys()].slice(Math.max(0, from)).concat([...cues.keys()].slice(0, Math.max(0, from)));
+    const i = order.find((k) => cues[k].words.some(isDoubt));
+    if (i === undefined) return;
+    seek(cues[i].start + 0.001);
+    list.current?.querySelector<HTMLElement>(`[data-i="${i}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+
   /* ---- export ---- */
   const [burnJob, setBurnJob] = useJob((j) => {
     if (j.status === "done") { const r = j.result as { output: string; encoder: string; realtime_x: number }; setExported(r.output); notify(`Video with captions ready (${r.encoder}, ${r.realtime_x}x realtime)`, "success"); }
@@ -321,6 +385,12 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
           <IconBtn title="Redo (Ctrl+Y)" disabled={!future.length} onClick={redo}><Redo2 size={16} /></IconBtn>
           <IconBtn title="Add a line at the playhead" onClick={() => addAt(time)}><Plus size={16} /></IconBtn>
         </div>}>
+        <div className="flex flex-wrap items-center gap-2 mb-3 text-sm">
+          <GhostButton onClick={checkSpelling}><SpellCheck size={15} /> Fix Bangla spelling</GhostButton>
+          <GhostButton onClick={async () => { try { setFixList((await Engine.spellingFixes()).fixes); } catch (e) { notify(String(e), "error"); } }}><BookCheck size={15} /> My word fixes</GhostButton>
+          {doubtful > 0 && <button onClick={nextDoubt} className="px-3 h-9 rounded-full bg-amber-500/15 text-amber-300 text-xs" title="Words the speech recognition was not sure of — listen and check them">
+            Check {doubtful} doubtful word(s) →</button>}
+        </div>
         <div className="flex flex-wrap gap-2 mb-3 text-sm">
           <div className="flex items-center gap-1.5 bg-chip rounded-full pl-3 pr-1 h-9">
             <span className="text-muted text-xs">Shift all</span>
@@ -339,12 +409,33 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
           {cues.length === 0 && <p className="text-sm text-muted">No lines yet. Move the playhead and press + to add one.</p>}
           {cues.map((c, i) => (
             <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1}
-              onPlay={() => seek(c.start + 0.001, true)} onText={(t) => setCue(i, { text: t, words: [] }, `text:${c.id}`)}
+              onPlay={() => seek(c.start + 0.001, true)} onText={(t) => setCue(i, { text: t, words: retime(c, t) }, `text:${c.id}`)} onRemember={remember}
               onTime={(f, v) => setTime_(i, f, v)} onSetFromPlayhead={(f) => setTime_(i, f, String(time))}
               onSplit={(caret) => split(i, caret)} onMerge={() => merge(i)} onRemove={() => remove(i)} />
           ))}
         </div>
       </Panel>
+
+      <Dialog open={!!spell} onClose={() => setSpell(null)} title="Fix Bangla spelling">
+        {spell && (spell.length === 0 ? <p className="text-sm text-muted">Nothing to fix — no known misspellings found. Words the speech recognition was unsure of are still worth a listen (orange).</p> : (
+          <>
+            <p className="text-sm text-muted mb-3">{spell.reduce((n, s) => n + s.changes.length, 0)} word(s) in {spell.length} line(s). Check them, then apply. You can undo with Ctrl+Z.</p>
+            <div className="max-h-[50vh] overflow-y-auto scroll-thin space-y-2 pr-1">
+              {spell.map((s) => (
+                <div key={s.id} className="rounded-lg bg-chip px-3 py-2 text-sm" lang="bn">
+                  <div className="text-[11px] text-faint">{tc(s.start)}</div>
+                  <div className="flex flex-wrap gap-1.5 mt-1">{s.changes.map((x, k) => <span key={k}><s className="text-red-300/80">{x.from}</s> → <b className="text-emerald-300">{x.to}</b></span>)}</div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 mt-4"><GhostButton onClick={() => setSpell(null)}>Cancel</GhostButton><PrimaryButton onClick={applySpelling}>Apply all</PrimaryButton></div>
+          </>
+        ))}
+      </Dialog>
+
+      <Dialog open={!!fixList} onClose={() => setFixList(null)} title="My word fixes">
+        {fixList && <FixList fixes={fixList} onChange={setFixList} />}
+      </Dialog>
 
       <Dialog open={!!exact} onClose={() => { if (exact) URL.revokeObjectURL(exact); setExact(null); }} title={`Exact export frame at ${tc(time)}`}>
         {exact && <img src={exact} alt="" className="w-full rounded-lg" />}
@@ -379,12 +470,44 @@ function TimeInput({ value, onCommit, title }: { value: number; onCommit: (v: st
     className="w-[92px] bg-black/30 rounded px-1.5 py-0.5 text-xs tabular-nums outline-none focus:ring-1 ring-violet-400" />;
 }
 
-function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead, onSplit, onMerge, onRemove }: {
-  c: Cue; i: number; active: boolean; last: boolean; onPlay: () => void; onText: (t: string) => void;
+function FixList({ fixes, onChange }: { fixes: Record<string, string>; onChange: (f: Record<string, string>) => void }) {
+  const { notify } = useApp();
+  const [w, setW] = useState(""), [r, setR] = useState("");
+  const add = async () => {
+    try { onChange((await Engine.addSpellingFix(w, r)).fixes); setW(""); setR(""); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+  };
+  const rows = Object.entries(fixes);
+  return (
+    <div className="text-sm" lang="bn">
+      <p className="text-muted mb-3">These words are corrected automatically in every new caption, on top of SX Studio's built-in Bangla spelling list. Correct a word in a line and press “Always” to add it here.</p>
+      <div className="flex gap-2 mb-3">
+        <input value={w} onChange={(e) => setW(e.target.value)} placeholder="Wrong word" className="flex-1 bg-chip rounded-lg px-3 h-9 outline-none" />
+        <span className="self-center text-faint">→</span>
+        <input value={r} onChange={(e) => setR(e.target.value)} placeholder="Right spelling" className="flex-1 bg-chip rounded-lg px-3 h-9 outline-none" />
+        <PrimaryButton disabled={!w.trim() || !r.trim()} onClick={add}>Add</PrimaryButton>
+      </div>
+      <div className="max-h-[45vh] overflow-y-auto scroll-thin space-y-1">
+        {rows.length === 0 && <p className="text-faint">No fixes of your own yet.</p>}
+        {rows.map(([a, b]) => (
+          <div key={a} className="flex items-center gap-2 bg-chip rounded-lg px-3 py-1.5">
+            <s className="text-red-300/80">{a}</s><span className="text-faint">→</span><b className="text-emerald-300 flex-1">{b}</b>
+            <button title="Remove" className="text-red-300" onClick={async () => onChange((await Engine.removeSpellingFix(a)).fixes)}><Trash2 size={13} /></button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead, onSplit, onMerge, onRemove, onRemember }: {
+  c: Cue; i: number; active: boolean; last: boolean; onPlay: () => void; onText: (t: string) => void; onRemember: (from: string, to: string) => void;
   onTime: (f: "start" | "end", v: string) => void; onSetFromPlayhead: (f: "start" | "end") => void;
   onSplit: (caret: number) => void; onMerge: () => void; onRemove: () => void;
 }) {
   const ta = useRef<HTMLTextAreaElement>(null);
+  const before = useRef<string | null>(null);  // the line's text before this round of typing
+  const [offer, setOffer] = useState<{ from: string; to: string }[]>([]);
+  const doubt = c.words.filter(isDoubt).map((w) => w.word);
   return (
     <div data-i={i} className={`rounded-xl border px-3 py-2 transition ${active ? "border-fuchsia-400 bg-fuchsia-500/10" : "border-line bg-chip"}`}>
       <div className="flex items-center gap-1.5 flex-wrap">
@@ -402,8 +525,19 @@ function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead,
           <button title="Delete this line" onClick={onRemove} className="w-7 h-7 rounded-full hover:bg-black/30 grid place-items-center text-red-300"><Trash2 size={13} /></button>
         </div>
       </div>
-      <textarea ref={ta} value={c.text} onChange={(e) => onText(e.target.value)} rows={Math.min(3, Math.max(1, Math.ceil(c.text.length / 48)))}
+      <textarea ref={ta} value={c.text} onChange={(e) => { if (before.current === null) before.current = c.text; onText(e.target.value); }} rows={Math.min(3, Math.max(1, Math.ceil(c.text.length / 48)))}
+        onBlur={() => { if (before.current !== null) setOffer(wordFixes(before.current, c.text)); before.current = null; }}
         className="mt-1.5 w-full bg-transparent outline-none resize-none text-[15px] leading-relaxed" lang="bn" />
+      {doubt.length > 0 && <div className="text-[11px] text-amber-300/90" lang="bn">Not sure: {doubt.join(", ")}</div>}
+      {offer.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]" lang="bn">
+          {offer.map((x) => (
+            <button key={x.from} className="px-2 h-6 rounded-full bg-emerald-500/15 text-emerald-300" title="Fix this word the same way in all new captions"
+              onClick={() => { onRemember(x.from, x.to); setOffer((o) => o.filter((y) => y !== x)); }}>Always “{x.from}” → “{x.to}”</button>
+          ))}
+          <button className="text-faint" onClick={() => setOffer([])}>✕</button>
+        </div>
+      )}
     </div>
   );
 }

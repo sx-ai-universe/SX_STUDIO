@@ -130,7 +130,8 @@ export type ImportResult = {
   updated: { id: string; name: string }[]; skipped: { path: string; reason: string }[]; errors: { path: string; reason: string }[];
 };
 
-export type CueWord = { start: number; end: number; word: string };
+export type CueWord = { start: number; end: number; word: string; p?: number };
+export type SpellingChange = { id: string; start: number; before: string; after: string; changes: { from: string; to: string }[] };
 export type Cue = { id: string; start: number; end: number; text: string; words: CueWord[] };
 export type CaptionStyle = {
   font_id: string | null; size: number; color: string; stroke_width: number; stroke_color: string;
@@ -362,6 +363,10 @@ export const Engine = {
   saveCaptions: (id: string, body: { cues?: Cue[]; style?: CaptionStyle; name?: string }) =>
     api<CaptionTrack>(`/captions/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   removeCaptions: (id: string) => api<void>(`/captions/${id}`, { method: "DELETE" }),
+  spellingFixes: () => api<{ fixes: Record<string, string>; builtin: number }>("/captions-spelling"),
+  addSpellingFix: (wrong: string, right: string) => api<{ fixes: Record<string, string> }>("/captions-spelling", { method: "POST", body: JSON.stringify({ wrong, right }) }),
+  removeSpellingFix: (wrong: string) => api<{ fixes: Record<string, string> }>(`/captions-spelling/${encodeURIComponent(wrong)}`, { method: "DELETE" }),
+  fixSpelling: (id: string, apply: boolean) => api<{ changes: SpellingChange[]; count: number; applied: boolean }>(`/captions/${id}/fix-spelling?apply=${apply}`, { method: "POST" }),
   exportCaptionsFile: (id: string, format: "srt" | "vtt") => api<{ path: string }>(`/captions/${id}/save?format=${format}`, { method: "POST" }),
   burnCaptions: (id: string) => api<JobInfo>(`/captions/${id}/burn`, { method: "POST" }),
   planSilenceCut: (assetId: string, noise_db: number, min_silence: number, padding: number, min_cut: number) =>

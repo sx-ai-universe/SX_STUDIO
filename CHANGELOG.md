@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.1 — 2026-12-16 (caption accuracy)
+- Speech recognition no longer drops Bangla speech. CTranslate2 4.9 let Whisper write only 224 tokens per 30-second window, and Bangla needs about three tokens a letter, so long stretches of speech were missing from captions. Audio is now cut at pauses into clips of at most 10 s and the token limit is restored; every spoken stretch is transcribed.
+- Bangla (and not-yet-detected) speech uses Whisper Large v3 when installed; Large v3 Turbo garbled most Bangla words in testing.
+- Bangla spelling fixes: 187 misspellings (of 71 words) Whisper makes again and again (মাইক্রফন → মাইক্রোফোন, জখন → যখন, যেদি → যদি …), with word endings kept; applied automatically to new Bangla captions, or on demand with “Fix Bangla spelling” (review list, undo). Your own corrections can be remembered (“Always X → Y”, “My word fixes”).
+- Doubtful words are listed under each line and can be stepped through (“Check N doubtful words”).
+- Editing a line keeps its word timings, so word animations (karaoke, reveal) keep working after corrections.
+- Better line breaks: a long sentence is cut into even lines, preferably after a comma, and no single word is left alone on screen.
+- Fonts: a Bangla font is no longer rejected for lacking Sanskrit-only letters (ঌ ৠ ৡ ৢ ৣ ৄ) that modern Bangla never uses; all 13 of the user's Unicode Bangla fonts are now usable in captions.
+- Words the recogniser was unsure of: Bangla words under 0.8 confidence (Whisper is over-sure on Bangla) or with broken characters; broken characters (U+FFFD) are removed.
+- 11 new tests (203 total).
+
 ## 0.6.0 — 2026-12-16 (Phase 7: editing modules)
 ### Added
 - Caption Studio: Bangla/English captions from Whisper word timings, split into readable lines; fixes for two real Whisper problems found on a Bangla test video (an invalid letter U+09B5 written for ভ, and words stretched over background music).

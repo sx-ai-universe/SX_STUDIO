@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sx_engine.ai import asr
 from sx_engine.captions import burn as cburn
 from sx_engine.captions import cues as C
+from sx_engine.captions import spelling
 from sx_engine.core.config import settings
 from sx_engine.core.jobs import Job, jobs
 from sx_engine.media.library import cache_of
@@ -117,8 +118,8 @@ def transcriber(asset_id: str, rec: dict, language: str = "auto", model_id: str 
         t = rec["transcription"]
         mid, device, ct = model_id, t["device"], t["compute_type"]
     else:
-        mid, device, ct = asr.pick_model(rec)
-    cache = cache_of(asset_id) / f"transcript-{mid}-{language}-{a.fingerprint or 'x'}.json"
+        mid, device, ct = asr.pick_model(rec, asr.LANGS[language])
+    cache = cache_of(asset_id) / f"transcript-v{asr.PIPELINE}-{mid}-{language}-{a.fingerprint or 'x'}.json"
 
     def get(job: Job) -> dict:
         if cache.exists():
@@ -141,12 +142,26 @@ def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str |
         r = get(job)
         job.update(0.99, "Splitting into caption lines…")
         cues = C.build(r["segments"], max_chars=max_chars)
+        fixed = 0
+        if r["language"] == "bn":
+            job.update(0.995, "Fixing Bangla spelling…")
+            cues, report = spelling.fix_cues(cues)
+            fixed = sum(len(x["changes"]) for x in report)
         track = _save_new(asset_id, cues, f"{r['language'].upper()} captions ({mid.replace('whisper-', '')})", "whisper",
                           r["language"], mid)
         return {"track_id": track["id"], "count": len(cues), "language": r["language"],
                 "language_probability": r["language_probability"], "model_id": mid, "device": r["device"],
-                "speed_x": r["speed_x"], "processing_seconds": r["processing_seconds"], "reused": r.get("reused", False)}
+                "speed_x": r["speed_x"], "processing_seconds": r["processing_seconds"], "reused": r.get("reused", False), "spelling_fixed": fixed}
     return jobs.submit("captions", f"Captions for {p.name}", run, target=f"captions:{asset_id}")
+
+
+def fix_spelling(track_id: str, apply: bool) -> dict:
+    """What the spelling fixes would change in a track (and, with apply, change it)."""
+    t = get(track_id)
+    new, report = spelling.fix_cues(t["cues"])
+    if apply and report:
+        update(track_id, cues=new)
+    return {"changes": report, "count": sum(len(x["changes"]) for x in report), "applied": bool(apply and report)}
 
 
 def import_srt(asset_id: str, text: str, name: str = "Imported captions") -> dict:

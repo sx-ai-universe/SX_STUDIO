@@ -12,8 +12,9 @@ def _id() -> str:
     return uuid.uuid4().hex[:10]
 
 
-# Whisper sometimes writes U+09B5 (an unassigned Bengali code point, no font has it) where ভ was spoken.
-_FIXES = str.maketrans({"\u09b5": "ভ"})
+# Whisper sometimes writes U+09B5 (an unassigned Bengali code point, no font has it) where ভ was spoken, and
+# U+FFFD (a broken character, half of a cut-off letter) which no caption should show.
+_FIXES = str.maketrans({"\u09b5": "ভ", "\ufffd": None})
 
 
 def clean_text(t: str) -> str:
@@ -49,7 +50,10 @@ def _join(words: list[dict]) -> str:
 def build(segments: list[dict], max_chars: int = 42, max_duration: float = 5.0, pause: float = 0.6,
           min_duration: float = 0.7) -> list[dict]:
     """Splits transcription segments into readable caption cues using word timestamps.
-    A new cue starts at a sentence end, a long pause, or when the line gets too long."""
+
+    Words are first grouped into phrases (a sentence end or a pause ends one). A phrase too long for one line
+    is cut into the fewest lines that fit, as even in length as possible and preferably after a comma, so no
+    word is left alone on screen ("মাইক্রোফোন।" flashing for half a second)."""
     cues: list[dict] = []
     for seg in segments:
         words = fix_word_times([{**w, "word": clean_text(w["word"])} for w in seg.get("words") or [] if w.get("word", "").strip()])
@@ -57,27 +61,58 @@ def build(segments: list[dict], max_chars: int = 42, max_duration: float = 5.0, 
             if seg.get("text", "").strip():
                 cues.append({"id": _id(), "start": seg["start"], "end": seg["end"], "text": clean_text(seg["text"]).strip(), "words": []})
             continue
-        cur: list[dict] = []
-        for i, w in enumerate(words):
-            if cur:
-                text_if = _join(cur + [w])
-                gap = w["start"] - cur[-1]["end"]
-                too_long = len(text_if) > max_chars or (w["end"] - cur[0]["start"]) > max_duration
-                last = cur[-1]["word"].strip()
-                ends = last.endswith(SENTENCE_END) and len(_join(cur)) >= 12
-                soft = last.endswith(SOFT_BREAK) and len(_join(cur)) >= max_chars * 0.6
-                if too_long or gap > pause or ends or soft:
-                    cues.append(_cue(cur))
-                    cur = []
-            cur.append(w)
-        if cur:
-            cues.append(_cue(cur))
+        phrase: list[dict] = []
+        for w in words:
+            if phrase:
+                last = phrase[-1]["word"].strip()
+                ends = last.endswith(SENTENCE_END) and len(_join(phrase)) >= 12
+                if ends or w["start"] - phrase[-1]["end"] > pause:
+                    cues += [_cue(p) for p in _split(phrase, max_chars, max_duration)]
+                    phrase = []
+            phrase.append(w)
+        if phrase:
+            cues += [_cue(p) for p in _split(phrase, max_chars, max_duration)]
     return normalize(_merge_tiny(cues, min_duration, max_chars))
+
+
+def _split(words: list[dict], max_chars: int, max_duration: float) -> list[list[dict]]:
+    """Fewest lines within max_chars / max_duration; among those, the most even, cut after commas if possible."""
+    n = len(words)
+    text_len = lambda i, j: len(_join(words[i:j]))  # noqa: E731
+    fits = lambda i, j: j - i == 1 or (text_len(i, j) <= max_chars and words[j - 1]["end"] - words[i]["start"] <= max_duration)  # noqa: E731
+    if fits(0, n):
+        return [words]
+    # best[j] = (lines, cost, cut) for words[:j]
+    best: list[tuple[int, float, int] | None] = [None] * (n + 1)
+    best[0] = (0, 0.0, 0)
+    target = len(_join(words)) / max(1, -(-len(_join(words)) // max_chars))
+    for j in range(1, n + 1):
+        for i in range(j - 1, -1, -1):
+            if not fits(i, j):
+                break
+            if best[i] is None:
+                continue
+            cost = best[i][1] + (text_len(i, j) - target) ** 2
+            end = words[j - 1]["word"].strip()
+            if j < n and end.endswith(SOFT_BREAK):
+                cost -= target * target * 0.25          # a comma is a natural place to cut
+            if j - i == 1 and n > 1:
+                cost += target * target                  # a single word alone on screen
+            cand = (best[i][0] + 1, cost, i)
+            if best[j] is None or cand[:2] < best[j][:2]:
+                best[j] = cand
+    out, j = [], n
+    while j > 0:
+        i = best[j][2]
+        out.append(words[i:j])
+        j = i
+    return out[::-1]
 
 
 def _cue(words: list[dict]) -> dict:
     return {"id": _id(), "start": words[0]["start"], "end": words[-1]["end"], "text": _join(words),
-            "words": [{"start": w["start"], "end": w["end"], "word": w["word"].strip()} for w in words]}
+            "words": [{"start": w["start"], "end": w["end"], "word": w["word"].strip(),
+                       **({"p": w["probability"]} if "probability" in w else {})} for w in words]}
 
 
 def _merge_tiny(cues: list[dict], min_duration: float, max_chars: int) -> list[dict]:

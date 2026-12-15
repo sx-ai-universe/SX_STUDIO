@@ -22,12 +22,17 @@ def _cps(*ranges: tuple[int, int]) -> list[int]:
     return [c for a, b in ranges for c in range(a, b + 1)]
 
 
+# Sanskrit-only letters (ঌ ৠ ৡ, their vowel signs, ৄ) that modern Bangla text never uses. Many good Bangla fonts
+# leave them out, so they must not make a font count as "not Bangla".
+BENGALI_ARCHAIC = {0x098C, 0x09C4, 0x09E0, 0x09E1, 0x09E2, 0x09E3}
+# Used now and then (ঽ avagraha, ৳ taka sign): a font without them still works; we only say so.
+BENGALI_OPTIONAL = {0x09BD, 0x09F3}
 # Every Bengali character a caption font must have. Unassigned code points in the block are skipped.
 BENGALI_REQUIRED = [c for c in _cps(
     (0x0981, 0x0983), (0x0985, 0x098C), (0x098F, 0x0990), (0x0993, 0x09A8), (0x09AA, 0x09B0),
     (0x09B2, 0x09B2), (0x09B6, 0x09B9), (0x09BC, 0x09C4), (0x09C7, 0x09C8), (0x09CB, 0x09CE),
     (0x09D7, 0x09D7), (0x09DC, 0x09DD), (0x09DF, 0x09E3), (0x09E6, 0x09EF), (0x09F3, 0x09F3),
-)]
+) if c not in BENGALI_ARCHAIC | BENGALI_OPTIONAL]
 LATIN_REQUIRED = _cps((0x0041, 0x005A), (0x0061, 0x007A), (0x0030, 0x0039))
 
 
@@ -87,6 +92,9 @@ def _inspect(path: Path, source: str, category: str) -> FontInfo:
         info.bengali_coverage = round(len(have_bn) / len(BENGALI_REQUIRED), 3)
         if have_bn:  # only report missing characters for fonts that are meant to be Bengali
             info.bengali_missing = [chr(c) for c in BENGALI_REQUIRED if c not in cmap]
+            rare = [chr(c) for c in sorted(BENGALI_OPTIONAL) if c not in cmap]
+            if rare:
+                info.problems.append(f"No {' '.join(rare)} (rarely used): those characters show as boxes in this font.")
         info.latin_coverage = round(sum(c in cmap for c in LATIN_REQUIRED) / len(LATIN_REQUIRED), 3)
         if "GSUB" in f and f["GSUB"].table.ScriptList:
             tags = {r.ScriptTag for r in f["GSUB"].table.ScriptList.ScriptRecord}
