@@ -20,6 +20,7 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
   const [model, setModel] = useState("");
   const [maxChars, setMaxChars] = useState(42);
   const [confirmDel, setConfirmDel] = useState<CaptionTrack | null>(null);
+  const [setup, setSetup] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   const { data: assets } = useEngineData(() => Engine.assets(), []);
@@ -39,7 +40,7 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
     if (j.status === "done") {
       const r = j.result as { track_id: string; count: number; language: string; speed_x: number };
       notify(`${r.count} caption lines made (${r.language}, ${r.speed_x}x realtime)`, "success");
-      reloadTracks(); setTrackId(r.track_id);
+      reloadTracks(); setTrackId(r.track_id); setSetup(false);
     } else if (j.status === "failed") notify(`Captions failed: ${j.error}`, "error");
   });
 
@@ -61,9 +62,23 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
       action={<PrimaryButton onClick={() => go("assets")}>Open Assets</PrimaryButton>} /></Panel>;
   }
 
+  const open = !!(asset && track && track.asset_id === asset.id);
   return (
-    <div className="space-y-5">
-      <Panel title={<span className="flex items-center gap-2"><Icon size={18} className="text-violet-400" /> {title}</span>}>
+    <div className="space-y-3">
+      {open && !setup && (
+        <div className="glass px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
+          <Icon size={18} className="text-violet-400" /><span className="font-semibold mr-1">{title}</span>
+          <select value={assetId ?? ""} onChange={(e) => { setAssetId(e.target.value || null); setTrackId(null); }} className="bg-chip border border-line rounded-full px-3 h-9 outline-none max-w-[260px]">
+            {media.map((a) => <option key={a.id} value={a.id}>{a.name} · {fmtDur(a.duration)}</option>)}
+          </select>
+          <select value={trackId ?? ""} onChange={(e) => setTrackId(e.target.value || null)} className="bg-chip border border-line rounded-full px-3 h-9 outline-none max-w-[300px]">
+            {tracks?.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.count} lines</option>)}
+          </select>
+          <GhostButton onClick={() => setSetup(true)}><Sparkles size={15} /> New captions</GhostButton>
+          {job && isActive(job) && <div className="flex-1 min-w-[200px]"><JobBar j={job} /></div>}
+        </div>
+      )}
+      {(!open || setup) && <Panel title={<span className="flex items-center gap-2"><Icon size={18} className="text-violet-400" /> {title}</span>}>
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
           <div className="space-y-3 min-w-0">
             <label className="block text-sm">
@@ -130,10 +145,11 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
             </div>
           )}
         </div>
-      </Panel>
+        {open && <div className="mt-3 text-right"><button className="text-xs text-muted underline" onClick={() => setSetup(false)}>Back to the editor</button></div>}
+      </Panel>}
 
       {trackErr && <ErrorNote message={trackErr} />}
-      {asset && track && track.asset_id === asset.id && (
+      {open && asset && track && (
         <CaptionEditor key={track.id} track={track} asset={asset} onChanged={reloadTracks} />
       )}
 

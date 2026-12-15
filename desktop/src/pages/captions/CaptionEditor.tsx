@@ -1,6 +1,7 @@
-import { ArrowDownToLine, BookCheck, Combine, Download, Eye, FolderOpen, Flame, Pause, Play, Plus, Redo2, Scissors, SpellCheck, Trash2, Undo2 } from "lucide-react";
+import { ArrowDownToLine, BookCheck, Combine, Download, Eye, FolderOpen, Flame, Maximize, Pause, Play, Plus, Redo2, Scissors, SkipBack, SkipForward, SpellCheck, Square, Trash2, Undo2 } from "lucide-react";
+import { CaptionTimeline } from "./CaptionTimeline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Dialog, GhostButton, Panel, PrimaryButton } from "../../components/ui";
+import { Dialog, GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
 import { isActive, useJob } from "../../hooks/useJob";
 import { readPendingTemplate } from "../MotionGraphics";
@@ -138,6 +139,9 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const { data: fontData } = useEngineData(Engine.fonts);
   const [spell, setSpell] = useState<SpellingChange[] | null>(null);
   const [fixList, setFixList] = useState<Record<string, string> | null>(null);
+  const [safe, setSafe] = useState(false);
+  const { data: wave } = useEngineData(() => (asset.has_waveform ? Engine.waveform(asset.id) : Promise.resolve(null)), [asset.id]);
+  const fps = asset.fps || 30;
 
   /* ---- history ---- */
   const commit = useCallback((next: Cue[], key?: string) => {
@@ -217,9 +221,10 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   /* ---- keyboard: Space play/pause, Ctrl+Z / Ctrl+Y outside text fields ---- */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest("input,textarea,select");
+      const typing = (e.target as HTMLElement)?.closest?.("input,textarea,select");
       if (typing) return;
       if (e.code === "Space") { e.preventDefault(); const v = video.current; if (v) { if (v.paused) v.play(); else v.pause(); } }
+      else if (e.key === "," || e.key === ".") { e.preventDefault(); seek(time + (e.key === "," ? -1 : 1) / fps); }
       else if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
       else if (e.ctrlKey && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
     };
@@ -324,17 +329,55 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const other = fonts.filter((f) => !bangla.includes(f));
   const missing = overlay?.pos.notdef ?? 0;
 
+  const burning = isActive(burnJob);
   return (
-    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-      <div className="space-y-5 min-w-0">
-        <Panel title={<span className="flex items-center gap-2">Preview <span className={`text-xs font-normal ${saved === "error" ? "text-red-400" : "text-faint"}`}>{saved === "saving" ? "Saving…" : saved === "error" ? "Not saved" : "All changes saved"}</span></span>}
-          action={<GhostButton onClick={async () => { try { setExact(await captionPreview(track.id, time, style, 1280)); } catch (e) { notify(String(e), "error"); } }}><Eye size={15} /> Exact frame</GhostButton>}>
+    <div className="space-y-3">
+      {/* ---- toolbar ---- */}
+      <div className="glass px-3 py-2 flex flex-wrap items-center gap-2">
+        <span className="font-semibold truncate max-w-[260px]" title={track.name}>{track.name}</span>
+        <span className={`text-xs ${saved === "error" ? "text-red-400" : "text-faint"}`}>{saved === "saving" ? "Saving…" : saved === "error" ? "Not saved" : "Saved"}</span>
+        <Sep />
+        <IconBtn title="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 size={16} /></IconBtn>
+        <IconBtn title="Redo (Ctrl+Y)" disabled={!future.length} onClick={redo}><Redo2 size={16} /></IconBtn>
+        <Sep />
+        <GhostButton onClick={checkSpelling}><SpellCheck size={15} /> Fix spelling</GhostButton>
+        <GhostButton onClick={async () => { try { setFixList((await Engine.spellingFixes()).fixes); } catch (e) { notify(String(e), "error"); } }}><BookCheck size={15} /> My word fixes</GhostButton>
+        {doubtful > 0 && <button onClick={nextDoubt} className="px-3 h-9 rounded-full bg-amber-500/15 text-amber-300 text-xs" title="Words the speech recognition was not sure of — listen and check them">
+          Check {doubtful} doubtful →</button>}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <GhostButton onClick={async () => { try { setExact(await captionPreview(track.id, time, style, 1280)); } catch (e) { notify(String(e), "error"); } }}><Eye size={15} /> Exact frame</GhostButton>
+          <GhostButton onClick={() => saveFile("srt")}><Download size={15} /> SRT</GhostButton>
+          <GhostButton onClick={() => saveFile("vtt")}><Download size={15} /> VTT</GhostButton>
+          <PrimaryButton disabled={burning || !cues.length || asset.kind !== "video" || saved !== "saved"}
+            onClick={async () => { try { setExported(null); setBurnJob(await Engine.burnCaptions(track.id)); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}>
+            <Flame size={15} /> Burn into video
+          </PrimaryButton>
+          {burning && <GhostButton onClick={() => burnJob && Engine.cancelJob(burnJob.id)}>Cancel</GhostButton>}
+        </div>
+        {burnJob && burning && <div className="w-full"><JobBar j={burnJob} /></div>}
+        {exported && (
+          <div className="w-full rounded-xl bg-chip px-3 py-1.5 text-sm flex items-center gap-3">
+            <span className="flex-1 break-all text-xs">Saved: {exported}</span>
+            {window.sx && <GhostButton onClick={() => window.sx!.showInFolder(exported)}><FolderOpen size={15} /> Show</GhostButton>}
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_340px] min-[1800px]:grid-cols-[minmax(320px,0.95fr)_minmax(0,1.85fr)_minmax(300px,0.95fr)]">
+        {/* ---- preview + timeline ---- */}
+        <section className="glass p-4 min-w-0 xl:order-1 min-[1800px]:order-2">
           {src ? (
             <div ref={box} className="relative rounded-xl overflow-hidden bg-black">
               <video ref={video} src={mediaUrl(src)} className="w-full max-h-[52vh] block mx-auto" playsInline
                 onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); if (video.current) setTime(video.current.currentTime); }}
                 onSeeked={(e) => setTime(e.currentTarget.currentTime)} onTimeUpdate={(e) => { if (!playing) setTime(e.currentTarget.currentTime); }}
                 onClick={() => { const v = video.current; if (v) { if (v.paused) v.play(); else v.pause(); } }} />
+              {safe && rect.w > 0 && (
+                <div className="absolute pointer-events-none border border-dashed border-cyan-300/50"
+                  style={{ left: rect.x + rect.w * 0.05, top: rect.y + rect.h * 0.05, width: rect.w * 0.9, height: rect.h * 0.9 }}>
+                  <div className="absolute border border-dashed border-amber-300/40" style={{ left: "5.5%", top: "5.5%", right: "5.5%", bottom: "5.5%" }} />
+                </div>
+              )}
               {overlay && <img src={overlay.url} alt="" draggable={false} className="absolute pointer-events-none select-none"
                 style={{ left: rect.x + overlay.pos.x, top: rect.y + overlay.pos.y, width: overlay.pos.w, height: overlay.pos.h }} />}
             </div>
@@ -343,78 +386,65 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
               This video can't be played directly. Open it in Assets and press “Create preview copy”, then come back.
             </div>
           )}
-          <div className="flex items-center gap-3 mt-3">
-            <button className="w-9 h-9 rounded-full grad-accent grid place-items-center text-white" onClick={() => { const v = video.current; if (v) { if (v.paused) v.play(); else v.pause(); } }} title="Play / pause (Space)">
-              {playing ? <Pause size={16} /> : <Play size={16} />}
+          <div className="flex items-center gap-2 mt-3">
+            <IconBtn title="Back one frame (,)" onClick={() => seek(time - 1 / fps)}><SkipBack size={15} /></IconBtn>
+            <button className="w-10 h-10 rounded-full grad-accent grid place-items-center text-white" onClick={() => { const v = video.current; if (v) { if (v.paused) v.play(); else v.pause(); } }} title="Play / pause (Space)">
+              {playing ? <Pause size={17} /> : <Play size={17} />}
             </button>
-            <input type="range" min={0} max={asset.duration ?? 0} step={0.01} value={time} onChange={(e) => seek(+e.target.value)} className="flex-1 accent-violet-500" />
-            <span className="text-xs tabular-nums text-muted w-36 text-right">{tc(time)} / {tc(asset.duration ?? 0)}</span>
-          </div>
-          <Timeline cues={cues} duration={asset.duration ?? 1} time={time} active={activeIdx} onSeek={seek} />
-          {missing > 0 && <p className="text-xs text-amber-400 mt-2">⚠ {missing} letter(s) are missing in this font — choose another font.</p>}
-        </Panel>
-
-        <StylePanel style={style} onChange={editStyle} bangla={bangla} other={other} onSave={async (name) => {
-          try { await Engine.saveTemplate(name, "captions", style); notify("Saved to Templates", "success"); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
-        }} />
-
-        <Panel title="Export">
-          <div className="flex flex-wrap gap-2">
-            <GhostButton onClick={() => saveFile("srt")}><Download size={15} /> Save SRT</GhostButton>
-            <GhostButton onClick={() => saveFile("vtt")}><Download size={15} /> Save VTT</GhostButton>
-            <PrimaryButton disabled={isActive(burnJob) || !cues.length || asset.kind !== "video" || saved !== "saved"}
-              onClick={async () => { try { setExported(null); setBurnJob(await Engine.burnCaptions(track.id)); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}>
-              <Flame size={15} /> Burn captions into video
-            </PrimaryButton>
-            {isActive(burnJob) && <GhostButton onClick={() => burnJob && Engine.cancelJob(burnJob.id)}>Cancel</GhostButton>}
-          </div>
-          {burnJob && isActive(burnJob) && <JobBar j={burnJob} />}
-          <p className="text-xs text-faint mt-2">A new video is made in your Videos\SX Studio folder. The original video is never changed. SRT files are saved with Bangla-safe encoding for Premiere Pro.</p>
-          {exported && (
-            <div className="mt-3 rounded-xl bg-chip px-3 py-2 text-sm flex items-center gap-3">
-              <span className="flex-1 break-all text-xs">{exported}</span>
-              {window.sx && <GhostButton onClick={() => window.sx!.showInFolder(exported)}><FolderOpen size={15} /> Show</GhostButton>}
+            <IconBtn title="Forward one frame (.)" onClick={() => seek(time + 1 / fps)}><SkipForward size={15} /></IconBtn>
+            <IconBtn title="Stop" onClick={() => { video.current?.pause(); seek(0); }}><Square size={13} /></IconBtn>
+            <span className="text-xs tabular-nums text-muted ml-1">{tc(time)} / {tc(asset.duration ?? 0)}</span>
+            <div className="ml-auto flex items-center gap-1">
+              <button onClick={() => setSafe((v) => !v)} title="Show the title-safe and action-safe areas"
+                className={`px-2.5 h-8 rounded-full text-xs ${safe ? "bg-cyan-500/20 text-cyan-200" : "bg-chip text-muted"}`}>Safe area</button>
+              <span className="text-[11px] text-faint px-1">{asset.width && asset.height ? `${asset.width}×${asset.height}` : ""}</span>
+              <IconBtn title="Full screen" onClick={() => box.current?.requestFullscreen?.()}><Maximize size={14} /></IconBtn>
             </div>
-          )}
-        </Panel>
-      </div>
+          </div>
+          {missing > 0 && <p className="text-xs text-amber-400 mt-2">⚠ {missing} letter(s) are missing in this font — choose another font.</p>}
+          <CaptionTimeline cues={cues} duration={asset.duration ?? 1} time={time} active={activeIdx} wave={wave} isDoubt={isDoubt}
+            onSeek={seek} onSelect={(i) => { seek(cues[i].start + 0.001); list.current?.querySelector<HTMLElement>(`[data-i="${i}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }}
+            onRetime={(i, a, b) => commit(cues.map((c, j) => (j === i ? { ...c, start: a, end: b, words: shiftWords(c, a, b) } : c)))} />
+        </section>
 
-      <Panel title={`Caption lines (${cues.length})`} className="min-w-0"
-        action={<div className="flex gap-1">
-          <IconBtn title="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 size={16} /></IconBtn>
-          <IconBtn title="Redo (Ctrl+Y)" disabled={!future.length} onClick={redo}><Redo2 size={16} /></IconBtn>
-          <IconBtn title="Add a line at the playhead" onClick={() => addAt(time)}><Plus size={16} /></IconBtn>
-        </div>}>
-        <div className="flex flex-wrap items-center gap-2 mb-3 text-sm">
-          <GhostButton onClick={checkSpelling}><SpellCheck size={15} /> Fix Bangla spelling</GhostButton>
-          <GhostButton onClick={async () => { try { setFixList((await Engine.spellingFixes()).fixes); } catch (e) { notify(String(e), "error"); } }}><BookCheck size={15} /> My word fixes</GhostButton>
-          {doubtful > 0 && <button onClick={nextDoubt} className="px-3 h-9 rounded-full bg-amber-500/15 text-amber-300 text-xs" title="Words the speech recognition was not sure of — listen and check them">
-            Check {doubtful} doubtful word(s) →</button>}
+        {/* ---- style inspector ---- */}
+        <div className="min-w-0 xl:order-2 min-[1800px]:order-3">
+          <StylePanel style={style} onChange={editStyle} bangla={bangla} other={other} onSave={async (name) => {
+            try { await Engine.saveTemplate(name, "captions", style); notify("Saved to Templates", "success"); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+          }} />
         </div>
-        <div className="flex flex-wrap gap-2 mb-3 text-sm">
-          <div className="flex items-center gap-1.5 bg-chip rounded-full pl-3 pr-1 h-9">
-            <span className="text-muted text-xs">Shift all</span>
-            <input value={shiftMs} onChange={(e) => setShiftMs(e.target.value.replace(/[^\d-]/g, ""))} className="w-16 bg-transparent outline-none text-right tabular-nums" />
-            <span className="text-xs text-faint">ms</span>
-            <button className="px-2 h-7 rounded-full bg-black/30 text-xs" onClick={shiftAll}>Apply</button>
+
+        {/* ---- subtitle lines ---- */}
+        <section className="glass p-4 min-w-0 xl:order-3 xl:col-span-2 min-[1800px]:col-span-1 min-[1800px]:order-1">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="font-semibold">Lines <span className="text-faint font-normal text-sm">({cues.length})</span></h2>
+            <IconBtn title="Add a line at the playhead" onClick={() => addAt(time)}><Plus size={16} /></IconBtn>
           </div>
-          <div className="flex items-center gap-1.5 bg-chip rounded-full pl-3 pr-1 h-9 flex-1 min-w-[240px]">
-            <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find" className="w-0 flex-1 bg-transparent outline-none" />
-            <span className="text-faint">→</span>
-            <input value={repl} onChange={(e) => setRepl(e.target.value)} placeholder="Replace" className="w-0 flex-1 bg-transparent outline-none" />
-            <button className="px-2 h-7 rounded-full bg-black/30 text-xs" onClick={replaceAll}>Replace all</button>
+          <div className="flex flex-wrap gap-2 mb-3 text-sm">
+            <div className="flex items-center gap-1.5 bg-chip rounded-full pl-3 pr-1 h-9 flex-1 min-w-[220px]">
+              <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find" className="w-0 flex-1 bg-transparent outline-none" />
+              <span className="text-faint">→</span>
+              <input value={repl} onChange={(e) => setRepl(e.target.value)} placeholder="Replace" className="w-0 flex-1 bg-transparent outline-none" />
+              <button className="px-2 h-7 rounded-full bg-black/30 text-xs" onClick={replaceAll}>All</button>
+            </div>
+            <div className="flex items-center gap-1.5 bg-chip rounded-full pl-3 pr-1 h-9">
+              <span className="text-muted text-xs">Shift</span>
+              <input value={shiftMs} onChange={(e) => setShiftMs(e.target.value.replace(/[^\d-]/g, ""))} className="w-14 bg-transparent outline-none text-right tabular-nums" />
+              <span className="text-xs text-faint">ms</span>
+              <button className="px-2 h-7 rounded-full bg-black/30 text-xs" onClick={shiftAll}>Apply</button>
+            </div>
           </div>
-        </div>
-        <div ref={list} className="space-y-2 max-h-[72vh] overflow-y-auto scroll-thin pr-1">
-          {cues.length === 0 && <p className="text-sm text-muted">No lines yet. Move the playhead and press + to add one.</p>}
-          {cues.map((c, i) => (
-            <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1}
-              onPlay={() => seek(c.start + 0.001, true)} onText={(t) => setCue(i, { text: t, words: retime(c, t) }, `text:${c.id}`)} onRemember={remember}
-              onTime={(f, v) => setTime_(i, f, v)} onSetFromPlayhead={(f) => setTime_(i, f, String(time))}
-              onSplit={(caret) => split(i, caret)} onMerge={() => merge(i)} onRemove={() => remove(i)} />
-          ))}
-        </div>
-      </Panel>
+          <div ref={list} className="space-y-2 max-h-[calc(100vh-260px)] overflow-y-auto scroll-thin pr-1">
+            {cues.length === 0 && <p className="text-sm text-muted">No lines yet. Move the playhead and press + to add one.</p>}
+            {cues.map((c, i) => (
+              <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1}
+                onPlay={() => seek(c.start + 0.001, true)} onText={(t) => setCue(i, { text: t, words: retime(c, t) }, `text:${c.id}`)} onRemember={remember}
+                onTime={(f, v) => setTime_(i, f, v)} onSetFromPlayhead={(f) => setTime_(i, f, String(time))}
+                onSplit={(caret) => split(i, caret)} onMerge={() => merge(i)} onRemove={() => remove(i)} />
+            ))}
+          </div>
+        </section>
+      </div>
 
       <Dialog open={!!spell} onClose={() => setSpell(null)} title="Fix Bangla spelling">
         {spell && (spell.length === 0 ? <p className="text-sm text-muted">Nothing to fix — no known misspellings found. Words the speech recognition was unsure of are still worth a listen (orange).</p> : (
@@ -445,21 +475,16 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   );
 }
 
-function IconBtn({ children, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button {...p} className="w-9 h-9 rounded-full bg-chip grid place-items-center hover:brightness-125 disabled:opacity-40">{children}</button>;
+function Sep() { return <span className="h-6 w-px bg-white/10 mx-0.5" />; }
+
+/** Words moved / stretched with their line when it is dragged on the timeline. */
+function shiftWords(c: Cue, a: number, b: number): CueWord[] {
+  const k = (b - a) / Math.max(0.001, c.end - c.start);
+  return c.words.map((w) => ({ ...w, start: Math.round((a + (w.start - c.start) * k) * 1000) / 1000, end: Math.round((a + (w.end - c.start) * k) * 1000) / 1000 }));
 }
 
-function Timeline({ cues, duration, time, active, onSeek }: { cues: Cue[]; duration: number; time: number; active: number; onSeek: (t: number) => void }) {
-  return (
-    <div className="relative h-7 mt-2 rounded-md bg-black/30 cursor-pointer overflow-hidden"
-      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onSeek(((e.clientX - r.left) / r.width) * duration); }}>
-      {cues.map((c, i) => (
-        <div key={c.id} title={c.text} className={`absolute top-1 bottom-1 rounded-sm ${i === active ? "bg-fuchsia-400" : "bg-violet-500/60"}`}
-          style={{ left: `${(c.start / duration) * 100}%`, width: `${Math.max(0.15, ((c.end - c.start) / duration) * 100)}%` }} />
-      ))}
-      <div className="absolute top-0 bottom-0 w-px bg-white" style={{ left: `${(time / duration) * 100}%` }} />
-    </div>
-  );
+function IconBtn({ children, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button {...p} className="w-9 h-9 rounded-full bg-chip grid place-items-center hover:brightness-125 disabled:opacity-40">{children}</button>;
 }
 
 function TimeInput({ value, onCommit, title }: { value: number; onCommit: (v: string) => void; title: string }) {
@@ -542,66 +567,158 @@ function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead,
   );
 }
 
+const COLOR_SETS: { name: string; c: Partial<CaptionStyle> }[] = [
+  { name: "Yellow & white", c: { color: "#FFFFFF", highlight_color: "#FFD400", stroke_color: "#000000" } },
+  { name: "Cyan & white", c: { color: "#FFFFFF", highlight_color: "#22D3EE", stroke_color: "#001018" } },
+  { name: "Orange & white", c: { color: "#FFFFFF", highlight_color: "#FB923C", stroke_color: "#1A0A00" } },
+  { name: "Purple & white", c: { color: "#FFFFFF", highlight_color: "#A855F7", stroke_color: "#12002A" } },
+  { name: "Red highlight", c: { color: "#FFFFFF", highlight_color: "#EF4444", stroke_color: "#000000" } },
+  { name: "Cinematic", c: { color: "#F5F1E8", highlight_color: "#E8C27A", stroke_color: "#000000", stroke_width: 0, shadow_opacity: 0.85, shadow_blur: 10 } },
+  { name: "Documentary", c: { color: "#FFFFFF", highlight_color: "#FFFFFF", stroke_color: "#000000", stroke_width: 0, background_color: "#000000", background_opacity: 0.55 } },
+];
+const TABS = ["Presets", "Text", "Color", "Effects", "Animation", "Position"] as const;
+
 function StylePanel({ style, onChange, bangla, other, onSave }: { style: CaptionStyle; onChange: (p: Partial<CaptionStyle>) => void; bangla: { id: string; family: string; style: string; source: string }[]; other: { id: string; family: string; style: string }[]; onSave: (name: string) => void }) {
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Presets");
   const [tplName, setTplName] = useState("");
+  const [fontQ, setFontQ] = useState("");
   const slider = (label: string, key: keyof CaptionStyle, min: number, max: number, step: number, fmt: (v: number) => string = (v) => String(v)) => (
     <label className="flex items-center gap-2 text-sm">
       <span className="w-24 shrink-0 text-muted">{label}</span>
       <input type="range" min={min} max={max} step={step} value={Number(style[key] ?? 0)} onChange={(e) => onChange({ [key]: +e.target.value } as Partial<CaptionStyle>)} className="flex-1 min-w-0 accent-violet-500" />
-      <span className="w-14 shrink-0 text-right tabular-nums whitespace-nowrap">{fmt(Number(style[key] ?? 0))}</span>
+      <span className="w-14 shrink-0 text-right tabular-nums whitespace-nowrap text-xs">{fmt(Number(style[key] ?? 0))}</span>
     </label>
   );
-  const color = (label: string, key: "color" | "stroke_color" | "background_color") => (
-    <label className="flex items-center gap-2 text-sm">
+  const color = (label: string, key: "color" | "stroke_color" | "background_color" | "shadow_color" | "highlight_color") => (
+    <label className="flex items-center justify-between gap-2 text-sm bg-chip rounded-xl px-3 py-1.5">
       <span className="text-muted">{label}</span>
-      <input type="color" value={(style[key] as string | null) ?? "#000000"} onChange={(e) => onChange({ [key]: e.target.value.toUpperCase() })} className="w-8 h-8 rounded bg-transparent cursor-pointer" />
+      <span className="flex items-center gap-2">
+        <input value={(style[key] as string | null) ?? ""} onChange={(e) => /^#[0-9a-fA-F]{6}$/.test(e.target.value) && onChange({ [key]: e.target.value.toUpperCase() })}
+          className="w-[74px] bg-black/30 rounded px-1.5 py-0.5 text-xs uppercase tabular-nums outline-none" placeholder="#RRGGBB" key={String(style[key])} defaultValue={(style[key] as string | null) ?? ""} />
+        <input type="color" value={(style[key] as string | null) ?? "#000000"} onChange={(e) => onChange({ [key]: e.target.value.toUpperCase() })} className="w-8 h-8 rounded bg-transparent cursor-pointer" />
+      </span>
     </label>
   );
+  const fonts = bangla.filter((f) => `${f.family} ${f.style}`.toLowerCase().includes(fontQ.toLowerCase()));
+  const anim = style.animation ?? "none";
   return (
-    <Panel title="Caption style">
-      <div className="flex flex-wrap gap-2 mb-4">
-        {PRESETS.map((p) => <button key={p.name} onClick={() => onChange(p.style)} className="px-3 py-1 rounded-full text-sm bg-chip hover:brightness-125">{p.name}</button>)}
+    <section className="glass p-4">
+      <h2 className="font-semibold mb-2">Style</h2>
+      <div className="flex flex-wrap gap-1 mb-4 bg-black/20 rounded-xl p-1">
+        {TABS.map((t) => <button key={t} onClick={() => setTab(t)} className={`flex-1 min-w-[64px] px-2 h-8 rounded-lg text-xs ${tab === t ? "grad-accent text-white" : "text-muted hover:text-fg"}`}>{t}</button>)}
       </div>
-      <label className="flex items-center gap-2 text-sm mb-3">
-        <span className="w-24 shrink-0 text-muted">Font</span>
-        <select value={style.font_id ?? ""} onChange={(e) => onChange({ font_id: e.target.value })} className="flex-1 min-w-0 bg-chip border border-line rounded-full px-3 py-1.5 outline-none">
-          <optgroup label="Bangla fonts">
-            {bangla.map((f) => <option key={f.id} value={f.id}>{f.family} {f.style}{f.source === "user" ? " (yours)" : ""}</option>)}
-          </optgroup>
-          {other.length > 0 && <optgroup label="Other fonts">{other.map((f) => <option key={f.id} value={f.id}>{f.family} {f.style}</option>)}</optgroup>}
-        </select>
-      </label>
-      <label className="flex items-center gap-2 text-sm mb-3">
-        <span className="w-24 shrink-0 text-muted">Animation</span>
-        <select value={style.animation ?? "none"} onChange={(e) => onChange({ animation: e.target.value as CaptionAnimation })} className="flex-1 min-w-0 bg-chip border border-line rounded-full px-3 py-1.5 outline-none">
-          {ANIMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        {style.animation && style.animation !== "none" && style.animation !== "fade" &&
-          <input type="color" title="Highlight colour" value={style.highlight_color ?? "#FFD400"} onChange={(e) => onChange({ highlight_color: e.target.value })} className="w-9 h-8 rounded bg-transparent" />}
-      </label>
-      <div className="space-y-2">
-        {slider("Size", "size", 24, 160, 1, (v) => `${v}px`)}
-        {slider("Position", "position_y", 0.05, 0.95, 0.01, (v) => `${Math.round(v * 100)}%`)}
-        {slider("Max width", "max_width", 0.4, 1, 0.01, (v) => `${Math.round(v * 100)}%`)}
-        {slider("Outline", "stroke_width", 0, 16, 0.5, (v) => `${v}px`)}
-        {slider("Shadow", "shadow_opacity", 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`)}
-        {slider("Letter space", "letter_spacing", -4, 20, 0.5, (v) => `${v}px`)}
-      </div>
-      <div className="flex flex-wrap items-center gap-4 mt-3">
-        {color("Text", "color")}
-        {color("Outline", "stroke_color")}
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={!!style.background_color} onChange={(e) => onChange({ background_color: e.target.checked ? "#000000" : null })} className="accent-violet-500" />
-          <span className="text-muted">Box</span>
-        </label>
-        {style.background_color && color("Box colour", "background_color")}
-      </div>
-      {style.background_color && <div className="mt-2">{slider("Box opacity", "background_opacity", 0.1, 1, 0.05, (v) => `${Math.round(v * 100)}%`)}</div>}
-      <p className="text-xs text-faint mt-3">Sizes are for a 1080p video and scale automatically for 4K, 720p and vertical videos.</p>
-      <div className="flex gap-2 mt-4">
-        <input value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Template name" className="flex-1 min-w-0 bg-chip border border-line rounded-full px-3 py-1.5 text-sm outline-none" />
-        <button disabled={!tplName.trim()} onClick={() => { onSave(tplName); setTplName(""); }} className="px-3 py-1.5 rounded-full text-sm bg-chip hover:brightness-125 disabled:opacity-40">Save as template</button>
-      </div>
-    </Panel>
+
+      {tab === "Presets" && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {PRESETS.map((p) => (
+              <button key={p.name} onClick={() => onChange(p.style)} className="rounded-xl bg-black/40 h-16 grid place-items-center hover:ring-1 ring-violet-400 transition" title={`Apply “${p.name}”`}>
+                <span className="text-[15px] font-bold" lang="bn" style={{ color: p.style.color, WebkitTextStroke: p.style.stroke_width ? `${Math.min(2, p.style.stroke_width / 4)}px ${p.style.stroke_color}` : undefined, background: p.style.background_color ? `${p.style.background_color}a6` : undefined, padding: "0 6px", borderRadius: 4 }}>
+                  আজকে <span style={{ color: p.style.animation && p.style.animation !== "none" ? p.style.highlight_color : undefined }}>আমরা</span>
+                </span>
+                <span className="text-[10px] text-faint -mt-2">{p.name}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-faint">More looks — and your saved ones — are in Templates.</p>
+          <div className="flex gap-2">
+            <input value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Name this look" className="flex-1 min-w-0 bg-chip border border-line rounded-full px-3 py-1.5 text-sm outline-none" />
+            <button disabled={!tplName.trim()} onClick={() => { onSave(tplName); setTplName(""); }} className="px-3 py-1.5 rounded-full text-sm bg-chip hover:brightness-125 disabled:opacity-40">Save as template</button>
+          </div>
+        </div>
+      )}
+
+      {tab === "Text" && (
+        <div className="space-y-2.5">
+          <input value={fontQ} onChange={(e) => setFontQ(e.target.value)} placeholder="Search fonts" className="w-full bg-chip border border-line rounded-full px-3 py-1.5 text-sm outline-none" />
+          <div className="max-h-56 overflow-y-auto scroll-thin space-y-1 pr-1">
+            {fonts.map((f) => (
+              <button key={f.id} onClick={() => onChange({ font_id: f.id })}
+                className={`w-full text-left rounded-lg px-3 py-1.5 text-sm flex items-center gap-2 ${style.font_id === f.id ? "bg-violet-500/25 ring-1 ring-violet-400" : "bg-chip hover:brightness-125"}`}>
+                <span className="flex-1 truncate">{f.family} <span className="text-faint">{f.style}</span></span>
+                {f.source === "user" && <span className="text-[10px] px-1.5 rounded bg-fuchsia-500/20 text-fuchsia-200">yours</span>}
+              </button>
+            ))}
+            {other.length > 0 && !fontQ && (
+              <details className="text-xs text-faint"><summary className="cursor-pointer py-1">Other fonts ({other.length}, no Bangla)</summary>
+                {other.map((f) => <button key={f.id} onClick={() => onChange({ font_id: f.id })} className="block w-full text-left px-3 py-1 hover:text-fg">{f.family} {f.style}</button>)}
+              </details>
+            )}
+          </div>
+          {slider("Size", "size", 24, 160, 1, (v) => `${v}px`)}
+          {slider("Letter space", "letter_spacing", -4, 20, 0.5, (v) => `${v}px`)}
+          {slider("Line height", "line_spacing", 0.9, 2, 0.05, (v) => `${v.toFixed(2)}×`)}
+          {slider("Max width", "max_width", 0.4, 1, 0.01, (v) => `${Math.round(v * 100)}%`)}
+          <p className="text-xs text-faint">Sizes are for a 1080p video and scale automatically for 4K, 720p and vertical videos.</p>
+        </div>
+      )}
+
+      {tab === "Color" && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            {COLOR_SETS.map((c) => (
+              <button key={c.name} onClick={() => onChange(c.c)} title={c.name} className="flex items-center gap-1.5 px-2.5 h-8 rounded-full bg-chip text-xs hover:brightness-125">
+                <i className="w-3 h-3 rounded-full" style={{ background: c.c.color }} /><i className="w-3 h-3 rounded-full -ml-2.5 ring-1 ring-black/40" style={{ background: c.c.highlight_color }} />{c.name}
+              </button>
+            ))}
+          </div>
+          {color("Text", "color")}
+          {color("Spoken word", "highlight_color")}
+          {color("Outline", "stroke_color")}
+          {color("Shadow", "shadow_color")}
+          {style.background_color && color("Box", "background_color")}
+          <p className="text-xs text-faint">“Spoken word” is used by the highlight and pop animations.</p>
+        </div>
+      )}
+
+      {tab === "Effects" && (
+        <div className="space-y-2.5">
+          <div className="text-xs uppercase tracking-wide text-faint">Outline</div>
+          {slider("Width", "stroke_width", 0, 16, 0.5, (v) => `${v}px`)}
+          <div className="text-xs uppercase tracking-wide text-faint pt-1">Shadow / glow</div>
+          {slider("Strength", "shadow_opacity", 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`)}
+          {slider("Softness", "shadow_blur", 0, 40, 1, (v) => `${v}px`)}
+          {slider("Offset X", "shadow_dx", -20, 20, 1, (v) => `${v}px`)}
+          {slider("Offset Y", "shadow_dy", -20, 20, 1, (v) => `${v}px`)}
+          <div className="flex gap-1.5">
+            <button className="px-2.5 h-7 rounded-full bg-chip text-xs" onClick={() => onChange({ shadow_opacity: 0.6, shadow_blur: 8, shadow_dx: 0, shadow_dy: 4, shadow_color: "#000000" })}>Drop shadow</button>
+            <button className="px-2.5 h-7 rounded-full bg-chip text-xs" onClick={() => onChange({ shadow_opacity: 0.9, shadow_blur: 22, shadow_dx: 0, shadow_dy: 0, shadow_color: style.highlight_color ?? "#A855F7" })}>Outer glow</button>
+          </div>
+          <div className="text-xs uppercase tracking-wide text-faint pt-1 flex items-center gap-2">Background box
+            <input type="checkbox" checked={!!style.background_color} onChange={(e) => onChange({ background_color: e.target.checked ? "#000000" : null })} className="accent-violet-500" />
+          </div>
+          {style.background_color && <>
+            {slider("Opacity", "background_opacity", 0.1, 1, 0.05, (v) => `${Math.round(v * 100)}%`)}
+            {slider("Rounding", "background_radius", 0, 48, 1, (v) => `${v}px`)}
+            {slider("Padding", "background_padding", 0, 48, 1, (v) => `${v}px`)}
+          </>}
+        </div>
+      )}
+
+      {tab === "Animation" && (
+        <div className="space-y-2">
+          {ANIMS.map(([v, l]) => (
+            <button key={v} onClick={() => onChange({ animation: v })}
+              className={`w-full text-left rounded-xl px-3 py-2 text-sm ${anim === v ? "bg-violet-500/25 ring-1 ring-violet-400" : "bg-chip hover:brightness-125"}`}>{l}</button>
+          ))}
+          {anim !== "none" && anim !== "fade" && color("Spoken word", "highlight_color")}
+          <p className="text-xs text-faint">Word animations follow the speech timing of each word. Play the video to see them.</p>
+        </div>
+      )}
+
+      {tab === "Position" && (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-3 gap-1.5">
+            {[["Top", 0.12], ["Middle", 0.5], ["Bottom", 0.85]].map(([l, v]) => (
+              <button key={l as string} onClick={() => onChange({ position_y: v as number })}
+                className={`h-9 rounded-lg text-sm ${Math.abs((style.position_y ?? 0.85) - (v as number)) < 0.02 ? "grad-accent text-white" : "bg-chip"}`}>{l}</button>
+            ))}
+          </div>
+          {slider("Height", "position_y", 0.05, 0.95, 0.01, (v) => `${Math.round(v * 100)}%`)}
+          {slider("Max width", "max_width", 0.4, 1, 0.01, (v) => `${Math.round(v * 100)}%`)}
+          <p className="text-xs text-faint">Turn on “Safe area” under the video to keep captions inside what every screen shows.</p>
+        </div>
+      )}
+    </section>
   );
 }

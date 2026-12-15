@@ -9,6 +9,7 @@
 - Better line breaks: a long sentence is cut into even lines, preferably after a comma, and no single word is left alone on screen.
 - Fonts: a Bangla font is no longer rejected for lacking Sanskrit-only letters (ঌ ৠ ৡ ৢ ৣ ৄ) that modern Bangla never uses; all 13 of the user's Unicode Bangla fonts are now usable in captions.
 - Words the recogniser was unsure of: Bangla words under 0.8 confidence (Whisper is over-sure on Bangla) or with broken characters; broken characters (U+FFFD) are removed.
+- Caption Studio workspace redesign: toolbar (undo/redo, spelling, doubtful words, export), lines list, preview with frame step, stop, full screen and safe-area guide, multi-track timeline (waveform, lines you drag to move or retime, words with doubtful ones marked, zoom), tabbed style inspector (presets with previews, searchable fonts, colour sets and HEX input, outline, shadow/glow, box, animation, position).
 - 11 new tests (203 total).
 
 ## 0.6.0 — 2026-12-16 (Phase 7: editing modules)
