@@ -8,6 +8,11 @@ const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 
 const isDev = !app.isPackaged;
+// Started from the SX Studio shortcut (not `npm run dev`): use the built UI in dist/, no Vite server needed.
+const useDevServer = isDev && !process.argv.includes("--sx-app");
+const APP_ID = "com.sxstudio.desktop";
+const ICON = path.join(__dirname, "..", "resources", "icon.ico");
+app.setAppUserModelId(APP_ID); // groups the window with the pinned / Start menu shortcut
 const ROOT = path.resolve(__dirname, "..", "..");
 let engineProc = null;
 let engine = { url: null, token: null, port: null, status: "starting", error: null };
@@ -98,6 +103,7 @@ function createWindow() {
     backgroundColor: "#0b0b1e",
     title: "SX Studio",
     autoHideMenuBar: true,
+    icon: fs.existsSync(ICON) ? ICON : undefined,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -118,7 +124,7 @@ function createWindow() {
     if (!url.startsWith("http://127.0.0.1:5173") && !url.startsWith("file://")) e.preventDefault();
   });
 
-  if (isDev) mainWindow.loadURL("http://127.0.0.1:5173");
+  if (useDevServer) mainWindow.loadURL("http://127.0.0.1:5173");
   else mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
 }
 
