@@ -11,8 +11,9 @@ Legend: ✅ Completed & tested · 🟡 Partial · ⏳ Not started (shows "Coming
 | Sidebar / top bar / search / notifications | ✅ | 2 | Collapsible sidebar, Ctrl+K search, Ctrl+N new project |
 | Dark / light theme | ✅ | 2 | Remembered between sessions |
 | Projects | ✅ | 2 | Create, rename, status, delete (record only, never media) |
-| Settings | 🟡 | 2 | Profile, theme, system info done; other sections later |
-| System detection | 🟡 | 3 | CPU/RAM/GPU/VRAM/disk/NVENC done; performance modes later |
+| Settings | 🟡 | 2/3 | Profile, theme, system info, performance, live monitor, storage done; AI/model/shortcut/update sections later |
+| System detection & monitoring | ✅ | 3 | CPU/RAM/GPU/VRAM/temperature, all drives, NVENC + NVDEC verified by real encode/decode, CPU encoder list, live WebSocket monitor |
+| Performance modes | ✅ | 3 | Performance / Balanced / Quality / CPU Compatibility + VRAM budget; saved; drives model & encoder recommendations |
 | SX AI Assistant panel | 🟡 | 2/9 | UI + runtime detection; shows Offline — no fake replies |
 | Video preview card | ✅ | 2 | Plays a local file the user picks |
 | Font & Typography / Font Manager | ⏳ | 4 | |

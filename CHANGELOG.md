@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 — 2026-12-15 (Phase 3: system detection)
+### Added
+- NVDEC hardware-decode test (real decode of a 4:2:0 clip), CPU encoder availability list.
+- All-drives storage view.
+- Performance modes (Performance, Balanced, Quality, CPU Compatibility) with a VRAM budget slider, saved in `settings.json`.
+- Recommendation engine: Whisper model, encoder/preset, decoder, LLM size and job limits from real hardware + mode.
+- Live System Monitor over WebSocket (`/ws/stats`) with 60-second charts for CPU, RAM, GPU, VRAM.
+### Fixed
+- Hardware info was re-detected on every request (cache was on the wrong function) — now detected once, thread-safe.
+- Real server lacked a WebSocket library (`websockets` added; test added).
+- Engine token no longer appears in server logs (redacted).
+
 ## 0.1.0 — 2026-12-15
 ### Added
 - Phase 1 foundation: Electron desktop shell (context isolation, no Node in the page, sandbox), SX Engine (FastAPI on 127.0.0.1 with a per-launch token), SQLite database.

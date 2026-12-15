@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import functools
 import logging
+import os
 import platform
 import subprocess
+import tempfile
+import threading
 from typing import Any
 
 import psutil
@@ -62,28 +65,66 @@ def gpu_static() -> list[dict[str, Any]]:
     return gpus
 
 
+# Encoders SX Studio will use later; listed = compiled into this FFmpeg build.
+_ENCODERS = ("libx264", "libx265", "prores_ks", "libvpx-vp9", "aac", "libmp3lame", "flac")
+
+
 @functools.lru_cache(maxsize=1)
 def ffmpeg_capabilities() -> dict[str, Any]:
-    """Checks that FFmpeg exists and that NVENC *actually encodes* (a 0.2 s test)."""
+    """Checks FFmpeg, and that NVENC really encodes and NVDEC really decodes (tiny test clips)."""
     exe = settings.ffmpeg
     caps: dict[str, Any] = {"ffmpeg_path": exe, "ffprobe_path": settings.ffprobe, "version": None,
-                            "nvenc_h264": False, "nvenc_hevc": False, "nvenc_listed": False}
+                            "nvenc_h264": False, "nvenc_hevc": False, "nvenc_listed": False,
+                            "nvdec_h264": False, "encoders": {e: False for e in _ENCODERS}}
     if not exe:
         return caps
     v = _run([exe, "-hide_banner", "-version"])
     if v and v.returncode == 0:
         caps["version"] = v.stdout.splitlines()[0]
     enc = _run([exe, "-hide_banner", "-encoders"])
-    caps["nvenc_listed"] = bool(enc and "h264_nvenc" in enc.stdout)
+    enc_text = enc.stdout if enc else ""
+    names = {ln.split()[1] for ln in enc_text.splitlines() if len(ln.split()) > 1}
+    caps["encoders"] = {e: e in names for e in _ENCODERS}
+    caps["nvenc_listed"] = "h264_nvenc" in names
     if caps["nvenc_listed"]:
         for codec, key in (("h264_nvenc", "nvenc_h264"), ("hevc_nvenc", "nvenc_hevc")):
             t = _run([exe, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
                       "color=c=black:s=256x256:d=0.2", "-c:v", codec, "-f", "null", "-"], timeout=30)
             caps[key] = bool(t and t.returncode == 0)
+    if caps["nvenc_h264"]:
+        caps["nvdec_h264"] = _test_nvdec(exe)
     return caps
 
 
-@functools.lru_cache(maxsize=1)
+def _test_nvdec(exe: str) -> bool:
+    """Encode a 0.5 s clip, then decode it with the NVIDIA hardware decoder (h264_cuvid)."""
+    with tempfile.TemporaryDirectory(prefix="sx_nvdec_") as d:
+        clip = os.path.join(d, "t.mp4")
+        mk = _run([exe, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                   # yuv420p like real camera footage; NVDEC can't decode 4:4:4 H.264.
+                   "testsrc=s=256x256:d=0.5", "-pix_fmt", "yuv420p", "-c:v", "h264_nvenc", "-y", clip], timeout=30)
+        if not (mk and mk.returncode == 0):
+            return False
+        dec = _run([exe, "-hide_banner", "-loglevel", "error", "-c:v", "h264_cuvid", "-i", clip,
+                    "-f", "null", "-"], timeout=30)
+        return bool(dec and dec.returncode == 0)
+
+
+def drives() -> list[dict[str, Any]]:
+    out = []
+    for p in psutil.disk_partitions(all=False):
+        if "cdrom" in p.opts or not p.fstype:
+            continue
+        try:
+            u = psutil.disk_usage(p.mountpoint)
+        except OSError:
+            continue
+        out.append({"mount": p.mountpoint, "fstype": p.fstype,
+                    "total_gb": round(u.total / 1024**3, 1), "free_gb": round(u.free / 1024**3, 1),
+                    "percent": u.percent})
+    return out
+
+
 def _os_name() -> str:
     if platform.system() == "Windows":
         build = int(platform.version().split(".")[-1] or 0)
@@ -91,7 +132,11 @@ def _os_name() -> str:
     return f"{platform.system()} {platform.release()}"
 
 
-def system_info() -> dict[str, Any]:
+_info_lock = threading.Lock()
+
+
+@functools.lru_cache(maxsize=1)
+def _system_info_uncached() -> dict[str, Any]:
     vm = psutil.virtual_memory()
     return {
         "os": _os_name(),
@@ -101,6 +146,13 @@ def system_info() -> dict[str, Any]:
         "gpus": gpu_static(),
         "ffmpeg": ffmpeg_capabilities(),
     }
+
+
+def system_info() -> dict[str, Any]:
+    """Static hardware info. Detected once (the GPU tests take a few seconds), then cached.
+    The lock stops two requests from running the tests at the same time."""
+    with _info_lock:
+        return _system_info_uncached()
 
 
 def live_stats() -> dict[str, Any]:
@@ -144,5 +196,6 @@ def readiness() -> dict[str, Any]:
         "ffmpeg": info["ffmpeg"]["ffmpeg_path"] is not None,
         "nvidia_gpu": len(info["gpus"]) > 0,
         "nvenc": info["ffmpeg"]["nvenc_h264"],
+        "nvdec": info["ffmpeg"]["nvdec_h264"],
     }
     return {"checks": checks, "percent": round(100 * sum(checks.values()) / len(checks))}

@@ -7,14 +7,15 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from sx_engine import __version__
 from sx_engine.ai import providers as ai_providers
+from sx_engine.core import user_settings
 from sx_engine.core.config import settings, setup_logging
-from sx_engine.gpu import detect
+from sx_engine.gpu import detect, recommend
 from sx_engine.projects import service
 from sx_engine.projects.db import init_db
 
@@ -38,6 +39,20 @@ class ProjectUpdate(BaseModel):
     status: Literal["draft", "completed", "archived"] | None = None
 
 
+class PerformanceUpdate(BaseModel):
+    performance_mode: Literal["performance", "balanced", "quality", "cpu"] | None = None
+    vram_budget_percent: int | None = Field(default=None, ge=30, le=90)
+
+
+def _performance_payload() -> dict:
+    s = user_settings.load()
+    return {
+        "settings": s,
+        "modes": recommend.MODES,
+        "recommendation": recommend.recommend(detect.system_info(), s["performance_mode"], s["vram_budget_percent"]),
+    }
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Hardware + NVENC probing takes a few seconds; do it in the background.
@@ -53,7 +68,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.allowed_origins),
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["X-SX-Token", "Content-Type"],
     )
     auth = [Depends(require_token)]
@@ -73,6 +88,36 @@ def create_app() -> FastAPI:
     @app.get("/system/readiness", dependencies=auth)
     def system_readiness() -> dict:
         return detect.readiness()
+
+    @app.get("/system/drives", dependencies=auth)
+    def system_drives() -> list[dict]:
+        return detect.drives()
+
+    @app.get("/settings/performance", dependencies=auth)
+    def get_performance() -> dict:
+        return _performance_payload()
+
+    @app.put("/settings/performance", dependencies=auth)
+    def put_performance(body: PerformanceUpdate) -> dict:
+        user_settings.save(body.model_dump(exclude_none=True))
+        return _performance_payload()
+
+    @app.websocket("/ws/stats")
+    async def ws_stats(ws: WebSocket, token: str = "", interval: float = 1.0) -> None:
+        # Browsers can't send custom headers on WebSockets, so the token comes as a query value.
+        origin = ws.headers.get("origin")
+        if not hmac.compare_digest(token, settings.token) or (origin and origin not in settings.allowed_origins):
+            await ws.close(code=1008)
+            return
+        interval = min(max(interval, 0.5), 10.0)
+        await ws.accept()
+        loop = asyncio.get_running_loop()
+        try:
+            while True:
+                await ws.send_json(await loop.run_in_executor(None, detect.live_stats))
+                await asyncio.sleep(interval)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
 
     @app.get("/ai/status", dependencies=auth)
     def ai_status() -> dict:

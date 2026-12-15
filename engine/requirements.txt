@@ -1,6 +1,7 @@
 # SX Engine — pinned versions, tested with Python 3.11.9 on Windows 11
 fastapi==0.115.6
 uvicorn==0.34.0
+websockets==14.1
 pydantic==2.10.4
 sqlalchemy==2.0.36
 psutil==6.1.1

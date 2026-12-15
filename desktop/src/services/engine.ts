@@ -62,7 +62,10 @@ export type SystemInfo = {
   cpu: { name: string; cores: number; threads: number };
   ram_total_gb: number;
   gpus: { name: string; vram_total_mb: number; driver_version: string; cuda_driver_version: string }[];
-  ffmpeg: { ffmpeg_path: string | null; version: string | null; nvenc_h264: boolean; nvenc_hevc: boolean };
+  ffmpeg: {
+    ffmpeg_path: string | null; version: string | null; nvenc_h264: boolean; nvenc_hevc: boolean;
+    nvdec_h264: boolean; encoders: Record<string, boolean>;
+  };
 };
 export type SystemStats = {
   cpu_percent: number; ram_percent: number; ram_used_gb: number; ram_total_gb: number;
@@ -73,7 +76,36 @@ export type Readiness = { checks: Record<string, boolean>; percent: number };
 export type DayCount = { date: string; count: number };
 export type AiStatus = { online: boolean; provider: string | null; models: string[]; reason: string | null };
 
+export type Drive = { mount: string; fstype: string; total_gb: number; free_gb: number; percent: number };
+export type PerfMode = "performance" | "balanced" | "quality" | "cpu";
+export type Performance = {
+  settings: { performance_mode: PerfMode; vram_budget_percent: number };
+  modes: Record<PerfMode, { label: string; summary: string }>;
+  recommendation: {
+    mode: PerfMode; vram_budget_gb: number;
+    transcription: { model: string; device: string; compute_type: string; why: string };
+    encoding: { video_codec: string | null; hevc_codec: string; preset: string; hardware: boolean; why: string };
+    decoding: { hardware: boolean };
+    llm: { size: string; quantization: string; device: string; why: string };
+    max_parallel_jobs: number; cpu_threads: number;
+  };
+};
+
+/** Live stats over WebSocket. Calls onData every `interval` seconds; returns a stop function. */
+export async function streamStats(onData: (s: SystemStats) => void, onClose: () => void, interval = 1): Promise<() => void> {
+  if (!conn) await connect();
+  const url = `${conn!.url.replace(/^http/, "ws")}/ws/stats?token=${encodeURIComponent(conn!.token)}&interval=${interval}`;
+  const ws = new WebSocket(url);
+  ws.onmessage = (e) => onData(JSON.parse(e.data));
+  ws.onclose = onClose;
+  return () => { ws.onclose = null; ws.close(); };
+}
+
 export const Engine = {
+  drives: () => api<Drive[]>("/system/drives"),
+  performance: () => api<Performance>("/settings/performance"),
+  setPerformance: (patch: Partial<Performance["settings"]>) =>
+    api<Performance>("/settings/performance", { method: "PUT", body: JSON.stringify(patch) }),
   info: () => api<SystemInfo>("/system/info"),
   stats: () => api<SystemStats>("/system/stats"),
   readiness: () => api<Readiness>("/system/readiness"),

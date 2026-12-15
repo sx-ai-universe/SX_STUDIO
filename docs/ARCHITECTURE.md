@@ -63,3 +63,9 @@ All routes need header `X-SX-Token`, except `/health`.
 | DELETE | `/projects/{id}` | removes the project record only (never media files) |
 | GET | `/activity?days=N` | per-day counts of real project events |
 | GET | `/dashboard/summary` | counts for the stat cards |
+| GET | `/system/drives` | every drive: total, free, percent |
+| GET / PUT | `/settings/performance` | mode + VRAM budget, and the resulting recommendation |
+| WS | `/ws/stats?token=…&interval=1` | live stats stream (token in query because browsers can't send WS headers; redacted from logs) |
+| GET | `/ai/status` | whether a local AI runtime is reachable |
+
+Recommendation logic lives in `sx_engine/gpu/recommend.py`; user settings in `sx_engine/core/user_settings.py` (atomic writes).

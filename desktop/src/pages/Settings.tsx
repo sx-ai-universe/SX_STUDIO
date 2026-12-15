@@ -1,5 +1,7 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
+import { DrivesPanel, LiveMonitor } from "../components/system/LiveMonitor";
+import { PerformancePanel } from "../components/system/PerformancePanel";
 import { ErrorNote, Panel } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { Engine } from "../services/engine";
@@ -56,11 +58,17 @@ export function Settings() {
             {stats?.gpu && row("GPU now", `${stats.gpu.util_percent}% · VRAM ${(stats.gpu.vram_used_mb / 1024).toFixed(1)} / ${(stats.gpu.vram_total_mb / 1024).toFixed(0)} GB${stats.gpu.temperature_c != null ? ` · ${stats.gpu.temperature_c}°C` : ""}`)}
             {row("FFmpeg", info.ffmpeg.version ? <><Ok ok /> {info.ffmpeg.version.split(" Copyright")[0]}</> : <><Ok ok={false} /> Not found</>)}
             {row("NVENC H.264 / HEVC", <><Ok ok={info.ffmpeg.nvenc_h264} /> / <Ok ok={info.ffmpeg.nvenc_hevc} /> <span className="text-xs text-faint">(tested by a real encode)</span></>)}
+            {row("NVDEC H.264", <><Ok ok={info.ffmpeg.nvdec_h264} /> <span className="text-xs text-faint">(tested by a real decode)</span></>)}
+            {row("CPU encoders", Object.entries(info.ffmpeg.encoders).map(([k, ok]) => <span key={k} className="ml-2 whitespace-nowrap"><Ok ok={ok} /> {k}</span>))}
             {row("SX Studio version", version)}
           </>
         )}
         {!info && !error && <p className="text-sm text-muted">Detecting hardware…</p>}
       </Panel>
+
+      <div className="xl:col-span-2"><PerformancePanel /></div>
+      <LiveMonitor />
+      <DrivesPanel />
     </div>
   );
 }

@@ -2,12 +2,14 @@
 
 **Your Creative World, Powered by AI.** — an offline-first AI video editing and creative automation desktop app for Windows, with first-class Bangla support.
 
-> Status: **v0.1.0 — Phase 1 (foundation) and Phase 2 (dashboard) done.** The editing modules are not built yet; they show "Coming Soon" in the app. See [docs/MODULE_STATUS.md](docs/MODULE_STATUS.md).
+> Status: **v0.2.0 — Phases 1–3 done (foundation, dashboard, system detection & performance modes).** The editing modules are not built yet; they show "Coming Soon" in the app. See [docs/MODULE_STATUS.md](docs/MODULE_STATUS.md).
 
 ## What works today
 - Windows desktop window (Electron) that starts and stops its own local engine (Python/FastAPI)
 - Dashboard matching the SX Studio reference design, with dark and light themes
-- Real hardware detection: CPU, RAM, NVIDIA GPU, VRAM, driver, FFmpeg, NVENC (tested with a real encode)
+- Real hardware detection: CPU, RAM, NVIDIA GPU, VRAM, driver, FFmpeg, NVENC and NVDEC (tested with a real encode/decode)
+- Performance modes (Performance / Balanced / Quality / CPU) with hardware-based recommendations
+- Live system monitor (WebSocket) and all-drives storage view
 - Projects: create, rename, change status, delete (SQLite, Bangla names supported)
 - Activity charts built from real project activity
 - Local video preview, Ctrl+K search, notifications
