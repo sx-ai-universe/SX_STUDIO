@@ -18,7 +18,7 @@ Legend: ✅ Completed & tested · 🟡 Partial · ⏳ Not started (shows "Coming
 | Video preview card | ✅ | 2 | Plays a local file the user picks |
 | Font & Typography / Font Manager | ✅ | 4 | HarfBuzz + FreeType renderer, font validation, test panel; 119 engine tests pass |
 | AI engine & model manager | ✅ | 5 | Pinned + SHA-256-verified downloads with resume, Faster-Whisper ASR (GPU/CPU), llama.cpp / Ollama LLM, validated tools |
-| Media engine / Assets | ⏳ | 6 | |
+| Media engine / Assets | ✅ | 6 | FFprobe import, thumbnails, filmstrip, waveform, silence detection, NVENC→CPU preview copies, relink; originals never changed; 150 engine tests pass |
 | Caption Studio, SRT Editor, Silence & Cut, Auto Cut, Text Animation, Motion Graphics, Audio Studio, Templates | ⏳ | 7 | |
 | Voice Studio, Sound Effects, B-Roll, Cut Detection, 3D Carousel | ⏳ | 8 | |
 | AI Engineering / Editing assistants | ⏳ | 9 | |

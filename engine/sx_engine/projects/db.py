@@ -4,12 +4,12 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, create_engine, event
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from sx_engine.core.config import settings
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def utcnow() -> datetime:
@@ -43,8 +43,25 @@ class Asset(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
     path: Mapped[str] = mapped_column(Text)
-    kind: Mapped[str] = mapped_column(String(20))
+    kind: Mapped[str] = mapped_column(String(20))  # video / audio / image
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # --- schema v2 (Phase 6) ---
+    name: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    size: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    mtime: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)  # size + head/tail hash, for relink
+    duration: Mapped[float | None] = mapped_column(Float, nullable=True)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    vcodec: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    acodec: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    has_audio: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    playable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # the app window can play the original
+    probe_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str | None] = mapped_column(String(20), nullable=True)  # ok / missing / changed / error
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Activity(Base):
@@ -70,9 +87,22 @@ def _sqlite_pragmas(dbapi_conn, _):
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
+def _migrate() -> None:
+    """Additive migrations only (new nullable columns): existing data is never dropped or rewritten."""
+    with engine.begin() as c:
+        have = {r[1] for r in c.execute(text("PRAGMA table_info(assets)"))}
+        for col in Asset.__table__.columns:
+            if col.name not in have:
+                c.execute(text(f"ALTER TABLE assets ADD COLUMN {col.name} {col.type.compile(engine.dialect)}"))
+
+
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    _migrate()
     with SessionLocal() as s:
-        if s.get(Meta, "schema_version") is None:
+        m = s.get(Meta, "schema_version")
+        if m is None:
             s.add(Meta(key="schema_version", value=str(SCHEMA_VERSION)))
-            s.commit()
+        elif int(m.value) < SCHEMA_VERSION:
+            m.value = str(SCHEMA_VERSION)
+        s.commit()

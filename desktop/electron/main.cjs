@@ -133,6 +133,22 @@ ipcMain.handle("sx:pick-media", async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 
+const MEDIA_EXT = ["mp4", "mov", "mkv", "avi", "webm", "m4v", "mts", "m2ts", "mxf", "wmv", "flv", "3gp", "ts",
+  "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma", "aif", "aiff", "jpg", "jpeg", "png", "webp", "bmp", "gif", "tif", "tiff"];
+
+ipcMain.handle("sx:pick-files", async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openFile", "multiSelections"],
+    filters: [{ name: "Video, audio & images", extensions: MEDIA_EXT }, { name: "All files", extensions: ["*"] }],
+  });
+  return r.canceled ? [] : r.filePaths;
+});
+
+ipcMain.handle("sx:pick-folder", async () => {
+  const r = await dialog.showOpenDialog(mainWindow, { properties: ["openDirectory"] });
+  return r.canceled ? null : r.filePaths[0];
+});
+
 // Opens the user's own font folder (fixed path, the page cannot choose another one).
 ipcMain.handle("sx:open-user-fonts", async () => {
   const dir = path.join(app.getPath("appData"), "SX Studio", "fonts");

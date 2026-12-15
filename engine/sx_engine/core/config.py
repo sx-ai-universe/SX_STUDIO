@@ -64,6 +64,11 @@ class Settings:
         return Path(env) if env else Path(__file__).resolve().parents[3] / "assets"
 
     @property
+    def cache_dir(self) -> Path:
+        """Thumbnails, waveforms and preview copies. Safe to delete; rebuilt on demand."""
+        return self.data_dir / "cache"
+
+    @property
     def models_dir(self) -> Path:
         """AI models and runtimes (large, re-downloadable) — kept out of Roaming on purpose."""
         env = os.environ.get("SX_MODELS_DIR")

@@ -61,7 +61,7 @@ export const MODULES = [
   { id: "projects", label: "Projects", icon: Folder, status: "ready", phase: 2, description: "Create, rename and manage projects", features: [] },
   { id: "templates", label: "Templates", icon: LayoutTemplate, status: "planned", phase: 7, description: "Caption and motion templates",
     features: ["Template library by category", "Save your own presets", "Licence info per template"] },
-  { id: "assets", label: "Assets", icon: Images, status: "planned", phase: 6, description: "Media library",
+  { id: "assets", label: "Assets", icon: Images, status: "ready", phase: 6, description: "Media library",
     features: ["Import video, audio, images", "FFprobe metadata and thumbnails", "Missing-media relink", "Originals are never moved or changed"] },
   { id: "settings", label: "Settings", icon: Settings, status: "ready", phase: 2, description: "Theme, profile and system information", features: [] },
 ] as const satisfies readonly ModuleDef[];

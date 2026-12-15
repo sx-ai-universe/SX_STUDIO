@@ -1,5 +1,5 @@
 // Exposes a tiny, fixed API to the UI. No Node.js access reaches the page.
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("sx", {
   isDesktop: true,
@@ -7,6 +7,10 @@ contextBridge.exposeInMainWorld("sx", {
   appVersion: () => ipcRenderer.invoke("sx:app-version"),
   pickMedia: () => ipcRenderer.invoke("sx:pick-media"),
   openUserFontsFolder: () => ipcRenderer.invoke("sx:open-user-fonts"),
+  pickFiles: () => ipcRenderer.invoke("sx:pick-files"),
+  pickFolder: () => ipcRenderer.invoke("sx:pick-folder"),
+  // Real path of a file dropped onto the window (drag & drop import).
+  pathForFile: (file) => webUtils.getPathForFile(file),
   onEngineStatus: (cb) => {
     const handler = (_e, status) => cb(status);
     ipcRenderer.on("sx:engine-status", handler);

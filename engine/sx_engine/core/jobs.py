@@ -59,6 +59,7 @@ class Job:
 
 class JobManager:
     def __init__(self, workers: int = 3) -> None:
+        self._workers = workers
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="sx-job")
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
@@ -68,7 +69,9 @@ class JobManager:
         with self._lock:
             self._jobs[job.id] = job
             self._trim()
-        self._pool.submit(self._run, job, fn)
+            if self._pool._shutdown:  # engine was restarted in the same process
+                self._pool = ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="sx-job")
+            self._pool.submit(self._run, job, fn)
         return job
 
     def _run(self, job: Job, fn: Callable[[Job], Any]) -> None:

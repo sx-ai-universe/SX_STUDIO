@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0 — 2026-12-15 (Phase 6: media engine & Assets library)
+### Added
+- Assets page: import videos, audio and images (files, whole folders, or drag & drop in the desktop app); grid with thumbnails and hover-scrub filmstrip; search, type and project filters.
+- FFprobe analysis: duration, resolution (phone rotation corrected), frame rate, variable frame rate, HDR, codecs, bit rate; tells whether the app can play the file directly.
+- Thumbnails, 10-frame filmstrips and audio waveforms (peak + RMS) made in SX Studio's cache folder. Original media is only ever read: never moved, renamed or changed (tested byte-for-byte).
+- Preview copies for files the player cannot open (e.g. HEVC 10-bit camera footage): 720p H.264 using NVENC with NVDEC decoding, automatic fallback to the CPU encoder (libx264) if the GPU fails. Measured 12x realtime for 4K HEVC 10-bit on RTX 3060.
+- Silence detection (FFmpeg silencedetect) with adjustable threshold and minimum length; shown on the waveform, click to jump.
+- Transcribe any imported clip with Whisper (Phase 5 engine), click a line to jump.
+- Missing media: moved/renamed files are detected; relink by choosing the file (content check prevents wrong files) or let SX Studio search a folder and find them by content.
+- Media playback through short-lived signed links (HMAC), so the token never appears in URLs; seeking works (HTTP Range).
+- Database schema v2 with automatic, additive migration (existing data kept).
+- 11 new tests with real generated media (150 total): exact silence positions, waveform, rotation, HEVC proxy, CPU fallback, relink, signed links, originals untouched.
+
 ## 0.4.0 — 2026-12-15 (Phase 5: AI engine & Model Manager)
 ### Added
 - AI Model Manager page: Whisper (tiny → large-v3, large-v3-turbo), Qwen3 language models (0.6B–8B) and the llama.cpp AI Runtime (CUDA 13 / CUDA 12 / CPU, chosen automatically for the PC).

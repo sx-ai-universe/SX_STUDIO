@@ -2,7 +2,7 @@
 
 **Your Creative World, Powered by AI.** — an offline-first AI video editing and creative automation desktop app for Windows, with first-class Bangla support.
 
-> Status: **v0.4.0 — Phases 1–5 done (foundation, dashboard, system detection & performance modes, Bangla typography + Font Manager, AI engine + Model Manager).** The editing modules are not built yet; they show "Coming Soon" in the app. See [docs/MODULE_STATUS.md](docs/MODULE_STATUS.md).
+> Status: **v0.5.0 — Phases 1–6 done (foundation, dashboard, system detection & performance modes, Bangla typography + Font Manager, AI engine + Model Manager, media engine + Assets library).** The editing modules are not built yet; they show "Coming Soon" in the app. See [docs/MODULE_STATUS.md](docs/MODULE_STATUS.md).
 
 ## What works today
 - Windows desktop window (Electron) that starts and stops its own local engine (Python/FastAPI)

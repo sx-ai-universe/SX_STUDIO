@@ -18,6 +18,8 @@ from sx_engine.ai import assistant, asr, tools as ai_tools
 from sx_engine.ai import providers as ai_providers
 from sx_engine.ai.llm import runtime as llm
 from sx_engine.core.jobs import jobs
+from sx_engine.media import ff as media_ff
+from sx_engine.media import library
 from sx_engine.models import manager as models
 from sx_engine.core import user_settings
 from sx_engine.core.config import settings, setup_logging
@@ -105,6 +107,39 @@ class ChatRequest(BaseModel):
 class ToolRun(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     arguments: dict = Field(default_factory=dict)
+
+
+class ImportRequest(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=500)
+    project_id: str | None = Field(None, max_length=36)
+
+
+class AssetPatch(BaseModel):
+    project_id: str | None = Field(None, max_length=36)
+
+
+class RelinkRequest(BaseModel):
+    path: str = Field(min_length=3, max_length=1000)
+    force: bool = False
+
+
+class SearchRequest(BaseModel):
+    folder: str = Field(min_length=2, max_length=1000)
+
+
+class SilenceRequest(BaseModel):
+    noise_db: float = Field(-35, ge=-80, le=-10)
+    min_silence: float = Field(0.5, ge=0.1, le=10)
+
+
+def _with_urls(a: dict) -> dict:
+    """Short-lived signed links so <img>/<video> can load media without the engine token."""
+    urls = {}
+    for variant, ok in (("thumb", a["has_thumb"]), ("strip", a["has_strip"]), ("proxy", a["has_proxy"]),
+                        ("original", a["status"] in ("ok", "changed"))):
+        if ok:
+            urls[variant] = f"/media/{a['id']}/{variant}?{library.sign(a['id'], variant)}"
+    return {**a, "urls": urls}
 
 
 def _recommendation() -> dict:
@@ -254,6 +289,103 @@ def create_app() -> FastAPI:
             out.append({"text": t, "glyphs": len(gl), "notdef": sum(g.gid == 0 for g in gl),
                         "fonts_used": used, "fallback": any(u != f.family for u in used)})
         return {"font": f.family, "results": out}
+
+    # ---------------- Assets / media (Phase 6) ----------------
+    @app.post("/assets/import", dependencies=auth)
+    def import_assets(body: ImportRequest) -> dict:
+        try:
+            return library.start_import(body.paths, body.project_id).to_dict()
+        except KeyError:
+            raise HTTPException(404, "Project not found")
+
+    @app.get("/assets", dependencies=auth)
+    def list_assets(project_id: str | None = None, kind: Literal["video", "audio", "image"] | None = None,
+                    q: str | None = Query(None, max_length=200)) -> list[dict]:
+        return [_with_urls(a) for a in library.list_assets(project_id, kind, q)]
+
+    @app.post("/assets/relink-search", dependencies=auth)
+    def relink_search(body: SearchRequest) -> dict:
+        try:
+            return library.start_search(body.folder).to_dict()
+        except FileNotFoundError:
+            raise HTTPException(404, "Folder not found")
+
+    @app.get("/assets/{asset_id}", dependencies=auth)
+    def get_asset(asset_id: str) -> dict:
+        a = library.get(asset_id)
+        if a is None:
+            raise HTTPException(404, "Asset not found")
+        return _with_urls(a)
+
+    @app.patch("/assets/{asset_id}", dependencies=auth)
+    def patch_asset(asset_id: str, body: AssetPatch) -> dict:
+        try:
+            return _with_urls(library.update(asset_id, body.project_id))
+        except KeyError:
+            raise HTTPException(404, "Asset or project not found")
+
+    @app.delete("/assets/{asset_id}", dependencies=auth, status_code=204, response_class=Response)
+    def delete_asset(asset_id: str) -> Response:
+        try:
+            library.remove(asset_id)
+        except KeyError:
+            raise HTTPException(404, "Asset not found")
+        return Response(status_code=204)
+
+    @app.post("/assets/{asset_id}/relink", dependencies=auth)
+    def relink_asset(asset_id: str, body: RelinkRequest) -> dict:
+        try:
+            return _with_urls(library.relink(asset_id, body.path, body.force))
+        except KeyError:
+            raise HTTPException(404, "Asset not found")
+        except FileNotFoundError:
+            raise HTTPException(404, "File not found")
+        except library.RelinkMismatch as e:
+            raise HTTPException(409, str(e))
+        except media_ff.FFmpegError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/assets/{asset_id}/waveform", dependencies=auth)
+    def asset_waveform(asset_id: str) -> dict:
+        w = library.waveform(asset_id)
+        if w is None:
+            raise HTTPException(404, "No waveform for this asset")
+        return w
+
+    @app.post("/assets/{asset_id}/silence", dependencies=auth)
+    def asset_silence(asset_id: str, body: SilenceRequest) -> dict:
+        try:
+            return library.detect_silence(asset_id, body.noise_db, body.min_silence)
+        except KeyError:
+            raise HTTPException(404, "Asset not found")
+        except FileNotFoundError as e:
+            raise HTTPException(409, str(e))
+        except media_ff.FFmpegError as e:
+            raise HTTPException(422, str(e))
+
+    @app.post("/assets/{asset_id}/proxy", dependencies=auth)
+    def asset_proxy(asset_id: str) -> dict:
+        try:
+            rec = _recommendation()
+            return library.start_proxy(asset_id, rec["encoding"], rec["decoding"]["hardware"]).to_dict()
+        except KeyError:
+            raise HTTPException(404, "Asset not found")
+        except (FileNotFoundError, ValueError) as e:
+            raise HTTPException(409, str(e))
+
+    @app.get("/media/{asset_id}/{variant}")
+    def media_file(asset_id: str, variant: Literal["thumb", "strip", "proxy", "original"],
+                   exp: int = Query(...), sig: str = Query(..., max_length=64)) -> FileResponse:
+        """No token header here (img/video tags can't send it): access needs a valid signed link instead."""
+        if not library.check_sig(asset_id, variant, exp, sig):
+            raise HTTPException(403, "Link expired or invalid")
+        try:
+            f = library.file_for(asset_id, variant)
+        except KeyError:
+            f = None
+        if f is None:
+            raise HTTPException(404, "Not available")
+        return FileResponse(f, headers={"Cache-Control": "private, max-age=3600"})
 
     # ---------------- Jobs ----------------
     @app.get("/jobs", dependencies=auth)

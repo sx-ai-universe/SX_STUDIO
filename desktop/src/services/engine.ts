@@ -11,6 +11,9 @@ declare global {
       appVersion: () => Promise<string>;
       pickMedia: () => Promise<string | null>;
       openUserFontsFolder: () => Promise<string>;
+      pickFiles: () => Promise<string[]>;
+      pickFolder: () => Promise<string | null>;
+      pathForFile: (file: File) => string;
       onEngineStatus: (cb: (s: string) => void) => () => void;
     };
   }
@@ -105,6 +108,30 @@ export type ToolCall = {
   name: string; arguments: Record<string, unknown>; valid: boolean; error?: string; description?: string;
   needs_confirmation?: boolean; result?: Record<string, unknown>;
 };
+export type AssetKind = "video" | "audio" | "image";
+export type Asset = {
+  id: string; project_id: string | null; name: string; path: string; kind: AssetKind; size: number | null;
+  duration: number | null; width: number | null; height: number | null; fps: number | null; vcodec: string | null;
+  acodec: string | null; has_audio: boolean | null; playable: boolean | null; status: "ok" | "missing" | "changed" | "error";
+  error: string | null; created_at: string; has_thumb: boolean; has_strip: boolean; has_waveform: boolean; has_proxy: boolean;
+  urls: Partial<Record<"thumb" | "strip" | "proxy" | "original", string>>;
+  info?: { pix_fmt: string | null; rotation: number; vfr: boolean; hdr: boolean; sample_rate: number | null; channels: number | null;
+    bit_rate: number | null; container: string | null; notes: string[] } | null;
+  silence?: SilenceResult | null;
+};
+export type SilenceResult = {
+  noise_db: number; min_silence: number; duration: number; silences: [number, number][]; speech: [number, number][];
+  silence_seconds: number; speech_seconds: number;
+};
+export type Waveform = { duration: number; peaks: number[]; rms: number[] };
+export type ImportResult = {
+  imported: { id: string; name: string; kind: AssetKind; warnings: string[] }[];
+  updated: { id: string; name: string }[]; skipped: { path: string; reason: string }[]; errors: { path: string; reason: string }[];
+};
+
+/** Absolute URL for a signed engine media link (thumbnails, video). */
+export const mediaUrl = (rel?: string) => (rel && conn ? `${conn.url}${rel}` : undefined);
+
 export type ChatReply = { reply: string; tool_call: ToolCall | null; model: string };
 
 export type Drive = { mount: string; fstype: string; total_gb: number; free_gb: number; percent: number };
@@ -199,6 +226,23 @@ export const Engine = {
   activity: (days: number) => api<DayCount[]>(`/activity?days=${days}`),
   aiStatus: () => api<AiStatus>("/ai/status"),
   models: () => api<ModelsResponse>("/models"),
+  assets: (p: { project_id?: string; kind?: AssetKind; q?: string } = {}) => {
+    const qs = new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString();
+    return api<Asset[]>(`/assets${qs ? `?${qs}` : ""}`);
+  },
+  asset: (id: string) => api<Asset>(`/assets/${id}`),
+  importAssets: (paths: string[], projectId?: string) =>
+    api<JobInfo>("/assets/import", { method: "POST", body: JSON.stringify({ paths, project_id: projectId ?? null }) }),
+  setAssetProject: (id: string, projectId: string | null) =>
+    api<Asset>(`/assets/${id}`, { method: "PATCH", body: JSON.stringify({ project_id: projectId }) }),
+  removeAsset: (id: string) => api<void>(`/assets/${id}`, { method: "DELETE" }),
+  relinkAsset: (id: string, path: string, force = false) =>
+    api<Asset>(`/assets/${id}/relink`, { method: "POST", body: JSON.stringify({ path, force }) }),
+  searchMissing: (folder: string) => api<JobInfo>("/assets/relink-search", { method: "POST", body: JSON.stringify({ folder }) }),
+  waveform: (id: string) => api<Waveform>(`/assets/${id}/waveform`),
+  detectSilence: (id: string, noise_db: number, min_silence: number) =>
+    api<SilenceResult>(`/assets/${id}/silence`, { method: "POST", body: JSON.stringify({ noise_db, min_silence }) }),
+  makeProxy: (id: string) => api<JobInfo>(`/assets/${id}/proxy`, { method: "POST" }),
   installModel: (id: string) => api<JobInfo>(`/models/${id}/install`, { method: "POST" }),
   verifyModel: (id: string) => api<JobInfo>(`/models/${id}/verify`, { method: "POST" }),
   removeModel: (id: string) => api<void>(`/models/${id}`, { method: "DELETE" }),

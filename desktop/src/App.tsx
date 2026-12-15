@@ -9,6 +9,7 @@ import { TopBar } from "./components/TopBar";
 import { moduleById } from "./modules/registry";
 import { ComingSoon } from "./pages/ComingSoon";
 import { AIModels } from "./pages/AIModels";
+import { Assets } from "./pages/Assets";
 import { Dashboard } from "./pages/Dashboard";
 import { FontManager } from "./pages/FontManager";
 import { Typography } from "./pages/Typography";
@@ -27,6 +28,7 @@ function Page() {
   if (page === "typography") return <Typography />;
   if (page === "font-manager") return <FontManager />;
   if (page === "ai-models") return <AIModels />;
+  if (page === "assets") return <Assets />;
   const m = moduleById(page);
   return m ? <ComingSoon m={m} /> : <Dashboard />;
 }

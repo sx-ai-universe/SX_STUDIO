@@ -45,6 +45,7 @@ SX Studio is two programs that ship in one installer:
 |---|---|
 | Database, settings | `%APPDATA%\SX Studio\` (override with `SX_DATA_DIR`) |
 | Logs | `%APPDATA%\SX Studio\logs\` |
+| Thumbnails, waveforms, preview copies | `%APPDATA%\SX Studio\cache\assets\<id>\` (safe to delete; originals stay where the user keeps them) |
 | AI models & runtimes | `%LOCALAPPDATA%\SX Studio\models\<id>\` (+ `sx-installed.json` with file hashes) |
 | Bundled fonts | `assets/fonts/` (OFL licenses in `assets/fonts/licenses/`) |
 | User fonts | `%APPDATA%\SX Studio\fonts\` |
@@ -76,5 +77,12 @@ All routes need header `X-SX-Token`, except `/health`.
 | GET/POST | `/llm/status`, `/llm/start`, `/llm/stop` | local language model server |
 | POST | `/ai/chat` | assistant reply + validated tool proposal |
 | GET/POST | `/ai/tools`, `/ai/tools/run` | allowed tools / run a user-confirmed tool |
+| POST | `/assets/import` | background job: probe, fingerprint, thumbnail, filmstrip, waveform `{paths[], project_id?}` |
+| GET | `/assets`, `/assets/{id}` | library (status ok / missing / changed) with signed media links |
+| PATCH / DELETE | `/assets/{id}` | move to project / remove from library (record + cache only, never the original) |
+| POST | `/assets/{id}/relink`, `/assets/relink-search` | relink one file (content check) / find missing files in a folder |
+| GET / POST | `/assets/{id}/waveform`, `/assets/{id}/silence` | waveform peaks / silence detection |
+| POST | `/assets/{id}/proxy` | background job: 720p H.264 preview copy (NVENC → libx264 fallback) |
+| GET | `/media/{id}/{thumb\|strip\|proxy\|original}?exp&sig` | file stream with Range; HMAC-signed short-lived link instead of the token |
 
 Recommendation logic lives in `sx_engine/gpu/recommend.py`; user settings in `sx_engine/core/user_settings.py` (atomic writes).

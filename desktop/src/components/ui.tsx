@@ -59,7 +59,7 @@ export function PrimaryButton({ children, ...p }: React.ButtonHTMLAttributes<HTM
 export function GhostButton({ children, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button {...p}
-      className={`border border-line bg-chip rounded-full px-6 h-11 inline-flex items-center gap-2 font-medium hover:brightness-125 disabled:opacity-50 ${p.className ?? ""}`}>
+      className={`border border-line bg-chip rounded-full px-6 h-11 inline-flex items-center gap-2 font-medium whitespace-nowrap shrink-0 hover:brightness-125 disabled:opacity-50 ${p.className ?? ""}`}>
       {children}
     </button>
   );
