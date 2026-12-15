@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.3 — 2026-12-16 (font backup and restore)
+- Font Manager ▸ Your fonts: “Back up my fonts” zips every font of your own into OneDrive (Documents ▸ SX Studio Font Backup ▸ All my fonts.zip); “Restore my fonts” finds that backup on any computer signed in to the same OneDrive and installs the fonts that are missing, in one click. The banner says how many backed-up fonts are not installed yet.
+
 ## 0.7.2 — 2026-12-16 (restore fonts from a backup)
 - “Add font file or .zip…” also takes a .zip: every font inside is checked and added in one go (other files are skipped). Handy for restoring your own font backup on a new computer.
 

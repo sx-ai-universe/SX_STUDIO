@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Download, ExternalLink, FilePlus2, FolderOpen, RefreshCw, Search, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, ArchiveRestore, CheckCircle2, CloudUpload, Download, ExternalLink, FilePlus2, FolderOpen, RefreshCw, Search, Star, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
@@ -37,7 +37,7 @@ export function FontManager() {
 
   return (
     <div className="space-y-5">
-    <MyFonts fonts={data?.fonts ?? []} onRefresh={refresh} refreshing={refreshing} />
+    <MyFonts fonts={data?.fonts ?? []} onRefresh={refresh} refreshing={refreshing} onChanged={reload} />
     <FontStore onChanged={reload} />
     <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <Panel title="Font Manager" action={
@@ -202,12 +202,36 @@ function FontDetail({ f, sample, setSample, dark }: { f: FontInfo; sample: strin
 }
 
 /** The fonts the user added (bought or downloaded), each shown in its own lettering. */
-function MyFonts({ fonts, onRefresh, refreshing }: { fonts: FontInfo[]; onRefresh: () => void; refreshing: boolean }) {
+function MyFonts({ fonts, onRefresh, refreshing, onChanged }: { fonts: FontInfo[]; onRefresh: () => void; refreshing: boolean; onChanged: () => void }) {
+  const { notify } = useApp();
+  const { data: backup, reload: reloadBackup } = useEngineData(Engine.fontBackup, []);
+  const [busy, setBusy] = useState<"restore" | "backup" | null>(null);
+  const restore = async () => {
+    setBusy("restore");
+    try { const r = await Engine.restoreFonts(); onChanged(); reloadBackup(); notify(`${r.added.length} font(s) restored — they are in Caption Studio now`, "success"); }
+    catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } finally { setBusy(null); }
+  };
+  const makeBackup = async () => {
+    setBusy("backup");
+    try { const r = await Engine.backupFonts(); reloadBackup(); notify(`${r.fonts} font(s) backed up${r.onedrive ? " to OneDrive" : ""}: ${r.path}`, "success"); }
+    catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } finally { setBusy(null); }
+  };
   const mine = fonts.filter((f) => f.source === "user" && f.valid && !f.duplicate_of)
     .sort((a, b) => Number(b.supports_bengali) - Number(a.supports_bengali) || a.family.localeCompare(b.family));
   const ok = mine.filter((f) => f.supports_bengali).length;
   return (
     <Panel title={`Your fonts (${mine.length})`} action={<GhostButton onClick={onRefresh} disabled={refreshing}><RefreshCw size={15} className={refreshing ? "animate-spin" : ""} /> Refresh</GhostButton>}>
+      <div className={`rounded-2xl px-4 py-3 mb-3 flex flex-wrap items-center gap-3 ${backup?.found && backup.missing > 0 ? "bg-violet-500/15 ring-1 ring-violet-400/50" : "bg-chip"}`}>
+        <ArchiveRestore size={20} className="text-violet-300 shrink-0" />
+        <div className="flex-1 min-w-[240px] text-sm">
+          {backup?.found ? (backup.missing > 0
+            ? <><b className="font-medium">Font backup found — {backup.missing} font(s) not installed yet.</b><div className="text-xs text-muted break-all">{backup.path}</div></>
+            : <><b className="font-medium">All {backup.fonts} fonts from your backup are installed.</b><div className="text-xs text-muted break-all">{backup.path}</div></>)
+            : <><b className="font-medium">No font backup yet.</b><div className="text-xs text-muted">Back up your fonts to OneDrive so a new computer gets them back with one click.</div></>}
+        </div>
+        {backup?.found && <PrimaryButton disabled={busy !== null || backup.missing === 0} onClick={restore}><ArchiveRestore size={15} /> {busy === "restore" ? "Restoring…" : "Restore my fonts"}</PrimaryButton>}
+        <GhostButton disabled={busy !== null || mine.length === 0} onClick={makeBackup}><CloudUpload size={15} /> {busy === "backup" ? "Backing up…" : backup?.found ? "Update backup" : "Back up my fonts"}</GhostButton>
+      </div>
       <p className="text-sm text-muted mb-3">{ok} of them write Unicode Bangla and are in Caption Studio's fonts. Older ANSI fonts (for Bijoy typing) can't show Unicode text, so they are listed but not used for captions.</p>
       {mine.length === 0 ? <p className="text-sm text-faint">No fonts of your own yet — add some below.</p> : (
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2400px]:grid-cols-6">

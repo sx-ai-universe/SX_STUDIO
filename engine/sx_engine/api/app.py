@@ -410,6 +410,27 @@ def create_app() -> FastAPI:
         except KeyError:
             raise HTTPException(404, "Not in the font list")
 
+    @app.get("/fonts/backup", dependencies=auth)
+    def font_backup_status() -> dict:
+        from sx_engine.typography import catalog
+        return catalog.backup_status()
+
+    @app.post("/fonts/backup/restore", dependencies=auth)
+    def font_backup_restore() -> dict:
+        from sx_engine.typography import catalog
+        try:
+            return catalog.restore_backup()
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.post("/fonts/backup", dependencies=auth)
+    def font_backup_make() -> dict:
+        from sx_engine.typography import catalog
+        try:
+            return catalog.make_backup()
+        except (ValueError, OSError) as e:
+            raise HTTPException(422, str(e))
+
     @app.post("/fonts/upload", dependencies=auth)
     async def font_upload(request: Request, name: str = Query(..., max_length=200)) -> dict:
         from sx_engine.typography import catalog

@@ -249,3 +249,22 @@ def test_add_fonts_from_zip(tmp_path, monkeypatch):
     assert (tmp_path / "fonts" / "A.ttf").exists()
     with pytest.raises(ValueError):
         catalog.add_user_font("x.zip", b"not a zip")
+
+
+def test_font_backup_roundtrip(tmp_path, monkeypatch):
+    from sx_engine.core.config import settings
+    from sx_engine.typography import catalog
+    data, cloud = tmp_path / "data", tmp_path / "OneDrive"
+    cloud.mkdir()
+    monkeypatch.setattr(settings, "data_dir", data)
+    monkeypatch.setattr(catalog, "_backup_roots", lambda: [cloud])
+    assert not catalog.backup_status()["found"]
+    catalog.add_user_font("Mine.ttf", _font_bytes())
+    r = catalog.make_backup()
+    assert r["fonts"] == 1 and (cloud / catalog.BACKUP_DIR / catalog.BACKUP_ZIP).exists()
+    st = catalog.backup_status()
+    assert st["found"] and st["fonts"] == 1 and st["missing"] == 0
+    (data / "fonts" / "Mine.ttf").unlink()  # "new computer"
+    assert catalog.backup_status()["missing"] == 1
+    assert len(catalog.restore_backup()["added"]) == 1
+    assert (data / "fonts" / "Mine.ttf").exists() and catalog.backup_status()["missing"] == 0

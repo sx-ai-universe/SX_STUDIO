@@ -181,3 +181,90 @@ def add_user_font(filename: str, data: bytes, rescan: bool = True) -> dict:
     f = found[0] if found else None
     return {"path": str(p), "family": f.family if f else safe, "style": f.style if f else "",
             "bangla": bool(f and f.supports_bengali), "id": f.id if f else None}
+
+
+# ---------------- personal font backup (OneDrive) ----------------
+BACKUP_DIR = "SX Studio Font Backup"
+BACKUP_ZIP = "All my fonts.zip"
+
+
+def _backup_roots() -> list[Path]:
+    """Where a backup may live: OneDrive (synced to the cloud, so it survives a dead computer), then Documents."""
+    import os
+    roots: list[Path] = []
+    for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        v = os.environ.get(var)
+        if v:
+            roots.append(Path(v) / "Documents")
+            roots.append(Path(v))
+    home = Path.home()
+    roots += [home / "OneDrive" / "Documents", home / "OneDrive", home / "Documents"]
+    out: list[Path] = []
+    for r in roots:
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def find_backup() -> Path | None:
+    for r in _backup_roots():
+        p = r / BACKUP_DIR / BACKUP_ZIP
+        if p.is_file():
+            return p
+    return None
+
+
+def _installed_sizes() -> set[tuple[str, int]]:
+    d = settings.data_dir / "fonts"
+    return {(p.name.lower(), p.stat().st_size) for p in d.rglob("*") if p.is_file()} if d.exists() else set()
+
+
+def backup_status() -> dict:
+    import zipfile
+    p = find_backup()
+    if p is None:
+        return {"found": False, "path": None, "fonts": 0, "missing": 0,
+                "save_to": str(_backup_roots()[0] / BACKUP_DIR / BACKUP_ZIP) if _backup_roots() else None}
+    have = _installed_sizes()
+    try:
+        names = [(i.filename.rsplit("/", 1)[-1], i.file_size) for i in zipfile.ZipFile(p).infolist()
+                 if not i.is_dir() and "__MACOSX" not in i.filename and Path(i.filename).suffix.lower() in FONT_EXTS]
+    except zipfile.BadZipFile:
+        return {"found": False, "path": str(p), "fonts": 0, "missing": 0, "broken": True}
+    missing = [n for n, size in names if (n.lower(), size) not in have]
+    return {"found": True, "path": str(p), "fonts": len(names), "missing": len(missing), "missing_names": missing[:50]}
+
+
+def restore_backup() -> dict:
+    p = find_backup()
+    if p is None:
+        raise ValueError("No font backup found in OneDrive or Documents.")
+    return add_user_fonts_zip(p.read_bytes())
+
+
+def make_backup() -> dict:
+    """Every font in the user's own font folder, zipped into OneDrive (or Documents), replacing the old zip."""
+    import zipfile
+    src = settings.data_dir / "fonts"
+    files = [f for f in src.rglob("*") if f.is_file() and f.suffix.lower() in FONT_EXTS] if src.exists() else []
+    if not files:
+        raise ValueError("You have no fonts of your own to back up yet.")
+    roots = [r for r in _backup_roots() if r.exists()] or [Path.home() / "Documents"]
+    dest = roots[0] / BACKUP_DIR
+    dest.mkdir(parents=True, exist_ok=True)
+    out = dest / BACKUP_ZIP
+    tmp = out.with_suffix(".zip.part")
+    seen: set[str] = set()
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(files):
+            if f.name.lower() in seen:
+                continue
+            seen.add(f.name.lower())
+            z.write(f, f.name)
+    tmp.replace(out)
+    readme = dest / "README.txt"
+    if not readme.exists():
+        readme.write_text("Your own fonts, backed up by SX Studio. For your own use only - paid font licences usually "
+                          "do not allow sharing.\n\nOn a new computer: SX Studio > Font Manager > Restore my fonts.\n",
+                          encoding="utf-8")
+    return {"path": str(out), "fonts": len(seen), "onedrive": "onedrive" in str(out).lower()}
