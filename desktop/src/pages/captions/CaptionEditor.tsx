@@ -416,8 +416,8 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
         {/* ---- preview + timeline (centre, stays put) ---- */}
         <section className="glass p-4 min-w-0 flex flex-col xl:min-h-0 order-1 xl:order-2">
           {src ? (
-            <div ref={box} className="relative rounded-xl overflow-hidden bg-black aspect-video xl:aspect-auto xl:flex-1 xl:min-h-[220px]">
-              <video ref={video} src={mediaUrl(src)} className="absolute inset-0 w-full h-full object-contain" playsInline
+            <div ref={box} className="relative overflow-hidden aspect-video xl:aspect-auto xl:flex-1 xl:min-h-[220px] [&:fullscreen]:bg-black">
+              <video ref={video} src={mediaUrl(src)} className="absolute inset-0 w-full h-full object-contain bg-transparent" playsInline
                 onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); if (video.current) setTime(video.current.currentTime); }}
                 onSeeked={(e) => setTime(e.currentTarget.currentTime)} onTimeUpdate={(e) => { if (!playing) setTime(e.currentTarget.currentTime); }}
                 onClick={() => { const v = video.current; if (v) { if (v.paused) v.play(); else v.pause(); } }} />
