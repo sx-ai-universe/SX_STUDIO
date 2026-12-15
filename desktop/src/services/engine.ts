@@ -164,6 +164,27 @@ export async function renderCue(text: string, style: Partial<CaptionStyle>, widt
   return { url: URL.createObjectURL(await res.blob()), pos: JSON.parse(res.headers.get("X-SX-Cue-Pos") ?? "{}") };
 }
 
+export type AudioSettings = {
+  noise: number; highpass: number; warmth: number; mud: number; presence: number; de_ess: boolean;
+  compress: number; target_lufs: number | null; true_peak: number;
+};
+export type Loudness = { input_i: number; input_tp: number; input_lra: number; input_thresh: number; target_offset: number };
+
+/** A short WAV of the processed (or original, with bypass) sound, as a blob URL. */
+export async function audioPreview(assetId: string, settings: AudioSettings, start: number, duration: number, bypass: boolean): Promise<string> {
+  if (!conn) await connect();
+  const res = await fetch(`${conn!.url}/audio/preview`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-SX-Token": conn!.token },
+    body: JSON.stringify({ asset_id: assetId, settings, start, duration, bypass }),
+  });
+  if (!res.ok) {
+    let d = res.statusText;
+    try { const b = await res.json(); d = typeof b.detail === "string" ? b.detail : JSON.stringify(b.detail); } catch { /* */ }
+    throw new EngineError(d, res.status);
+  }
+  return URL.createObjectURL(await res.blob());
+}
+
 /** Exact export frame (video + caption) as a blob URL. */
 export async function captionPreview(trackId: string, t: number, style: Partial<CaptionStyle>, width = 960): Promise<string> {
   if (!conn) await connect();
@@ -304,6 +325,11 @@ export const Engine = {
     api<SilencePlan>("/edit/silence/detect", { method: "POST", body: JSON.stringify({ asset_id: assetId, noise_db, min_silence, padding, min_cut }) }),
   renderSilenceCut: (assetId: string, cuts: [number, number][]) =>
     api<JobInfo>("/edit/silence/render", { method: "POST", body: JSON.stringify({ asset_id: assetId, cuts }) }),
+  audioPresets: () => api<{ default: AudioSettings; presets: Record<string, AudioSettings> }>("/audio/presets"),
+  measureAudio: (assetId: string, settings: AudioSettings) =>
+    api<{ original: Loudness; processed: Loudness; target: number | null }>("/audio/measure", { method: "POST", body: JSON.stringify({ asset_id: assetId, settings }) }),
+  renderAudio: (assetId: string, settings: AudioSettings) =>
+    api<JobInfo>("/audio/render", { method: "POST", body: JSON.stringify({ asset_id: assetId, settings }) }),
   makeProxy: (id: string) => api<JobInfo>(`/assets/${id}/proxy`, { method: "POST" }),
   installModel: (id: string) => api<JobInfo>(`/models/${id}/install`, { method: "POST" }),
   verifyModel: (id: string) => api<JobInfo>(`/models/${id}/verify`, { method: "POST" }),

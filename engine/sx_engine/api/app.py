@@ -22,7 +22,8 @@ from sx_engine.ai.llm import runtime as llm
 from sx_engine.core.jobs import jobs
 from sx_engine.captions import cues as cap_cues
 from sx_engine.captions import store as captions
-from sx_engine.edit import silence_cut
+from sx_engine.edit import audio_clean, silence_cut
+from sx_engine.media.library import cache_of
 from sx_engine.media import ff as media_ff
 from sx_engine.media import library
 from sx_engine.models import manager as models
@@ -179,6 +180,17 @@ class SilenceDetect(BaseModel):
 class SilenceRender(BaseModel):
     asset_id: str = Field(max_length=36)
     cuts: list[list[float]] = Field(max_length=5000)
+
+
+class AudioJob(BaseModel):
+    asset_id: str = Field(max_length=36)
+    settings: dict = Field(default_factory=dict)
+
+
+class AudioPreview(AudioJob):
+    start: float = Field(0, ge=0)
+    duration: float = Field(10, gt=0, le=30)
+    bypass: bool = False
 
 
 class CueRender(BaseModel):
@@ -556,6 +568,49 @@ def create_app() -> FastAPI:
                 return silence_cut.render(p, info, cuts, out, rec["encoding"], hw_decode=rec["decoding"]["hardware"],
                                           on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled)
             return jobs.submit("silence-cut", f"Cut silences from {p.name}", run, target=f"cut:{body.asset_id}").to_dict()
+        return _cap_errors(go)
+
+    # ---------------- Audio Studio (Phase 7) ----------------
+    def _audio_src(asset_id: str):
+        p, info, a = captions._source(asset_id)
+        if not info.get("has_audio"):
+            raise ValueError("This file has no audio.")
+        return p, info, a, audio_clean.Analyzer(cache_of(asset_id) / "audio")
+
+    @app.get("/audio/presets", dependencies=auth)
+    def audio_presets() -> dict:
+        return {"default": audio_clean.asdict(audio_clean.AudioSettings()),
+                "presets": {k: audio_clean.asdict(audio_clean.AudioSettings.from_dict(v)) for k, v in audio_clean.PRESETS.items()}}
+
+    @app.post("/audio/measure", dependencies=auth)
+    def audio_measure(body: AudioJob) -> dict:
+        def go():
+            p, info, _, an = _audio_src(body.asset_id)
+            s = audio_clean.AudioSettings.from_dict(body.settings)
+            return {"original": an.original(p), "processed": an.processed(p, s), "target": s.target_lufs}
+        return _cap_errors(go)
+
+    @app.post("/audio/preview", dependencies=auth)
+    def audio_preview(body: AudioPreview) -> Response:
+        def go():
+            p, info, _, an = _audio_src(body.asset_id)
+            s = audio_clean.AudioSettings.from_dict(body.settings)
+            start = min(body.start, max(0.0, float(info["duration"]) - 1))
+            return audio_clean.preview(p, s, an, start, body.duration, body.bypass)
+        return Response(_cap_errors(go), media_type="audio/wav")
+
+    @app.post("/audio/render", dependencies=auth)
+    def audio_render(body: AudioJob) -> dict:
+        def go():
+            p, info, a, an = _audio_src(body.asset_id)
+            s = audio_clean.AudioSettings.from_dict(body.settings)
+            ext = ".mp4" if info["kind"] == "video" else ".m4a"
+            out = captions.unique_path(settings.exports_dir, f"{Path(a.name or a.path).stem} - clean audio", ext)
+
+            def run(job):
+                return audio_clean.render(p, info, s, an, out, on_progress=lambda x, m: job.update(x, m),
+                                          cancelled=lambda: job.cancelled)
+            return jobs.submit("audio-clean", f"Clean audio of {p.name}", run, target=f"audio:{body.asset_id}").to_dict()
         return _cap_errors(go)
 
     # ---------------- Jobs ----------------
