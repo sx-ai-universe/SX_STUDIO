@@ -1,9 +1,9 @@
 import { AlertTriangle, CheckCircle2, Download, ExternalLink, FilePlus2, FolderOpen, RefreshCw, Search, Star, Trash2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { useRenderedText } from "../hooks/useRenderedText";
-import { Engine, type FontInfo } from "../services/engine";
+import { Engine, loadFontFace, type FontInfo } from "../services/engine";
 import { useApp } from "../stores/app";
 
 const CATS = ["all", "favorites", "bengali", "english", "display", "user"] as const;
@@ -37,6 +37,7 @@ export function FontManager() {
 
   return (
     <div className="space-y-5">
+    <MyFonts fonts={data?.fonts ?? []} onRefresh={refresh} refreshing={refreshing} />
     <FontStore onChanged={reload} />
     <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <Panel title="Font Manager" action={
@@ -196,6 +197,38 @@ function FontDetail({ f, sample, setSample, dark }: { f: FontInfo; sample: strin
         {f.duplicate_of && row("Duplicate of", f.duplicate_of)}
       </div>
       {f.problems.map((p) => <div key={p} className="mt-2"><ErrorNote message={p} /></div>)}
+    </div>
+  );
+}
+
+/** The fonts the user added (bought or downloaded), each shown in its own lettering. */
+function MyFonts({ fonts, onRefresh, refreshing }: { fonts: FontInfo[]; onRefresh: () => void; refreshing: boolean }) {
+  const mine = fonts.filter((f) => f.source === "user" && f.valid && !f.duplicate_of)
+    .sort((a, b) => Number(b.supports_bengali) - Number(a.supports_bengali) || a.family.localeCompare(b.family));
+  const ok = mine.filter((f) => f.supports_bengali).length;
+  return (
+    <Panel title={`Your fonts (${mine.length})`} action={<GhostButton onClick={onRefresh} disabled={refreshing}><RefreshCw size={15} className={refreshing ? "animate-spin" : ""} /> Refresh</GhostButton>}>
+      <p className="text-sm text-muted mb-3">{ok} of them write Unicode Bangla and are in Caption Studio's fonts. Older ANSI fonts (for Bijoy typing) can't show Unicode text, so they are listed but not used for captions.</p>
+      {mine.length === 0 ? <p className="text-sm text-faint">No fonts of your own yet — add some below.</p> : (
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2400px]:grid-cols-6">
+          {mine.map((f) => <MyFontCard key={f.id} f={f} />)}
+        </div>
+      )}
+    </Panel>
+  );
+}
+function MyFontCard({ f }: { f: FontInfo }) {
+  const [fam, setFam] = useState<string | null>(null);
+  useEffect(() => { let on = true; loadFontFace(f).then((x) => on && setFam(x)).catch(() => {}); return () => { on = false; }; }, [f.id]);
+  return (
+    <div className={`rounded-2xl p-3 flex flex-col gap-2 ${f.supports_bengali ? "bg-gradient-to-br from-zinc-800/80 to-black/70" : "bg-chip opacity-70"}`}>
+      <div className="h-12 flex items-center overflow-hidden text-[26px] leading-tight whitespace-nowrap" lang="bn" style={{ fontFamily: fam ? `"${fam}"` : undefined }}>
+        {f.supports_bengali ? "আমার সোনার বাংলা" : f.family}
+      </div>
+      <div className="flex items-center gap-2 text-xs">
+        <span className="truncate flex-1">{f.family} <span className="text-faint">{f.style}</span></span>
+        {f.supports_bengali ? <span className="text-ok flex items-center gap-1 shrink-0"><CheckCircle2 size={13} /> Captions</span> : <span className="text-faint shrink-0">ANSI</span>}
+      </div>
     </div>
   );
 }
