@@ -137,7 +137,9 @@ export type CaptionStyle = {
   shadow_opacity: number; shadow_color: string; shadow_blur: number; shadow_dx: number; shadow_dy: number;
   background_color: string | null; background_opacity: number; background_radius: number; background_padding: number;
   letter_spacing: number; line_spacing: number; position_y: number; max_width: number; weight: number | null;
+  animation?: CaptionAnimation; highlight_color?: string;
 };
+export type CaptionAnimation = "none" | "karaoke" | "reveal" | "pop" | "fade";
 export type CaptionTrack = {
   id: string; asset_id: string; name: string; language: string | null; source: "whisper" | "srt" | "manual";
   model_id: string | null; count: number; style: CaptionStyle; created_at: string; updated_at: string | null; cues?: Cue[];
@@ -156,11 +158,12 @@ export type AutoCutPlan = {
 export type CuePos = { x: number; y: number; w: number; h: number; notdef: number };
 
 /** One caption drawn by SX Engine exactly as the export draws it, for a frame of w x h. Caller revokes the URL. */
-export async function renderCue(text: string, style: Partial<CaptionStyle>, width: number, height: number): Promise<{ url: string; pos: CuePos }> {
+export type CueAnim = { start: number; end: number; words: CueWord[]; t: number };
+export async function renderCue(text: string, style: Partial<CaptionStyle>, width: number, height: number, anim?: CueAnim): Promise<{ url: string; pos: CuePos }> {
   if (!conn) await connect();
   const res = await fetch(`${conn!.url}/captions/render-cue`, {
     method: "POST", headers: { "Content-Type": "application/json", "X-SX-Token": conn!.token },
-    body: JSON.stringify({ text, style, width: Math.round(width), height: Math.round(height) }),
+    body: JSON.stringify({ text, style, width: Math.round(width), height: Math.round(height), ...(anim ?? {}) }),
   });
   if (!res.ok) {
     let d = res.statusText;

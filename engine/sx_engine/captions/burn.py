@@ -23,6 +23,15 @@ from sx_engine.typography.fonts import fonts
 log = logging.getLogger(__name__)
 
 
+ANIMATIONS = {
+    "none": "Still",
+    "karaoke": "Highlight the spoken word",
+    "reveal": "Words appear as they are spoken",
+    "pop": "Pop in + highlight the spoken word",
+    "fade": "Fade in and out",
+}
+
+
 @dataclass
 class CaptionStyle:
     """Sizes are in pixels for a 1080-pixel-high video; scaled automatically for 720p / 4K / vertical."""
@@ -45,6 +54,8 @@ class CaptionStyle:
     position_y: float = 0.85  # centre of the caption, 0 = top, 1 = bottom
     max_width: float = 0.8  # fraction of the video width before wrapping
     weight: float | None = None
+    animation: str = "none"  # none / karaoke / reveal / pop / fade
+    highlight_color: str = "#FFD400"
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "CaptionStyle":
@@ -53,7 +64,9 @@ class CaptionStyle:
         st.size = min(max(float(st.size), 8), 400)
         st.position_y = min(max(float(st.position_y), 0.02), 0.98)
         st.max_width = min(max(float(st.max_width), 0.2), 1.0)
-        for k in ("color", "stroke_color", "shadow_color", "background_color"):
+        if st.animation not in ANIMATIONS:
+            st.animation = "none"
+        for k in ("color", "stroke_color", "shadow_color", "background_color", "highlight_color"):
             v = getattr(st, k)
             if v is not None:
                 tr._rgba(v)  # raises ValueError on a bad colour
@@ -70,8 +83,10 @@ def _scale(w: int, h: int) -> float:
     return min(w, h) / 1080  # vertical 1080x1920 gets the same text size as 1920x1080
 
 
-def render_cue(text: str, st: CaptionStyle, w: int, h: int) -> tuple[Image.Image, dict]:
-    """The caption as it will appear on a w x h frame (transparent image + where it goes)."""
+def render_cue(text: str, st: CaptionStyle, w: int, h: int, *, word_colors: list[str | None] | None = None,
+               scale: float = 1.0, alpha: float = 1.0) -> tuple[Image.Image, dict]:
+    """The caption as it will appear on a w x h frame (transparent image + where it goes).
+    word_colors / scale / alpha are one animation state (see states())."""
     k = _scale(w, h)
     ts = tr.TextStyle(size=st.size * k, weight=st.weight, color=st.color, stroke_width=st.stroke_width * k,
                       stroke_color=st.stroke_color, shadow_color=st.shadow_color, shadow_opacity=st.shadow_opacity,
@@ -81,12 +96,97 @@ def render_cue(text: str, st: CaptionStyle, w: int, h: int) -> tuple[Image.Image
                       background_opacity=st.background_opacity, background_padding=st.background_padding * k,
                       background_radius=st.background_radius * k,
                       padding=8 * k + (st.background_padding * k if st.background_color else 0))
-    img, stats = tr.render(text, st.font_id, ts)
+    img, stats = tr.render(text, st.font_id, ts, word_colors)
     x = round((w - img.width) / 2)
     y = round(st.position_y * h - img.height / 2)
     margin = round(0.02 * h)
     y = min(max(y, margin), h - img.height - margin) if img.height < h - 2 * margin else max(0, (h - img.height) // 2)
+    if scale != 1.0:  # grow / shrink around the caption's centre
+        cx, cy = x + img.width / 2, y + img.height / 2
+        img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
+        x, y = round(cx - img.width / 2), round(cy - img.height / 2)
+    if alpha < 1.0:
+        a = img.getchannel("A").point(lambda v: round(v * max(alpha, 0)))
+        img.putalpha(a)
     return img, {"x": x, "y": y, "w": img.width, "h": img.height, "notdef": stats.get("notdef", 0)}
+
+
+def word_times(cue: dict) -> list[tuple[float, float]]:
+    """Start/end of every word of the cue's (possibly edited) text. Whisper timings when the words still match,
+    otherwise spread over the cue by word length."""
+    words = cue["text"].split()
+    ws = cue.get("words") or []
+    if words and len(ws) == len(words):
+        return [(float(w["start"]), float(w["end"])) for w in ws]
+    total = sum(len(w) for w in words) or 1
+    t, out, span = float(cue["start"]), [], float(cue["end"]) - float(cue["start"])
+    for w in words:
+        d = span * len(w) / total
+        out.append((t, t + d))
+        t += d
+    return out
+
+
+POP = [0.72, 0.86, 0.96, 1.04, 1.0]
+FADE_IN, FADE_OUT = [0.2, 0.45, 0.7, 0.9], [0.7, 0.4, 0.15]
+
+
+def states(cue: dict, st: CaptionStyle, fps: float = 30.0) -> list[tuple[float, float, dict]]:
+    """The cue as a list of (start, end, render kwargs) pieces that cover [cue.start, cue.end]."""
+    a, b = float(cue["start"]), float(cue["end"])
+    anim = st.animation
+    if anim == "none" or b - a < 0.05:
+        return [(a, b, {})]
+    n = len(cue["text"].split())
+    out: list[tuple[float, float, dict]] = []
+    if anim == "fade":
+        f = 1 / fps
+        ins = FADE_IN if b - a > (len(FADE_IN) + len(FADE_OUT)) * f else []
+        outs = FADE_OUT if ins else []
+        t = a
+        for al in ins:
+            out.append((t, t + f, {"alpha": al}))
+            t += f
+        mid_end = b - len(outs) * f
+        out.append((t, mid_end, {}))
+        t = mid_end
+        for al in outs:
+            out.append((t, t + f, {"alpha": al}))
+            t += f
+        return out
+    times = word_times(cue)
+    base, hi = st.color, st.highlight_color
+    bounds = [max(a, min(b, s)) for s, _ in times] + [b]
+
+    def colors(k: int) -> list[str | None]:
+        if anim == "reveal":
+            return [base if j < k else hi if j == k else None for j in range(n)]
+        return [hi if j == k else base for j in range(n)]
+    # before the first word is spoken
+    if bounds[0] > a + 1e-3:
+        out.append((a, bounds[0], {"word_colors": [None] * n if anim == "reveal" else [base] * n}))
+    for k in range(n):
+        s0, s1 = bounds[k], bounds[k + 1]
+        if s1 - s0 > 1e-3:
+            out.append((s0, s1, {"word_colors": colors(k)}))
+    if anim == "pop" and out:  # scale the first frames up
+        f = 1 / fps
+        first_s, first_e, kw = out[0]
+        pops, t = [], first_s
+        for sc in POP:
+            if t + f > first_e:
+                break
+            pops.append((t, t + f, {**kw, "scale": sc}))
+            t += f
+        out = pops + ([(t, first_e, kw)] if first_e - t > 1e-3 else []) + out[1:]
+    return out
+
+
+def state_at(cue: dict, st: CaptionStyle, t: float, fps: float = 30.0) -> dict:
+    for s0, s1, kw in states(cue, st, fps):
+        if s0 <= t < s1:
+            return kw
+    return {}
 
 
 def frame_at(src: Path, t: float, width: int) -> Image.Image:
@@ -95,12 +195,15 @@ def frame_at(src: Path, t: float, width: int) -> Image.Image:
     return Image.open(io.BytesIO(data)).convert("RGBA")
 
 
-def preview(src: Path, info: dict, text: str | None, st: CaptionStyle, t: float, width: int = 960) -> bytes:
-    """One video frame with the caption drawn exactly like the final export (same renderer, scaled)."""
+def preview(src: Path, info: dict, text: str | None, st: CaptionStyle, t: float, width: int = 960,
+            cue: dict | None = None) -> bytes:
+    """One video frame with the caption drawn exactly like the final export (same renderer, scaled).
+    With `cue`, the animation state at time t is shown."""
     W, H = info["width"], info["height"]
     frame = frame_at(src, t, width)
     if text:
-        cap, pos = render_cue(text, st, W, H)  # at full resolution, then scaled: identical to the export
+        kw = state_at({**cue, "text": text}, st, t, float(info.get("fps") or 30)) if cue else {}
+        cap, pos = render_cue(text, st, W, H, **kw)  # at full resolution, then scaled: identical to the export
         k = frame.width / W
         cap = cap.resize((max(1, round(cap.width * k)), max(1, round(cap.height * k))), Image.LANCZOS)
         frame.alpha_composite(cap, (round(pos["x"] * k), round(pos["y"] * k)))
@@ -110,7 +213,7 @@ def preview(src: Path, info: dict, text: str | None, st: CaptionStyle, t: float,
 
 
 def _overlay_list(cues: list[dict], st: CaptionStyle, W: int, H: int, duration: float, work: Path,
-                  on_progress: Callable[[float], None] | None) -> tuple[Path, int]:
+                  on_progress: Callable[[float], None] | None, fps: float = 30.0) -> tuple[Path, int]:
     work.mkdir(parents=True, exist_ok=True)
     blank = work / "blank.png"
     Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(blank, compress_level=1)
@@ -121,15 +224,24 @@ def _overlay_list(cues: list[dict], st: CaptionStyle, W: int, H: int, duration: 
             break
         if c["start"] > t + 0.001:
             lines += ["file blank.png", f"duration {c['start'] - t:.3f}"]
-        img, pos = render_cue(c["text"], st, W, H)
-        missing += pos["notdef"]
-        full = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        full.alpha_composite(img, (max(0, pos["x"]), max(0, pos["y"])))
-        name = f"c{i:05d}.png"
-        full.save(work / name, compress_level=1)
         end = min(c["end"], duration)
-        lines += [f"file {name}", f"duration {end - max(c['start'], t):.3f}"]
-        t = end
+        for si, (s0, s1, kw) in enumerate(states({**c, "end": end}, st, fps)):
+            s0 = max(s0, t)
+            if s1 - s0 < 1e-4:
+                continue
+            img, pos = render_cue(c["text"], st, W, H, **kw)
+            missing += pos["notdef"] if si == 0 else 0
+            full = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            px, py = pos["x"], pos["y"]
+            if px < 0 or py < 0:  # a popped caption wider than the frame: crop instead of moving it
+                img = img.crop((max(0, -px), max(0, -py), img.width, img.height))
+                px, py = max(0, px), max(0, py)
+            full.alpha_composite(img, (px, py))
+            name = f"c{i:05d}_{si:03d}.png"
+            full.save(work / name, compress_level=1)
+            lines += [f"file {name}", f"duration {s1 - s0:.3f}"]
+            t = s1
+        t = max(t, end)
         if on_progress:
             on_progress((i + 1) / len(cues))
     if duration > t:
@@ -153,7 +265,8 @@ def burn(src: Path, info: dict, cues: list[dict], st: CaptionStyle, out: Path, e
     tmp = out.with_name(out.stem + ".part.mp4")
     try:
         say = on_progress or (lambda *_: None)
-        lst, missing = _overlay_list(cues, st, W, H, dur, work, lambda x: say(0.05 * x, "Drawing captions…"))
+        lst, missing = _overlay_list(cues, st, W, H, dur, work, lambda x: say(0.05 * x, "Drawing captions…"),
+                                     float(info.get("fps") or 30.0))
         fc = "[0:v][1:v]overlay=0:0:format=auto:eof_action=pass:repeatlast=0,format=yuv420p[v]"
         base = ["-i", str(src), "-f", "concat", "-safe", "0", "-i", str(lst), "-filter_complex", fc,
                 "-map", "[v]", "-map", "0:a?", "-c:a", "copy", "-movflags", "+faststart", "-shortest", str(tmp)]

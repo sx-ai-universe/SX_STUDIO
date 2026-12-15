@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, GhostButton, Panel, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
 import { isActive, useJob } from "../../hooks/useJob";
-import { Engine, captionPreview, mediaUrl, renderCue, type Asset, type CaptionStyle, type CaptionTrack, type Cue, type CuePos } from "../../services/engine";
+import { Engine, captionPreview, mediaUrl, renderCue, type Asset, type CaptionAnimation, type CaptionStyle, type CaptionTrack, type Cue, type CuePos } from "../../services/engine";
 import { useApp } from "../../stores/app";
 import { JobBar } from "../AIModels";
 
@@ -26,10 +26,34 @@ export const PRESETS: { name: string; style: Partial<CaptionStyle> }[] = [
   { name: "Yellow bold", style: { color: "#FFD400", stroke_width: 6, stroke_color: "#000000", shadow_opacity: 0.5, background_color: null, size: 72 } },
   { name: "Box", style: { color: "#FFFFFF", stroke_width: 0, shadow_opacity: 0, background_color: "#000000", background_opacity: 0.65, size: 60 } },
   { name: "Reel", style: { color: "#FFFFFF", stroke_width: 8, stroke_color: "#7C3AED", shadow_opacity: 0.7, background_color: null, size: 90, position_y: 0.7, max_width: 0.85 } },
+  { name: "Karaoke reel", style: { color: "#FFFFFF", stroke_width: 8, stroke_color: "#000000", shadow_opacity: 0.6, background_color: null, size: 88, position_y: 0.72, max_width: 0.85, animation: "pop", highlight_color: "#FFD400" } },
+  { name: "Word by word", style: { color: "#FFFFFF", stroke_width: 6, stroke_color: "#000000", shadow_opacity: 0.6, background_color: null, size: 76, animation: "reveal", highlight_color: "#22D3EE" } },
 ];
 
 /* ---------------- live caption overlay (engine-rendered, same as export) ---------------- */
-function useCueImage(text: string | null, style: CaptionStyle, w: number, h: number) {
+/** Word timings of a cue's (possibly edited) text — same rule as the engine's word_times(). */
+export function wordTimes(c: Cue): [number, number][] {
+  const words = c.text.split(/\s+/).filter(Boolean);
+  if (words.length && c.words?.length === words.length) return c.words.map((w) => [w.start, w.end]);
+  const total = words.reduce((s, w) => s + w.length, 0) || 1;
+  let t = c.start;
+  return words.map((w) => { const d = ((c.end - c.start) * w.length) / total; const r: [number, number] = [t, t + d]; t += d; return r; });
+}
+
+/** Which animation state the cue is in at time t: a cache key and a representative time for the engine. */
+export function animState(c: Cue, t: number, anim: string | undefined): { key: string; t: number } | null {
+  if (!anim || anim === "none" || anim === "fade") return null;
+  const wt = wordTimes(c);
+  let k = -1;
+  wt.forEach(([s], i) => { if (Math.max(c.start, s) <= t) k = i; });
+  const s0 = k < 0 ? c.start : Math.max(c.start, wt[k][0]);
+  const s1 = k + 1 < wt.length ? Math.max(c.start, wt[k + 1][0]) : c.end;
+  return { key: `w${k}`, t: (s0 + s1) / 2 };
+}
+
+function useCueImage(cue: Cue | null, style: CaptionStyle, w: number, h: number, time: number) {
+  const text = cue?.text ?? null;
+  const st = cue ? animState(cue, time, style.animation) : null;
   const cache = useRef(new Map<string, { url: string; pos: CuePos }>());
   const [img, setImg] = useState<{ url: string; pos: CuePos } | null>(null);
   const styleKey = JSON.stringify(style);
@@ -39,18 +63,23 @@ function useCueImage(text: string | null, style: CaptionStyle, w: number, h: num
   }, [styleKey, w, h]);
   useEffect(() => {
     if (!text || w < 64 || h < 64) { setImg(null); return; }
-    const key = `${text}|${styleKey}|${Math.round(w)}x${Math.round(h)}`;
+    const key = `${text}|${styleKey}|${Math.round(w)}x${Math.round(h)}|${st ? `${cue!.start}-${st.key}` : ""}`;
     const hit = cache.current.get(key);
     if (hit) { setImg(hit); return; }
     let stop = false;
     const t = setTimeout(() => {
-      renderCue(text, style, w, h).then((r) => { cache.current.set(key, r); if (!stop) setImg(r); }).catch(() => { if (!stop) setImg(null); });
-    }, 60);
+      renderCue(text, style, w, h, st && cue ? { start: cue.start, end: cue.end, words: cue.words ?? [], t: st.t } : undefined).then((r) => { cache.current.set(key, r); if (!stop) setImg(r); }).catch(() => { if (!stop) setImg(null); });
+    }, st ? 0 : 60);
     return () => { stop = true; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, styleKey, w, h]);
+  }, [text, styleKey, w, h, st?.key, cue?.start]);
   return img;
 }
+
+export const ANIMS: [CaptionAnimation, string][] = [
+  ["none", "Still"], ["karaoke", "Highlight the spoken word"], ["reveal", "Words appear as spoken"],
+  ["pop", "Pop in + highlight"], ["fade", "Fade in / out"],
+];
 
 /* ---------------- editor ---------------- */
 export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack; asset: Asset; onChanged: () => void }) {
@@ -126,7 +155,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   }, [playing]);
 
   const activeIdx = useMemo(() => cues.findIndex((c) => c.start <= time && time < c.end), [cues, time]);
-  const overlay = useCueImage(activeIdx >= 0 ? cues[activeIdx].text : null, style, rect.w, rect.h);
+  const overlay = useCueImage(activeIdx >= 0 ? cues[activeIdx] : null, style, rect.w, rect.h, time);
 
   useEffect(() => {
     if (!playing || activeIdx < 0 || !list.current) return;
@@ -394,6 +423,14 @@ function StylePanel({ style, onChange, bangla, other }: { style: CaptionStyle; o
           </optgroup>
           {other.length > 0 && <optgroup label="Other fonts">{other.map((f) => <option key={f.id} value={f.id}>{f.family} {f.style}</option>)}</optgroup>}
         </select>
+      </label>
+      <label className="flex items-center gap-2 text-sm mb-3">
+        <span className="w-24 shrink-0 text-muted">Animation</span>
+        <select value={style.animation ?? "none"} onChange={(e) => onChange({ animation: e.target.value as CaptionAnimation })} className="flex-1 min-w-0 bg-chip border border-line rounded-full px-3 py-1.5 outline-none">
+          {ANIMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        {style.animation && style.animation !== "none" && style.animation !== "fade" &&
+          <input type="color" title="Highlight colour" value={style.highlight_color ?? "#FFD400"} onChange={(e) => onChange({ highlight_color: e.target.value })} className="w-9 h-8 rounded bg-transparent" />}
       </label>
       <div className="space-y-2">
         {slider("Size", "size", 24, 160, 1, (v) => `${v}px`)}

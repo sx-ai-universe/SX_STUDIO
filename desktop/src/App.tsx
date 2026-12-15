@@ -14,6 +14,7 @@ import { CaptionStudio } from "./pages/CaptionStudio";
 import { SilenceCut } from "./pages/SilenceCut";
 import { AudioStudio } from "./pages/AudioStudio";
 import { AutoCut } from "./pages/AutoCut";
+import { TextAnimation } from "./pages/TextAnimation";
 import { Dashboard } from "./pages/Dashboard";
 import { FontManager } from "./pages/FontManager";
 import { Typography } from "./pages/Typography";
@@ -37,6 +38,7 @@ function Page() {
   if (page === "silence-cut") return <SilenceCut />;
   if (page === "audio-studio") return <AudioStudio />;
   if (page === "auto-cut") return <AutoCut />;
+  if (page === "text-animation") return <TextAnimation />;
   if (page === "srt-editor") return <CaptionStudio key="srt" mode="srt" />;
   const m = moduleById(page);
   return m ? <ComingSoon m={m} /> : <Dashboard />;

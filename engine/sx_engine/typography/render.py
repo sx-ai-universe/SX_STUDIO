@@ -63,27 +63,55 @@ def _width(glyphs: list[Glyph], spacing: float) -> float:
 
 
 def _layout_lines(text: str, font: LoadedFont, st: TextStyle) -> list[list[Glyph]]:
+    return _layout(text, font, st)[0]
+
+
+def _layout(text: str, font: LoadedFont, st: TextStyle) -> tuple[list[list[Glyph]], list[str]]:
     """Shape each paragraph; wrap on spaces when max_width is set. Shaping is done per line,
-    so a conjunct is never split across lines."""
+    so a conjunct is never split across lines. Also returns each line's text."""
     lines: list[list[Glyph]] = []
+    texts: list[str] = []
+
+    def add(t: str):
+        lines.append(shaping.shape(t, font, st.weight, st.features))
+        texts.append(t)
     for para in text.split("\n"):
         if not st.max_width or not para.strip():
-            lines.append(shaping.shape(para, font, st.weight, st.features))
+            add(para)
             continue
         words, cur = para.split(" "), ""
         for w in words:
             trial = f"{cur} {w}" if cur else w
             if cur and _width(shaping.shape(trial, font, st.weight, st.features), st.letter_spacing) > st.max_width:
-                lines.append(shaping.shape(cur, font, st.weight, st.features))
+                add(cur)
                 cur = w
             else:
                 cur = trial
-        lines.append(shaping.shape(cur, font, st.weight, st.features))
-    return lines
+        add(cur)
+    return lines, texts
 
 
-def _draw_mask(lines: list[list[Glyph]], font: LoadedFont, st: TextStyle) -> tuple[np.ndarray, dict]:
-    """Rasterize all glyphs into one 8-bit alpha mask. Returns (mask, stats)."""
+def _word_index(texts: list[str]) -> list[list[int]]:
+    """For every line, char index → index of the word (counting non-empty words across all lines), -1 for spaces."""
+    out, n = [], 0
+    for t in texts:
+        m, in_word = [], False
+        for ch in t:
+            if ch.isspace():
+                m.append(-1)
+                in_word = False
+            else:
+                if not in_word:
+                    in_word, n = True, n + 1
+                m.append(n - 1)
+        out.append(m)
+    return out
+
+
+def _draw_mask(lines: list[list[Glyph]], font: LoadedFont, st: TextStyle,
+               words: list[list[int]] | None = None) -> tuple[np.ndarray, dict]:
+    """Rasterize all glyphs into one 8-bit alpha mask. Returns (mask, stats). With `words` (from _word_index),
+    stats["labels"] is an int16 array: the word index that inked each pixel (-1 = none)."""
     line_h = font.line_height * st.line_spacing
     widths = [_width(ln, st.letter_spacing) for ln in lines]
     block_w = max(widths) if widths else 0
@@ -109,10 +137,14 @@ def _draw_mask(lines: list[list[Glyph]], font: LoadedFont, st: TextStyle) -> tup
                 bm = ft.glyph.bitmap
                 if bm.width and bm.rows:
                     arr = np.array(bm.buffer, dtype=np.uint8).reshape(bm.rows, bm.pitch)[:, :bm.width].copy()
-                    pieces.append((arr, math.floor(gx) + ft.glyph.bitmap_left, round(gy) - ft.glyph.bitmap_top))
+                    wi = -1
+                    if words is not None and li < len(words) and words[li]:
+                        wl = words[li]
+                        wi = wl[min(max(g.cluster, 0), len(wl) - 1)]
+                    pieces.append((arr, math.floor(gx) + ft.glyph.bitmap_left, round(gy) - ft.glyph.bitmap_top, wi))
             x += g.x_advance
     # Canvas = union of inked pixels and the nominal line boxes.
-    top = min([p[2] for p in pieces] + [-font.ascender])
+    top = min([p[2] for p in pieces] + [-font.ascender])  # noqa: E501
     bottom = max([p[2] + p[0].shape[0] for p in pieces] + [(len(lines) - 1) * line_h - font.descender])
     left = min([p[1] for p in pieces] + [0])
     right = max([p[1] + p[0].shape[1] for p in pieces] + [block_w])
@@ -121,13 +153,20 @@ def _draw_mask(lines: list[list[Glyph]], font: LoadedFont, st: TextStyle) -> tup
     W, H = math.ceil(right - left) + 2 * pad, math.ceil(bottom - top) + 2 * pad
     mask = np.zeros((max(H, 1), max(W, 1)), dtype=np.uint8)
     ox, oy = pad - math.floor(left), pad - math.floor(top)
-    for arr, px, py in pieces:
+    labels = np.full(mask.shape, -1, dtype=np.int16) if words is not None else None
+    for arr, px, py, wi in pieces:
         y0, x0 = py + oy, px + ox
         region = mask[y0:y0 + arr.shape[0], x0:x0 + arr.shape[1]]
-        np.maximum(region, arr[:region.shape[0], :region.shape[1]], out=region)
+        a = arr[:region.shape[0], :region.shape[1]]
+        if labels is not None:
+            lr = labels[y0:y0 + a.shape[0], x0:x0 + a.shape[1]]
+            lr[a > region] = wi
+        np.maximum(region, a, out=region)
     stats = {"lines": len(lines), "glyphs": sum(len(ln) for ln in lines), "notdef": notdef,
              "fonts_used": sorted({g.font.info.family for ln in lines for g in ln}),
              "text_box": [pad, pad, W - pad, H - pad], "ink_box": _ink_box(mask)}
+    if labels is not None:
+        stats["labels"] = labels
     return mask, stats
 
 
@@ -158,10 +197,23 @@ def _layer(mask: np.ndarray, rgba: tuple[int, int, int, int]) -> Image.Image:
     return img
 
 
-def render(text: str, font_id: str, st: TextStyle) -> tuple[Image.Image, dict]:
+def render(text: str, font_id: str, st: TextStyle, word_colors: list[str | None] | None = None) -> tuple[Image.Image, dict]:
+    """word_colors: one entry per word (whitespace-separated) — a colour, or None to hide that word while keeping
+    every other word exactly where it is in the full line (used for animated captions)."""
     font = shaping.load(font_id, float(st.size), st.weight)
-    lines = _layout_lines(text, font, st)
-    mask, stats = _draw_mask(lines, font, st)
+    lines, texts = _layout(text, font, st)
+    mask, stats = _draw_mask(lines, font, st, _word_index(texts) if word_colors is not None else None)
+    color_img = None
+    if word_colors is not None:
+        labels = stats.pop("labels")
+        n = len(word_colors)
+        vis = np.array([c is not None for c in word_colors] + [True], dtype=bool)  # last = unlabeled pixels
+        idx = np.where((labels >= 0) & (labels < n), labels, n)
+        mask = np.where(vis[idx], mask, 0).astype(np.uint8)
+        pal = np.array([_rgba(c)[:3] if c else (0, 0, 0) for c in word_colors] + [_rgba(st.color)[:3]], dtype=np.uint8)
+        rgb = pal[idx]
+        color_img = Image.fromarray(np.dstack([rgb, mask]), "RGBA")
+        stats["ink_box"] = _ink_box(mask) or stats["ink_box"]
     canvas = Image.new("RGBA", (mask.shape[1], mask.shape[0]), (0, 0, 0, 0))
 
     if st.background_color and stats["ink_box"]:
@@ -182,7 +234,7 @@ def render(text: str, font_id: str, st: TextStyle) -> tuple[Image.Image, dict]:
         canvas.alpha_composite(moved)
     if st.stroke_width > 0:
         canvas.alpha_composite(_layer(outline, _rgba(st.stroke_color)))
-    canvas.alpha_composite(_layer(mask, _rgba(st.color)))
+    canvas.alpha_composite(color_img if color_img is not None else _layer(mask, _rgba(st.color)))
     stats["size"] = list(canvas.size)
     return canvas, stats
 
@@ -198,5 +250,5 @@ def render_naive(text: str, font_id: str, size: float) -> Image.Image:
     """No shaping (what FFmpeg drawtext-style rendering does). For tests and the comparison view."""
     font = shaping.load(font_id, float(size), None)
     glyphs = shaping.shape_naive(text, font)
-    mask, _ = _draw_mask([glyphs], font, TextStyle(size=size))
+    mask, _ = _draw_mask([glyphs], font, TextStyle(size=size))  # noqa
     return _layer(mask, (255, 255, 255, 255))

@@ -193,9 +193,10 @@ def preview(track_id: str, t: float, text: str | None = None, style: dict | None
     tr = get(track_id)
     p, info, _ = _source(tr["asset_id"])
     st = cburn.CaptionStyle.from_dict(style if style is not None else tr["style"])
+    cue = next((c for c in tr["cues"] if c["start"] <= t < c["end"]), None)
     if text is None:
-        text = next((c["text"] for c in tr["cues"] if c["start"] <= t < c["end"]), None)
-    return cburn.preview(p, info, text, st, t, min(max(width, 160), 1920))
+        text = cue["text"] if cue else None
+    return cburn.preview(p, info, text, st, t, min(max(width, 160), 1920), cue)
 
 
 def start_burn(track_id: str, encoding: dict, hw_decode: bool) -> Job:

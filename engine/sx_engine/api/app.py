@@ -217,6 +217,11 @@ class CueRender(BaseModel):
     style: dict = Field(default_factory=dict)
     width: int = Field(ge=64, le=7680)
     height: int = Field(ge=64, le=7680)
+    # animation preview: the cue's timing and the playhead
+    start: float | None = None
+    end: float | None = None
+    words: list[dict] = Field(default_factory=list, max_length=400)
+    t: float | None = None
 
 
 class CaptionPreview(BaseModel):
@@ -519,7 +524,11 @@ def create_app() -> FastAPI:
         from sx_engine.captions import burn as cburn
 
         def go():
-            img, pos = cburn.render_cue(body.text, cburn.CaptionStyle.from_dict(body.style), body.width, body.height)
+            st = cburn.CaptionStyle.from_dict(body.style)
+            kw = {}
+            if body.t is not None and body.start is not None and body.end is not None and body.end > body.start:
+                kw = cburn.state_at({"text": body.text, "start": body.start, "end": body.end, "words": body.words}, st, body.t)
+            img, pos = cburn.render_cue(body.text, st, body.width, body.height, **kw)
             buf = io.BytesIO()
             img.save(buf, "PNG", compress_level=1)
             return buf.getvalue(), pos
@@ -588,6 +597,11 @@ def create_app() -> FastAPI:
                                           on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled)
             return jobs.submit("silence-cut", f"Cut silences from {p.name}", run, target=f"cut:{body.asset_id}").to_dict()
         return _cap_errors(go)
+
+    @app.get("/captions-animations", dependencies=auth)
+    def caption_animations() -> dict:
+        from sx_engine.captions import burn as cburn
+        return cburn.ANIMATIONS
 
     # ---------------- Auto Cut (Phase 7) ----------------
     @app.post("/edit/autocut/analyze", dependencies=auth)
