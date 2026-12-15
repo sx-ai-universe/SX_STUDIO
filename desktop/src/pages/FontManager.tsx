@@ -115,9 +115,9 @@ function FontStore({ onChanged }: { onChanged: () => void }) {
   const groups: ["stylish" | "normal", string][] = [["stylish", "Stylish Bangla fonts"], ["normal", "Clean everyday fonts"]];
   return (
     <Panel title="Get fonts" action={
-      <PrimaryButton disabled={busy === "upload"} onClick={() => file.current?.click()}><FilePlus2 size={15} /> Add font file…</PrimaryButton>}>
-      <input ref={file} type="file" multiple accept=".ttf,.otf,.ttc" className="hidden" onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ""; if (fs.length) addFiles(fs); }} />
-      <p className="text-sm text-muted mb-4">Download free fonts with one click, or add a font file you own. Every font you add appears in Caption Studio's fonts and styles right away.</p>
+      <PrimaryButton disabled={busy === "upload"} onClick={() => file.current?.click()}><FilePlus2 size={15} /> Add font file or .zip…</PrimaryButton>}>
+      <input ref={file} type="file" multiple accept=".ttf,.otf,.ttc,.zip" className="hidden" onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ""; if (fs.length) addFiles(fs); }} />
+      <p className="text-sm text-muted mb-4">Download free fonts with one click, or add font files you own — a single .ttf/.otf or a whole .zip (for example your font backup). Every font you add appears in Caption Studio's fonts and styles right away.</p>
       {groups.map(([k, title]) => (
         <div key={k} className="mb-4">
           <div className="text-[11px] uppercase tracking-wider text-faint mb-2">{title}</div>

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.2 — 2026-12-16 (restore fonts from a backup)
+- “Add font file or .zip…” also takes a .zip: every font inside is checked and added in one go (other files are skipped). Handy for restoring your own font backup on a new computer.
+
 ## 0.7.1 — 2026-12-16 (get fonts inside the app)
 - Font Manager ▸ Get fonts: one-click download of free stylish Bangla fonts (Atma, Baloo Da 2, Mina, Anek Bangla) and clean ones (Tiro Bangla Italic, more Hind Siliguri weights) from Google Fonts. All are SIL Open Font License; each download is checked to be a real font before it is saved, and the licence is saved next to it.
 - “Add font file…” copies a font you own (.ttf/.otf/.ttc) into SX Studio's font folder. Downloaded and added fonts appear in Caption Studio's fonts and styles at once.

@@ -86,6 +86,14 @@ def _check_font(data: bytes) -> None:
         raise ValueError(f"This is not a working font file ({e}).") from e
 
 
+def _has_bangla(data: bytes) -> bool:
+    try:
+        cmap = TTFont(io.BytesIO(data), lazy=True).getBestCmap() or {}
+    except Exception:  # noqa: BLE001 - already checked as a font; this is only a hint
+        return False
+    return 0x0995 in cmap and 0x09BE in cmap
+
+
 def install(font_id: str) -> dict:
     c = _spec(font_id)
     d = _dir()
@@ -114,10 +122,44 @@ def remove(font_id: str) -> dict:
     return {"id": font_id, "installed": False}
 
 
-def add_user_font(filename: str, data: bytes) -> dict:
+MAX_ZIP = 200 * 1024 * 1024
+
+
+def add_user_fonts_zip(data: bytes) -> dict:
+    """Every font inside a .zip (e.g. a backup of the user's fonts), added in one go. Other files are ignored."""
+    import zipfile
+    if len(data) > MAX_ZIP:
+        raise ValueError("That .zip is too big.")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as e:
+        raise ValueError("This .zip file could not be opened.") from e
+    added, skipped, total = [], [], 0
+    for info in zf.infolist()[:500]:
+        base = info.filename.replace("\\", "/").rsplit("/", 1)[-1]
+        if info.is_dir() or "__MACOSX" in info.filename or Path(base).suffix.lower() not in FONT_EXTS:
+            continue
+        total += info.file_size
+        if info.file_size > MAX_FONT or total > MAX_ZIP:
+            skipped.append(base)
+            continue
+        try:
+            added.append(add_user_font(base, zf.read(info), rescan=False))
+        except ValueError:
+            skipped.append(base)
+    if not added:
+        raise ValueError("No usable font files were found in this .zip.")
+    fonts.scan()
+    return {"family": f"{len(added)} fonts", "style": "", "bangla": any(a["bangla"] for a in added), "id": None,
+            "path": str(settings.data_dir / "fonts"), "added": [a["path"] for a in added], "skipped": skipped}
+
+
+def add_user_font(filename: str, data: bytes, rescan: bool = True) -> dict:
     """A font file the user owns (e.g. bought from a foundry), copied into SX Studio's own font folder."""
     name = Path(filename).name
     ext = Path(name).suffix.lower()
+    if ext == ".zip":
+        return add_user_fonts_zip(data)
     if ext not in FONT_EXTS:
         raise ValueError("Choose a .ttf, .otf or .ttc font file.")
     if not data or len(data) > MAX_FONT:
@@ -133,6 +175,8 @@ def add_user_font(filename: str, data: bytes) -> dict:
         p, n = d / f"{safe} ({n}){ext}", n + 1
     else:
         p.write_bytes(data)
+    if not rescan:
+        return {"path": str(p), "family": Path(name).stem, "style": "", "bangla": _has_bangla(data), "id": None}
     found = [f for f in fonts.scan() if Path(f.path) == p]
     f = found[0] if found else None
     return {"path": str(p), "family": f.family if f else safe, "style": f.style if f else "",

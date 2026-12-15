@@ -230,3 +230,22 @@ def test_catalog_install_uses_checked_downloads(tmp_path, monkeypatch):
     assert not list((tmp_path / "fonts" / "free").glob("*.ttf"))  # nothing half-installed
     assert all(f["kind"] in ("stylish", "normal") for f in catalog.listing()["fonts"])
     assert not any("bongolipi" in u or "lipighor" in u for c in catalog.CATALOG for u in c["files"])
+
+
+def test_add_fonts_from_zip(tmp_path, monkeypatch):
+    import io, zipfile
+    import pytest
+    from sx_engine.core.config import settings
+    from sx_engine.typography import catalog
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("Fonts/A.ttf", _font_bytes())
+        z.writestr("__MACOSX/Fonts/._A.ttf", b"junk")
+        z.writestr("readme.txt", "hi")
+        z.writestr("broken.ttf", b"nope")
+    r = catalog.add_user_font("All my fonts.zip", buf.getvalue())
+    assert len(r["added"]) == 1 and r["skipped"] == ["broken.ttf"] and r["bangla"]
+    assert (tmp_path / "fonts" / "A.ttf").exists()
+    with pytest.raises(ValueError):
+        catalog.add_user_font("x.zip", b"not a zip")
