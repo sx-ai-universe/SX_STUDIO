@@ -83,6 +83,20 @@ def _scale(w: int, h: int) -> float:
     return min(w, h) / 1080  # vertical 1080x1920 gets the same text size as 1920x1080
 
 
+_ONE_LINE: dict = {}
+
+
+def _one_line_height(st: "CaptionStyle", w: int, h: int, ts) -> int:
+    """Height of a single caption line in this style (cached): the anchor that keeps every caption in one place."""
+    key = (st.font_id, round(ts.size, 2), st.weight, round(ts.stroke_width, 2), round(ts.shadow_blur, 2), round(ts.shadow_dy, 2),
+           st.line_spacing, st.background_color, round(ts.background_padding, 2), w, h)
+    if key not in _ONE_LINE:
+        if len(_ONE_LINE) > 64:
+            _ONE_LINE.clear()
+        _ONE_LINE[key] = tr.render("আমি", st.font_id, ts, None)[0].height
+    return _ONE_LINE[key]
+
+
 def render_cue(text: str, st: CaptionStyle, w: int, h: int, *, word_colors: list[str | None] | None = None,
                scale: float = 1.0, alpha: float = 1.0) -> tuple[Image.Image, dict]:
     """The caption as it will appear on a w x h frame (transparent image + where it goes).
@@ -98,7 +112,13 @@ def render_cue(text: str, st: CaptionStyle, w: int, h: int, *, word_colors: list
                       padding=8 * k + (st.background_padding * k if st.background_color else 0))
     img, stats = tr.render(text, st.font_id, ts, word_colors)
     x = round((w - img.width) / 2)
-    y = round(st.position_y * h - img.height / 2)
+    # One line sits exactly where Position says. Two lines do not jump around it: below the middle of the frame they
+    # grow upward (the bottom edge stays put), above the middle they grow downward (the top edge stays put).
+    one = _one_line_height(st, w, h, ts)
+    if st.position_y >= 0.5:
+        y = round(st.position_y * h + one / 2 - img.height)
+    else:
+        y = round(st.position_y * h - one / 2)
     margin = round(0.02 * h)
     y = min(max(y, margin), h - img.height - margin) if img.height < h - 2 * margin else max(0, (h - img.height) // 2)
     if scale != 1.0:  # grow / shrink around the caption's centre

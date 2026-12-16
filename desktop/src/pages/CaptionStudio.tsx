@@ -52,7 +52,7 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
   useEffect(() => { remember("sx-cap-asset", assetId); }, [assetId]);
   useEffect(() => { remember("sx-cap-track", trackId); }, [trackId]);
   useEffect(() => { if (tracks && trackId && !tracks.some((t) => t.id === trackId)) setTrackId(null); }, [tracks, trackId]);
-  useEffect(() => { if (!model && asr.length) setModel(asr.find((m) => m.id === "whisper-large-v3")?.id ?? asr.find((m) => m.id === "whisper-large-v3-turbo")?.id ?? asr[0].id); }, [asr, model]);
+  useEffect(() => { if (!model && asr.length) setModel(asr.find((m) => m.id === "whisper-bn-medium")?.id ?? asr.find((m) => m.id === "whisper-large-v3")?.id ?? asr.find((m) => m.id === "whisper-large-v3-turbo")?.id ?? asr[0].id); }, [asr, model]);
 
   const [job, setJob] = useJob((j) => {
     if (j.status === "done") {

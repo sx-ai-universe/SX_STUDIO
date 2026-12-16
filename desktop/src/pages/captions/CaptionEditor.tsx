@@ -193,7 +193,12 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
-    const tick = () => { if (video.current) setTime(video.current.currentTime); raf = requestAnimationFrame(tick); };
+    // ~20 updates a second is smooth for captions; every frame re-drew the whole editor and slowed long videos
+    let last = 0;
+    const tick = (now: number) => {
+      if (video.current && now - last >= 50) { last = now; setTime(video.current.currentTime); }
+      raf = requestAnimationFrame(tick);
+    };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing]);
@@ -307,10 +312,22 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
       notify(`${r.count} word(s) fixed — Ctrl+Z undoes it`, "success");
     } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
   };
+  const rowsRef = useRef({ seek, setCue, setTime_, split, merge, remove });
+  rowsRef.current = { seek, setCue, setTime_, split, merge, remove };
+  // The line list is only rebuilt when the lines or the active line change, not 20 times a second while playing
+  const rows = useMemo(() => cues.map((c, i) => (
+    <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1}
+      onPlay={() => rowsRef.current.seek(c.start + 0.001, true)} onText={(t) => rowsRef.current.setCue(i, { text: t, words: retime(c, t) }, `text:${c.id}`)} onRemember={(a, b) => rememberRef.current(a, b)}
+      onTime={(f, v) => rowsRef.current.setTime_(i, f, v)} onSetFromPlayhead={(f) => rowsRef.current.setTime_(i, f, String(video.current?.currentTime ?? 0))}
+      onSplit={(caret) => rowsRef.current.split(i, caret)} onMerge={() => rowsRef.current.merge(i)} onRemove={() => rowsRef.current.remove(i)} />
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  )), [cues, activeIdx]);
   const remember = async (from: string, to: string) => {
     try { setFixList((await Engine.addSpellingFix(from, to)).fixes); notify(`From now on “${from}” is written “${to}” in new captions`, "success"); }
     catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
   };
+  const rememberRef = useRef(remember);
+  rememberRef.current = remember;
   const doubtful = cues.reduce((n, c) => n + c.words.filter(isDoubt).length, 0);
   const nextDoubt = () => {
     const from = activeIdx >= 0 ? activeIdx + 1 : cues.findIndex((c) => c.start > time);
@@ -404,12 +421,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
           </div>
           <div ref={list} className="relative space-y-2 flex-1 min-h-0 overflow-y-auto scroll-thin pr-1">
             {cues.length === 0 && <p className="text-sm text-muted">No lines yet. Move the playhead and press + to add one.</p>}
-            {cues.map((c, i) => (
-              <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1}
-                onPlay={() => seek(c.start + 0.001, true)} onText={(t) => setCue(i, { text: t, words: retime(c, t) }, `text:${c.id}`)} onRemember={remember}
-                onTime={(f, v) => setTime_(i, f, v)} onSetFromPlayhead={(f) => setTime_(i, f, String(time))}
-                onSplit={(caret) => split(i, caret)} onMerge={() => merge(i)} onRemove={() => remove(i)} />
-            ))}
+            {rows}
           </div>
         </section>
 

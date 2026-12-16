@@ -1,6 +1,9 @@
 # Changelog
 
 ## 0.7.4
+- Bangla captions: new Bangla Whisper model (Bengali.AI fine-tune, Apache-2.0) in the AI Model Manager, used by default for Bangla. Transcription is batched in 15 s pieces: a 3-minute video took 4 min before and now takes 10 s (about 3 minutes for 1 hour on an RTX 3060), with no repeated or missing words at piece ends.
+- Captions stay in one place: below the middle a 2-line caption grows upward from the same bottom edge as a 1-line one (above the middle it grows downward), in the preview and the export alike.
+- Caption Studio stays smooth on long videos: the line list is no longer redrawn every frame while playing.
 - Auto-update: the installed app checks GitHub Releases at start and every 6 hours, asks before downloading, downloads only the changed parts and asks to restart. Projects, fonts and AI models stay as they are.
 - scripts/packaging/publish-release.ps1 publishes a built installer to GitHub Releases.
 

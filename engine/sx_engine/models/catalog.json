@@ -199,6 +199,50 @@
    ]
   },
   {
+   "id": "whisper-bn-medium",
+   "kind": "asr",
+   "name": "Bangla Whisper (Bengali.AI)",
+   "description": "Best for Bangla speech: Whisper medium fine-tuned on Bangla by Bengali.AI. English words come out in Bangla letters.",
+   "license": "Apache-2.0",
+   "source": "huggingface.co/bytx/tugstugi-medium-bn-ct2 (from bengaliAI/tugstugi_bengaliai-asr_whisper-medium)",
+   "revision": "e5fd069b6305a1309de9b03d3622906514acdc33",
+   "vram_gb": 2.5,
+   "whisper_name": "medium",
+   "language": "bn",
+   "files": [
+    {
+     "url": "https://huggingface.co/bytx/tugstugi-medium-bn-ct2/resolve/e5fd069b6305a1309de9b03d3622906514acdc33/config.json",
+     "path": "config.json",
+     "size": 6922,
+     "sha256": "55c46ff6caffb86e4fd66cc204cb2f5a3cf73193cb6ac3575f5540a407ba315d"
+    },
+    {
+     "url": "https://huggingface.co/bytx/tugstugi-medium-bn-ct2/resolve/e5fd069b6305a1309de9b03d3622906514acdc33/model.bin",
+     "path": "model.bin",
+     "size": 1527906453,
+     "sha256": "ee93d91956d7645cbfd32c680881c0e23fe822638170b0ef242af4467dc22dfd"
+    },
+    {
+     "url": "https://huggingface.co/bytx/tugstugi-medium-bn-ct2/resolve/e5fd069b6305a1309de9b03d3622906514acdc33/preprocessor_config.json",
+     "path": "preprocessor_config.json",
+     "size": 339,
+     "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"
+    },
+    {
+     "url": "https://huggingface.co/bytx/tugstugi-medium-bn-ct2/resolve/e5fd069b6305a1309de9b03d3622906514acdc33/tokenizer.json",
+     "path": "tokenizer.json",
+     "size": 1763578,
+     "sha256": "54accbae1f0b1f80cbd0added8742cbb702f4f52e718176e463ecec6b754b102"
+    },
+    {
+     "url": "https://huggingface.co/bytx/tugstugi-medium-bn-ct2/resolve/e5fd069b6305a1309de9b03d3622906514acdc33/vocabulary.json",
+     "path": "vocabulary.json",
+     "size": 1651591,
+     "sha256": "c69af9b09d38409b51f7388a6b7938f4397d2208587497a9032b71690bd570e7"
+    }
+   ]
+  },
+  {
    "id": "qwen3-0.6b",
    "kind": "llm",
    "name": "Qwen3 0.6B",
