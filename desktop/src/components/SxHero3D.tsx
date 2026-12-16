@@ -20,7 +20,6 @@ function Ring({ size, tilt, speed, colors, dot, reverse }: { size: number; tilt:
           background: `conic-gradient(${colors})`,
           WebkitMask: "radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px))",
           mask: "radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px))",
-          filter: "drop-shadow(0 0 8px rgba(240,171,252,.8))",
         }} />
         <div className="absolute left-1/2 -top-[7px] w-[18px] h-[18px] -ml-[9px] rounded-full"
           style={{ background: dot, boxShadow: `0 0 18px 6px ${dot}` }} />
@@ -31,7 +30,7 @@ function Ring({ size, tilt, speed, colors, dot, reverse }: { size: number; tilt:
 
 export function SxHero3D() {
   return (
-    <div className="sx-anim relative w-full h-full" style={{ perspective: "1100px" }} aria-hidden>
+    <div className="sx-anim sx-idle relative w-full h-full" style={{ perspective: "1100px" }} aria-hidden>
       {/* soft light + wave at the bottom */}
       <div className="absolute left-1/2 top-1/2 w-[420px] h-[260px] -ml-[210px] -mt-[110px] rounded-full bg-fuchsia-500/25 blur-3xl" />
       <svg viewBox="0 0 420 260" preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
@@ -50,8 +49,9 @@ export function SxHero3D() {
           colors="#ec489933, #f0abfc, #60a5fa, #a855f7, #ec489933" dot="#f0abfc" />
         <Ring size={250} tilt="rotateX(70deg) rotateY(28deg)" speed={13} reverse
           colors="#60a5fa22, #22d3ee, #a78bfa, #60a5fa22" dot="#67e8f9" />
-        <div className="absolute" style={{ width: S, height: S, left: -S / 2, top: -S / 2, transformStyle: "preserve-3d",
-          animation: "sx-spin-y 14s linear infinite" }}>
+        {/* a fixed 3D angle, so it already looks 3D while standing still */}
+        <div className="absolute" style={{ width: S, height: S, left: -S / 2, top: -S / 2, transformStyle: "preserve-3d", transform: "rotateY(-32deg)" }}>
+        <div className="absolute inset-0" style={{ transformStyle: "preserve-3d", animation: "sx-spin-y 14s linear infinite" }}>
           {FACES.map((f, i) => (
             <div key={i} className="absolute inset-0 rounded-[26px] grid place-items-center border border-white/30"
               style={{ transform: f.t, background: f.bg, boxShadow: "inset 0 0 30px rgba(255,255,255,.25), inset 0 -10px 30px rgba(49,46,129,.45)" }}>
@@ -64,6 +64,7 @@ export function SxHero3D() {
               <span className="absolute top-2 left-3 right-3 h-8 rounded-2xl bg-white/20" />
             </div>
           ))}
+        </div>
         </div>
       </div>
     </div>

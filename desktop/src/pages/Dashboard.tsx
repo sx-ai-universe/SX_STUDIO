@@ -32,7 +32,7 @@ function Welcome() {
   const t = useT();
   const { userName, setNewProjectOpen, go } = useApp();
   return (
-    <section className="glass relative overflow-hidden p-8 min-h-[236px] h-full flex items-center">
+    <section className="sx-live glass relative overflow-hidden p-8 min-h-[236px] h-full flex items-center">
       <div className="relative z-10 max-w-[56%]">
         <h1 className="text-[38px] font-extrabold leading-tight">{t("Welcome back,")}<br /><span className="grad-text">{userName}</span> 👋</h1>
         <p className="text-lg text-muted mt-2">{t("Your Creative World. Powered by AI.")}</p>
@@ -181,7 +181,7 @@ function ModuleCard3D({ c, onOpen }: { c: (typeof CARDS)[number]; onOpen: () => 
         setTilt({ x: (0.5 - py) * 10, y: (px - 0.5) * 12, mx: px * 100, my: py * 100, on: true });
       }}
       onPointerLeave={() => setTilt({ x: 0, y: 0, mx: 50, my: 30, on: false })}
-      className="group relative h-[150px] rounded-2xl p-4 text-left text-white overflow-hidden"
+      className="sx-live group relative h-[150px] rounded-2xl p-4 text-left text-white overflow-hidden"
       style={{
         background: c.grad,
         transform: `perspective(700px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg) translateY(${tilt.on ? -4 : 0}px)`,
@@ -190,7 +190,7 @@ function ModuleCard3D({ c, onOpen }: { c: (typeof CARDS)[number]; onOpen: () => 
       }}>
       <span className="absolute inset-0 pointer-events-none" style={{
         background: `radial-gradient(circle at ${tilt.mx}% ${tilt.my}%, rgba(255,255,255,${tilt.on ? 0.3 : 0.12}), transparent 60%)` }} />
-      <div className="sx-anim absolute top-2 left-1/2 -translate-x-1/2">
+      <div className="sx-anim sx-idle absolute top-2 left-1/2 -translate-x-1/2">
         <div style={{ animation: "sx-float2 4s ease-in-out infinite", filter: c.extrude }}>{c.icon}</div>
       </div>
       <div className="absolute bottom-4 left-4 right-14">

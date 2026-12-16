@@ -32,7 +32,7 @@ export function LiveMonitor() {
   return (
     <Panel title="Live System Monitor" action={
       <span className="flex items-center gap-2 text-xs text-muted">
-        <span className={`w-2 h-2 rounded-full ${connected ? "bg-ok animate-pulse" : "bg-faint"}`} />
+        <span className={`w-2 h-2 rounded-full ${connected ? "bg-ok" : "bg-faint"}`} />
         {connected ? "Live · every second" : "Connecting…"}
       </span>}>
       <div className="grid grid-cols-2 gap-3">

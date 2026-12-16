@@ -39,8 +39,8 @@ function Ring({ g, value, detail }: { g: Gauge; value: number | null; detail: st
             <line key={i} x1="70" y1="6" x2="70" y2={i % 5 ? 9 : 12} stroke="currentColor" strokeOpacity={i / 40 * 100 < v ? 0.5 : 0.12}
               strokeWidth="1.5" transform={`rotate(${i * 9} 70 70)`} />
           ))}
-          <circle cx="70" cy="70" r={R} fill="none" stroke={`url(#ring-${g.key})`} strokeWidth="12" strokeLinecap="round"
-            strokeDasharray={`${(v / 100) * C} ${C}`} filter={`url(#glow-${g.key})`} opacity=".7" style={{ transition: "stroke-dasharray .8s ease" }} />
+          <circle cx="70" cy="70" r={R} fill="none" stroke={`url(#ring-${g.key})`} strokeLinecap="round"
+            strokeDasharray={`${(v / 100) * C} ${C}`} strokeOpacity=".25" strokeWidth="18" style={{ transition: "stroke-dasharray .8s ease" }} />
           <circle cx="70" cy="70" r={R} fill="none" stroke={`url(#ring-${g.key})`} strokeWidth="12" strokeLinecap="round"
             strokeDasharray={`${(v / 100) * C} ${C}`} style={{ transition: "stroke-dasharray .8s ease" }} />
         </svg>
@@ -81,7 +81,7 @@ export function SystemPulse() {
   return (
     <Panel className="h-full flex flex-col" title={t("System Pulse")} action={
       <span className="flex items-center gap-2 text-xs text-muted bg-chip rounded-full px-3 py-1.5">
-        <span className={`w-2 h-2 rounded-full ${connected ? "bg-ok animate-pulse" : "bg-faint"}`} />
+        <span className={`w-2 h-2 rounded-full ${connected ? "bg-ok" : "bg-faint"}`} />
         {connected ? "Live · every second" : "Connecting…"}
       </span>}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 justify-items-center">
@@ -118,37 +118,43 @@ export function StudioCube() {
   const cube = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState(false);
 
-  useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let raf = 0;
+  // Saves the GPU: the cube only animates while the mouse is on it (or it is still spinning from a flick).
+  // When idle it stands still and costs nothing.
+  const raf = useRef(0);
+  const draw = () => { if (cube.current) cube.current.style.transform = `rotateX(${rot.current.x}deg) rotateY(${rot.current.y}deg)`; };
+  const run = () => {
+    if (raf.current) return;
     const tick = () => {
       if (!drag.current) {
         rot.current.y += vel.current.y;
         rot.current.x += vel.current.x;
-        // ease back to the idle spin after a flick
-        vel.current.y += ((hover ? 0.06 : 0.25) - vel.current.y) * 0.03;
-        vel.current.x += (0 - vel.current.x) * 0.05;
-        rot.current.x += (-22 - rot.current.x) * 0.01;
+        vel.current.y += ((hoverRef.current ? 0.3 : 0) - vel.current.y) * 0.04;
+        vel.current.x += (0 - vel.current.x) * 0.06;
+        rot.current.x += (-22 - rot.current.x) * 0.02;
       }
-      if (cube.current) cube.current.style.transform = `rotateX(${rot.current.x}deg) rotateY(${rot.current.y}deg)`;
-      if (!reduce || drag.current) raf = requestAnimationFrame(tick);
+      draw();
+      const moving = drag.current || hoverRef.current || Math.abs(vel.current.y) > 0.02 || Math.abs(vel.current.x) > 0.02;
+      raf.current = moving && !document.hidden ? requestAnimationFrame(tick) : 0;
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [hover]);
+    raf.current = requestAnimationFrame(tick);
+  };
+  const hoverRef = useRef(false);
+  useEffect(() => { hoverRef.current = hover; if (hover) run(); }, [hover]);
+  useEffect(() => { draw(); return () => cancelAnimationFrame(raf.current); }, []);
 
   return (
     <Panel className="h-full flex flex-col" title={t("Studio Cube")} action={<span className="text-xs text-muted bg-chip rounded-full px-3 py-1.5">Drag to spin · click a face</span>}>
       <div className="relative flex-1 min-h-[220px] select-none overflow-hidden rounded-2xl touch-none cursor-grab active:cursor-grabbing"
         style={{ perspective: "900px", background: "radial-gradient(ellipse at 50% 85%, rgba(168,85,247,.35), transparent 60%)" }}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-        onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, moved: 0 }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
+        onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, moved: 0 }; run(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
         onPointerMove={(e) => {
           const d = drag.current; if (!d) return;
           const dx = e.clientX - d.x, dy = e.clientY - d.y;
           d.x = e.clientX; d.y = e.clientY; d.moved += Math.abs(dx) + Math.abs(dy);
           rot.current.y += dx * 0.5; rot.current.x = Math.max(-80, Math.min(80, rot.current.x - dy * 0.5));
           vel.current = { x: -dy * 0.15, y: dx * 0.15 };
+          draw();
         }}
         onPointerUp={(e) => {
           const d = drag.current; drag.current = null;
