@@ -1,4 +1,4 @@
-import { ArrowLeft, Film, FileUp, FolderOpen, MessageSquareText, Sparkles, Subtitles, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Film, FileUp, FolderOpen, MessageSquareText, Sparkles, Subtitles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Dialog, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
@@ -16,6 +16,10 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
   const { notify, go } = useApp();
   const [assetId, setAssetId] = useState<string | null>(() => localStorage.getItem("sx-cap-asset"));
   const [trackId, setTrackId] = useState<string | null>(() => localStorage.getItem("sx-cap-track"));
+  /** What was open when Back was pressed: the start screen offers to go straight back to it. */
+  const [last, setLast] = useState<{ assetId: string; trackId: string; label: string } | null>(() => {
+    try { return JSON.parse(localStorage.getItem("sx-cap-last") ?? "null"); } catch { return null; }
+  });
   const [lang, setLang] = useState<"auto" | "bn" | "en">("bn");
   const [model, setModel] = useState("");
   const [maxChars, setMaxChars] = useState(42);
@@ -97,7 +101,21 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
 
   const open = !!(asset && track && track.asset_id === asset.id);
   /** Back to the start: pick or import another video (captions are saved as you go, nothing is lost). */
-  const toStart = () => { setSetup(false); setTrackId(null); setAssetId(null); };
+  const toStart = () => {
+    if (open && asset && track) {
+      const l = { assetId: asset.id, trackId: track.id, label: `${asset.name} · ${track.name}` };
+      setLast(l); localStorage.setItem("sx-cap-last", JSON.stringify(l));
+    }
+    setSetup(false); setTrackId(null); setAssetId(null);
+  };
+  const goBackTo = () => { if (!last) return; setAssetId(last.assetId); setTrackId(last.trackId); setSetup(false); };
+  const canReturn = !!last && !open && media.some((a) => a.id === last.assetId);
+  const returnBar = canReturn && (
+    <div className="flex flex-wrap items-center gap-3 mb-3 rounded-2xl border border-violet-400/40 bg-violet-500/10 px-4 py-3 text-sm">
+      <span className="flex-1 min-w-0 truncate"><span className="text-muted">Where you were: </span><b>{last!.label}</b></span>
+      <PrimaryButton onClick={goBackTo} title="Open the captions you were editing before you pressed Back">Go back to it <ArrowRight size={15} /></PrimaryButton>
+    </div>
+  );
   return (
     <div className={`flex flex-col gap-3 ${open && !setup ? "xl:h-full" : ""}`}>
       {open && !setup && (
@@ -116,6 +134,7 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
         </div>
       )}
       {(!open || setup) && <Panel title={<span className="flex items-center gap-2"><Icon size={18} className="text-violet-400" /> {title}</span>}>
+        {returnBar}
         {(asset || setup) && (
           <div className="flex items-center gap-2 mb-3">
             {open && setup
