@@ -15,7 +15,8 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Callable
 
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
 
 from sx_engine.media import ff
 from sx_engine.typography import render as tr
@@ -30,9 +31,14 @@ ANIMATIONS = {
     "reveal": "Words appear as they are spoken",
     "pop": "Pop in + highlight the spoken word",
     "fade": "Fade in and out",
-    "typewriter": "Letters are typed one by one",
-    "letter_spin": "Each letter spins in",
+    "typewriter": "Typed in from the left with a cursor, then the spoken word lights up",
+    "letter_spin": "Each letter spins in, then the spoken word lights up",
+    "letter_rise": "Letters rise in one after another, then the spoken word lights up",
+    "slide_up": "The line slides up, then the spoken word lights up",
+    "blur_in": "The line comes out of a blur, then the spoken word lights up",
 }
+# animations with an entrance drawn frame by frame, then the spoken word in the highlight colour
+INTRO = ("typewriter", "letter_spin", "letter_rise", "slide_up", "blur_in")
 TYPE_MAX, SPIN_MAX = 2.5, 1.6         # the typing / spinning in takes at most this long (seconds)
 SPIN_DUR, SPIN_STAGGER = 0.4, 0.04    # one letter's spin, and the gap before the next one starts
 
@@ -59,7 +65,7 @@ class CaptionStyle:
     position_y: float = 0.85  # centre of the caption, 0 = top, 1 = bottom
     max_width: float = 0.8  # fraction of the video width before wrapping
     weight: float | None = None
-    animation: str = "none"  # none / karaoke / reveal / pop / fade / typewriter / letter_spin
+    animation: str = "none"  # one of ANIMATIONS
     highlight_color: str = "#FFD400"
 
     @classmethod
@@ -104,7 +110,7 @@ def _one_line_height(st: "CaptionStyle", w: int, h: int, ts) -> int:
 
 def render_cue(text: str, st: CaptionStyle, w: int, h: int, *, word_colors: list[str | None] | None = None,
                scale: float = 1.0, alpha: float = 1.0, letters: int | None = None,
-               spin: float | None = None, span: float = 10.0) -> tuple[Image.Image, dict]:
+               spin: float | None = None, span: float = 10.0, intro: dict | None = None) -> tuple[Image.Image, dict]:
     """The caption as it will appear on a w x h frame (transparent image + where it goes).
     word_colors / scale / alpha are one animation state (see states())."""
     k = _scale(w, h)
@@ -116,8 +122,13 @@ def render_cue(text: str, st: CaptionStyle, w: int, h: int, *, word_colors: list
                       background_opacity=st.background_opacity, background_padding=st.background_padding * k,
                       background_radius=st.background_radius * k,
                       padding=8 * k + (st.background_padding * k if st.background_color else 0))
-    if spin is not None:
+    dy = 0.0
+    if intro and intro["kind"] in ("letter_spin", "letter_rise"):
+        img, stats = _spun(text, st, ts, intro["t"], intro["span"], intro["kind"])
+    elif spin is not None:
         img, stats = _spun(text, st, ts, spin, span)
+    elif intro:
+        img, stats, dy = _entrance(text, st, ts, word_colors, intro)
     else:
         img, stats = tr.render(text, st.font_id, ts, word_colors, letters)
     x = round((w - img.width) / 2)
@@ -130,6 +141,9 @@ def render_cue(text: str, st: CaptionStyle, w: int, h: int, *, word_colors: list
         y = round(st.position_y * h - one / 2)
     margin = round(0.02 * h)
     y = min(max(y, margin), h - img.height - margin) if img.height < h - 2 * margin else max(0, (h - img.height) // 2)
+    if intro and intro.get("grow"):   # a blurred picture was made larger on every side: keep the text in place
+        x, y = x - intro["grow"], y - intro["grow"]
+    y += round(dy)
     if scale != 1.0:  # grow / shrink around the caption's centre
         cx, cy = x + img.width / 2, y + img.height / 2
         img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
@@ -147,7 +161,7 @@ def _spin_timing(n: int, span: float) -> tuple[float, float]:
     return SPIN_DUR * k, SPIN_STAGGER * k
 
 
-def _spun(text: str, st: "CaptionStyle", ts, tl: float, span: float = 10.0) -> tuple[Image.Image, dict]:
+def _spun(text: str, st: "CaptionStyle", ts, tl: float, span: float = 10.0, kind: str = "letter_spin") -> tuple[Image.Image, dict]:
     """Letter spin at tl seconds into the cue: every letter turns in from -180° and grows from nothing, one after
     another. The background box (if any) stays still under them."""
     canvas, stats = tr.render(text, st.font_id, ts, None, 0)   # the background box only (same size as the whole line)
@@ -159,15 +173,20 @@ def _spun(text: str, st: "CaptionStyle", ts, tl: float, span: float = 10.0) -> t
         if u <= 0:
             continue
         sc = 1 - f
-        if sc < 0.02:
+        if sc < 0.02 and kind != "letter_rise":
             continue
         piece = img
-        if f > 1e-3:
+        cx, cy = px + img.width / 2, py + img.height / 2
+        if kind == "letter_rise":   # comes up from below, fading in
+            if f > 1e-3:
+                piece = img.copy()
+                piece.putalpha(piece.getchannel("A").point(lambda v, a=1 - f: round(v * a)))
+                cy += f * ts.size * 0.7
+        elif f > 1e-3:
             piece = img.resize((max(1, round(img.width * sc)), max(1, round(img.height * sc))), Image.LANCZOS)
             piece = piece.rotate(180 * f, resample=Image.BICUBIC, expand=True)
             if u < 1:
                 piece.putalpha(piece.getchannel("A").point(lambda v, a=min(1.0, u * 2): round(v * a)))
-        cx, cy = px + img.width / 2, py + img.height / 2
         _paste(canvas, piece, cx, cy)
     return canvas, stats
 
@@ -177,6 +196,58 @@ def _paste(canvas: Image.Image, piece: Image.Image, cx: float, cy: float) -> Non
     layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     layer.paste(piece, (x, y))
     canvas.alpha_composite(layer)
+
+
+def _entrance(text: str, st: "CaptionStyle", ts, word_colors, intro: dict) -> tuple[Image.Image, dict, float]:
+    """Typewriter / slide up / blur in at intro["t"] of intro["I"] seconds. Returns (picture, stats, move down px)."""
+    import dataclasses
+    u = min(max(intro["t"] / max(intro["I"], 1e-6), 0.0), 1.0)
+    e = 1 - (1 - u) ** 3   # ease out
+    kind = intro["kind"]
+    if kind == "typewriter":   # wiped in from the left (only the letters: a background box stays still), cursor at the edge
+        bare = dataclasses.replace(ts, background_color=None)
+        img, stats = tr.render(text, st.font_id, bare, word_colors)
+        canvas, _ = tr.render(text, st.font_id, ts, None, 0)   # the background box alone (or nothing), same size
+        box = stats.get("ink_box") or [0, 0, img.width, img.height]
+        x0, x1 = box[0], box[2]
+        edge = x0 + (x1 - x0 + ts.size * 0.15) * u
+        soft = max(2.0, ts.size * 0.18)
+        xs = np.arange(img.width, dtype=np.float32)
+        ramp = np.clip((edge - xs) / soft, 0, 1)
+        a = (np.asarray(img.getchannel("A"), np.float32) * ramp[None, :]).astype(np.uint8)
+        img.putalpha(Image.fromarray(a))
+        canvas.alpha_composite(img)
+        if u < 1:   # the cursor
+            cw = max(2, round(ts.size * 0.07))
+            cx = min(max(edge - soft / 2, x0), x1 + cw)
+            ImageDraw.Draw(canvas).rounded_rectangle([cx, box[1], cx + cw, box[3]], radius=cw / 2,
+                                                     fill=tr._rgba(st.highlight_color))
+        return canvas, stats, 0.0
+    img, stats = tr.render(text, st.font_id, ts, word_colors)
+    if kind == "slide_up":
+        img.putalpha(img.getchannel("A").point(lambda v: round(v * e)))
+        return img, stats, (1 - e) * ts.size * 0.8
+    # blur_in
+    r = (1 - e) * ts.size * 0.18
+    if r > 0.3:
+        g = math.ceil(r * 2.5)
+        big = Image.new("RGBA", (img.width + 2 * g, img.height + 2 * g), (0, 0, 0, 0))
+        big.paste(img, (g, g))
+        img = big.filter(ImageFilter.GaussianBlur(r))
+        intro["grow"] = g
+    img.putalpha(img.getchannel("A").point(lambda v: round(v * min(1.0, e * 1.3))))
+    return img, stats, 0.0
+
+
+def intro_length(anim: str, text: str, span: float) -> float:
+    """How long the entrance takes (seconds)."""
+    L = tr.letter_count(text)
+    if anim == "typewriter":
+        return min(TYPE_MAX, span * 0.6, max(0.35, L * 0.06))
+    if anim in ("letter_spin", "letter_rise"):
+        dur, gap = _spin_timing(L, span)
+        return dur + gap * max(0, L - 1)
+    return min(0.35, span * 0.5)
 
 
 def word_times(cue: dict) -> list[tuple[float, float]]:
@@ -207,24 +278,22 @@ def states(cue: dict, st: CaptionStyle, fps: float = 30.0) -> list[tuple[float, 
         return [(a, b, {})]
     n = len(cue["text"].split())
     out: list[tuple[float, float, dict]] = []
-    if anim == "typewriter":   # one letter more each step; the whole line is typed in by TYPE_MAX (or 60% of the cue)
-        L = tr.letter_count(cue["text"])
-        T = min(TYPE_MAX, (b - a) * 0.6, L * 0.1)
-        if L < 2 or T <= 0:
-            return [(a, b, {})]
-        for k in range(1, L):
-            out.append((a + T * (k - 1) / (L - 1), a + T * k / (L - 1), {"letters": k}))
-        out.append((a + T, b, {}))
-        return out
-    if anim == "letter_spin":  # every frame while the letters spin in, then the still line
-        L = tr.letter_count(cue["text"])
-        dur, gap = _spin_timing(L, b - a)
-        end = a + dur + gap * max(0, L - 1)
+    if anim in INTRO:   # the entrance frame by frame, then the spoken word lights up (as Highlight)
+        times = word_times(cue)
+        starts = [max(a, min(b, s0)) for s0, _ in times]
+        spoken = lambda t: sum(1 for s0 in starts if s0 <= t) - 1
+        cols = lambda k: [st.highlight_color if j == k else st.color for j in range(n)]
+        I = min(intro_length(anim, cue["text"], b - a), b - a)
         f, t = 1 / fps, a
-        while t < end - 1e-6:
-            out.append((t, min(end, t + f), {"spin": t + f / 2 - a, "span": b - a}))
-            t += f
-        out.append((end, b, {}))
+        while t < a + I - 1e-6:
+            e = min(a + I, t + f)
+            mid = (t + e) / 2
+            out.append((t, e, {"intro": {"kind": anim, "t": mid - a, "I": I, "span": b - a}, "word_colors": cols(spoken(mid))}))
+            t = e
+        bounds = sorted({a + I, b, *[s0 for s0 in starts if a + I < s0 < b]})
+        for s0, s1 in zip(bounds, bounds[1:]):
+            if s1 - s0 > 1e-3:
+                out.append((s0, s1, {"word_colors": cols(spoken(s0))}))
         return out
     if anim == "fade":
         f = 1 / fps

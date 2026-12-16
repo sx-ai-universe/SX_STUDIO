@@ -35,12 +35,13 @@ export function wordTimes(c: Cue): [number, number][] {
   return words.map((w) => { const d = ((c.end - c.start) * w.length) / total; const r: [number, number] = [t, t + d]; t += d; return r; });
 }
 
+export const INTRO_ANIMS = ["typewriter", "letter_spin", "letter_rise", "slide_up", "blur_in"];
 /** Which animation state the cue is in at time t: a cache key and a representative time for the engine. */
 export function animState(c: Cue, t: number, anim: string | undefined): { key: string; t: number } | null {
   if (!anim || anim === "none" || anim === "fade") return null;
-  if (anim === "typewriter" || anim === "letter_spin") {   // letter by letter: a new picture every frame while it comes in
+  if (INTRO_ANIMS.includes(anim)) {   // the entrance: a new picture every frame (then the spoken word, below)
     const dt = t - c.start;
-    return dt < 2.6 ? { key: `f${Math.floor(dt * 30)}`, t: c.start + (Math.floor(dt * 30) + 0.5) / 30 } : { key: "end", t: c.end - 0.001 };
+    if (dt < 2.6) return { key: `f${Math.floor(dt * 30)}`, t: c.start + (Math.floor(dt * 30) + 0.5) / 30 };
   }
   const wt = wordTimes(c);
   let k = -1;
@@ -77,7 +78,7 @@ function useCueImage(cue: Cue | null, style: CaptionStyle, w: number, h: number,
 
 export const ANIMS: [CaptionAnimation, string][] = [
   ["none", "Still"], ["karaoke", "Highlight the spoken word"], ["reveal", "Words appear as spoken"],
-  ["pop", "Pop in + highlight"], ["fade", "Fade in / out"], ["typewriter", "Typewriter"], ["letter_spin", "Letter spin"],
+  ["pop", "Pop in + highlight"], ["fade", "Fade in / out"], ["typewriter", "Typewriter"], ["letter_spin", "Letter spin"], ["letter_rise", "Letter rise"], ["slide_up", "Slide up"], ["blur_in", "Blur in"],
 ];
 
 /* ---------------- editor ---------------- */

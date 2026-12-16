@@ -170,7 +170,11 @@ const ANIM_CARDS: [CaptionAnimation, string, string][] = [
   ["none", "Still", "The whole line at once"], ["karaoke", "Highlight", "The spoken word changes colour"],
   ["reveal", "Word by word", "Words appear as they are spoken"], ["pop", "Pop + highlight", "Each word pops in"],
   ["fade", "Fade", "Line fades in and out"],
-  ["typewriter", "Typewriter", "Letters are typed one by one"], ["letter_spin", "Letter spin", "Each letter spins in"],
+  ["typewriter", "Typewriter", "Typed in with a cursor, then the spoken word lights up"],
+  ["letter_spin", "Letter spin", "Letters spin in, then the spoken word lights up"],
+  ["letter_rise", "Letter rise", "Letters rise in, then the spoken word lights up"],
+  ["slide_up", "Slide up", "Line slides up, then the spoken word lights up"],
+  ["blur_in", "Blur in", "Line comes out of a blur, then the spoken word lights up"],
 ];
 
 export function StylePanel({ style, set, bangla, other, withText, onSave, sample }: {
@@ -248,7 +252,7 @@ export function StylePanel({ style, set, bangla, other, withText, onSave, sample
               <input type="color" value={(style[target] as string | null) ?? "#000000"} onChange={(e) => set({ [target]: e.target.value.toUpperCase() } as Partial<CaptionStyle>)} className="w-9 h-9 rounded bg-transparent cursor-pointer" />
             </div>
             {target === "background_color" && style.background_color && <button className="text-xs text-muted underline" onClick={() => set({ background_color: null })}>No box</button>}
-            <p className="text-[11px] text-faint">“Spoken word” is used by the Highlight, Word by word and Pop animations.</p>
+            <p className="text-[11px] text-faint">“Spoken word” is used by every animation except Still and Fade.</p>
           </div>
         )}
 
