@@ -81,6 +81,14 @@ def summary() -> dict:
         }
 
 
+def activity_minutes(since_ms: int) -> list[int]:
+    """Minutes (Unix time // 60) that had a logged action (project, captions, import) since since_ms."""
+    since = datetime.fromtimestamp(since_ms / 1000, tz=timezone.utc)
+    with SessionLocal() as s:
+        rows = s.scalars(select(Activity.at).where(Activity.at >= since)).all()
+    return sorted({int((r if r.tzinfo else r.replace(tzinfo=timezone.utc)).timestamp() // 60) for r in rows})
+
+
 def activity_by_day(days: int) -> list[dict]:
     """Real per-day event counts for the last `days` days (local dates), oldest first."""
     today = date.today()

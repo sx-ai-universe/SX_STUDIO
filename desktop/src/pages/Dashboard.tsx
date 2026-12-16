@@ -58,14 +58,16 @@ function CreativeGrowth() {
   const { data, error } = useEngineData(() => (range === "today" ? Promise.resolve([] as DayCount[]) : Engine.activity(days)), [days, range]);
   // today: redrawn every minute, so each new 10-minute step shows up while you work
   const [tick, setTick] = useState(0);
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const { data: logged } = useEngineData(() => (range === "today" ? Engine.activityMinutes(midnight) : Promise.resolve([] as number[])), [range, Math.floor(tick / 5)]);
   useEffect(() => { if (range !== "today") return; const id = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(id); }, [range]);
   const chart = useMemo(() => {
-    if (range === "today") return tenMinuteGrowth();
+    if (range === "today") return tenMinuteGrowth(logged ?? []);
     const d = data ?? [];
     const fmtDay = (s: string) => new Date(s + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
     return { pts: d.map((x, i): Pt => ({ count: x.count, title: fmtDay(x.date) + (i === d.length - 1 ? " · today" : ""), line: `${x.count} action${x.count === 1 ? "" : "s"} that day` })), g: growthOf(d) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, data, tick]);
+  }, [range, data, tick, logged]);
 
   return (
     <Panel className="h-full" title={t("Creative Growth")} action={
@@ -92,8 +94,8 @@ function growthOf(data: DayCount[]): number[] {
 /** Today in 10-minute steps. Each step's work (minutes with clicks / typing, 0–10) is added to a level that also
  *  slowly fades: steady work keeps lifting the line step by step (for hours, towards ~7x), a pause lets it sink
  *  back towards 1.00x. Shown from a little before the first work of the day (at least the last 2 hours). */
-function tenMinuteGrowth(): { pts: Pt[]; g: number[] } {
-  const slots = todaySlots();
+function tenMinuteGrowth(logged: number[]): { pts: Pt[]; g: number[] } {
+  const slots = todaySlots(logged);
   let level = 0;
   const all = slots.map((s) => { level = level * 0.85 + s.worked / 10; return 1 + level; });
   const firstWork = slots.findIndex((s) => s.worked > 0);

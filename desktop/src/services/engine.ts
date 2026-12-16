@@ -427,6 +427,7 @@ export const Engine = {
   readiness: () => api<Readiness>("/system/readiness"),
   summary: () => api<{ projects: number; assets: number }>("/dashboard/summary"),
   activity: (days: number) => api<DayCount[]>(`/activity?days=${days}`),
+  activityMinutes: (sinceMs: number) => api<number[]>(`/activity/minutes?since=${Math.floor(sinceMs)}`),
   aiStatus: () => api<AiStatus>("/ai/status"),
   models: () => api<ModelsResponse>("/models"),
   assets: (p: { project_id?: string; kind?: AssetKind; q?: string } = {}) => {

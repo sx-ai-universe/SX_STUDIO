@@ -33,8 +33,8 @@ export function installWorkClock() {
 
 export type Slot = { start: Date; worked: number };   // worked = minutes (0–10) with work in this 10-minute slot
 /** Today's 10-minute slots, from midnight up to the one running now. */
-export function todaySlots(): Slot[] {
-  const s = load();
+export function todaySlots(extra: number[] = []): Slot[] {
+  const s = new Set([...load(), ...extra]);   // + minutes with a saved action in the engine (also before this version)
   const day = new Date(); day.setHours(0, 0, 0, 0);
   const first = Math.floor(day.getTime() / 60000);
   const n = Math.floor((nowMin() - first) / 10) + 1;

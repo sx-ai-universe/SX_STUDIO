@@ -19,7 +19,7 @@ def test_health_is_public(client):
     assert r.status_code == 200 and r.json()["status"] == "ok"
 
 
-@pytest.mark.parametrize("path", ["/system/info", "/system/stats", "/projects", "/activity", "/dashboard/summary"])
+@pytest.mark.parametrize("path", ["/system/info", "/system/stats", "/projects", "/activity", "/activity/minutes?since=0", "/dashboard/summary"])
 def test_token_required(client, path):
     assert client.get(path).status_code == 401
     assert client.get(path, headers={"X-SX-Token": "wrong"}).status_code == 401
@@ -55,6 +55,10 @@ def test_project_lifecycle_and_activity(client):
     days = client.get("/activity?days=7", headers=H).json()
     assert len(days) == 7 and days[-1]["date"] == date.today().isoformat()
     assert days[-1]["count"] >= 2  # created + updated
+    # the same actions by the minute, for the Dashboard's 10-minute chart
+    import time
+    mins = client.get(f"/activity/minutes?since={int((time.time() - 3600) * 1000)}", headers=H).json()
+    assert mins and abs(mins[-1] - time.time() // 60) <= 1
 
     assert client.delete(f"/projects/{p['id']}", headers=H).status_code == 204
     assert client.delete(f"/projects/{p['id']}", headers=H).status_code == 404

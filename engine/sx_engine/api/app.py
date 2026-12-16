@@ -1188,6 +1188,10 @@ def create_app() -> FastAPI:
     def activity(days: int = Query(30, ge=1, le=366)) -> list[dict]:
         return service.activity_by_day(days)
 
+    @app.get("/activity/minutes", dependencies=auth)
+    def activity_minutes(since: int = Query(..., ge=0)) -> list[int]:
+        return service.activity_minutes(since)
+
     @app.get("/projects", dependencies=auth)
     def projects(limit: int | None = Query(None, ge=1, le=500)) -> list[dict]:
         return service.list_projects(limit)
