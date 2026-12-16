@@ -286,7 +286,7 @@ def burn(g: Graphic, src: Path, info: dict, at: float, out: Path, encoding: dict
         attempts = []
         if encoding.get("hardware") and encoding.get("video_codec") == "h264_nvenc":
             attempts.append(("h264_nvenc", ["-hwaccel", "cuda"] if hw_decode else [],
-                             ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "19", "-b:v", "0"]))
+                             ["-c:v", "h264_nvenc", "-preset", encoding.get("preset") or "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0"]))
         attempts.append(("libx264", [], ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]))
         errors = []
         for name, pre, vargs in attempts:

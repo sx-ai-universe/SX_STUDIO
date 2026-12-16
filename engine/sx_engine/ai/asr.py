@@ -184,7 +184,7 @@ def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: 
                     model = _load(model_id, device, compute_type)
                     batch = 4
                 job.update(0.0, f"GPU memory was full; continuing with smaller batches ({device.upper()})…")
-        out = _fill_holes(job, model, audio, out, language)
+        out = _fill_holes(job, model, audio, out, language, batch)
         took = time.time() - t0
     duration = len(audio) / SR
     return {"file": str(path), "model_id": model_id, "device": device, "compute_type": compute_type,
@@ -229,7 +229,7 @@ def find_holes(speech: list[tuple[float, float]], words: list[tuple[float, float
     return holes
 
 
-def _fill_holes(job: Job, model, audio, out: list[dict], language: str | None) -> list[dict]:
+def _fill_holes(job: Job, model, audio, out: list[dict], language: str | None, batch: int = 8) -> list[dict]:
     """Second listen: where someone is speaking but the fast pass wrote nothing (or stretched one word over it),
     listen to that stretch again on its own. A gap inside a line re-transcribes the whole line (the fast pass's
     timings there are wrong, so patching would scramble the word order); a gap between lines becomes a new line.
@@ -249,23 +249,24 @@ def _fill_holes(job: Job, model, audio, out: list[dict], language: str | None) -
         else:
             redo.setdefault(k, []).append((s, e))
     work = [("line", k, out[k]["start"], out[k]["end"]) for k in redo] + [("gap", None, s, e) for s, e in gaps]
-    added, replaced = [], 0
-    for n, (kind, k, s, e) in enumerate(work):
-        job.check_cancel()
-        job.update(0.9 + 0.1 * n / max(len(work), 1), f"Listening again where words were missed… {n + 1}/{len(work)}")
-        if kind == "line":
-            # short pieces: before the gap, the gap, after it (a long piece makes Whisper skip the same words again)
-            cuts = [s] + [t for h in redo[k] for t in h] + [e]
-            words = []
-            for a, b in zip(cuts, cuts[1:]):
-                if b - a >= 0.3:
-                    for w in _listen(model, audio, a, b, language):
-                        if words and w["word"].strip() == words[-1]["word"].strip() and w["start"] - words[-1]["end"] < 0.4:
-                            continue  # the same word heard at the seam of two pieces
-                        if not words or w["start"] >= words[-1]["start"]:
-                            words.append(w)
-        else:
-            words = _listen(model, audio, s, e, language)
+    # every piece to listen to: a line with a gap in short parts (before the gap, the gap, after it: a long piece
+    # makes Whisper skip the same words again); a gap on its own. All are heard in ONE batched pass on the GPU.
+    parts: list[list[tuple[float, float]]] = []
+    for kind, k, s, e in work:
+        cuts = [s] + [t for h in redo[k] for t in h] + [e] if kind == "line" else [s, e]
+        parts.append([(a, b) for a, b in zip(cuts, cuts[1:]) if b - a >= 0.3])
+    job.update(0.92, f"Listening again where words were missed ({len(work)} places)…")
+    heard = _listen_many(model, audio, [p for ps in parts for p in ps], language, batch)
+    added, replaced, n = [], 0, 0
+    for (kind, k, s, e), ps in zip(work, parts):
+        words: list[dict] = []
+        for _ in ps:
+            for w in heard[n]:
+                if words and w["word"].strip() == words[-1]["word"].strip() and w["start"] - words[-1]["end"] < 0.4:
+                    continue  # the same word heard at the seam of two pieces
+                if not words or w["start"] >= words[-1]["start"]:
+                    words.append(w)
+            n += 1
         if not words:
             continue
         text = "".join(w["word"] for w in words).strip()
@@ -280,25 +281,44 @@ def _fill_holes(job: Job, model, audio, out: list[dict], language: str | None) -
     return sorted(out + added, key=lambda x: x["start"])
 
 
-def _listen(model, audio, s: float, e: float, language: str | None) -> list[dict]:
-    """Words heard between s and e, transcribing a second of audio around it for context."""
+def _listen_many(model, audio, pieces: list[tuple[float, float]], language: str | None, batch: int) -> list[list[dict]]:
+    """Words heard in each (start, end) piece, all pieces in one batched pass. Each piece gets a second of audio
+    around it for context and half a second of silence in front; they are laid one after another (silence between)
+    so every word can be traced back to its piece."""
     import numpy as np
+    from faster_whisper import BatchedInferencePipeline
 
-    cs, ce = max(0.0, s - 1.0), min(len(audio) / SR, e + 1.0)
-    pad = np.zeros(SR // 2, dtype=audio.dtype)
-    try:
-        segs, _ = model.transcribe(np.concatenate([pad, audio[int(cs * SR):int(ce * SR)]]), language=language,
-                                   beam_size=5, vad_filter=False, condition_on_previous_text=False, word_timestamps=True)
-        words = [{"start": round(w.start - 0.5 + cs, 3), "end": round(w.end - 0.5 + cs, 3), "word": w.word,
-                  "probability": round(float(w.probability), 3)} for x in segs for w in (x.words or [])]
-    except Exception as ex:  # a failed second listen never costs the captions already made
-        log.warning("second listen %.1f-%.1f failed: %s", s, e, ex)
+    if not pieces:
         return []
-    words = [w for w in words if s - 0.15 <= w["start"] < e and w["probability"] >= 0.2 and w["word"].strip()]
-    if words:
-        words[0]["start"] = max(words[0]["start"], s - 0.15)
-        words[-1]["end"] = min(words[-1]["end"], e + 0.3)
-    return words
+    lead = np.zeros(SR // 2, dtype=audio.dtype)
+    chunks, clips, where = [], [], []
+    at = 0
+    for a, b in pieces:
+        b = min(b, a + 26.0)  # one clip must fit Whisper's 30 s window
+        cs, ce = max(0.0, a - 1.0), min(len(audio) / SR, b + 1.0)
+        x = np.concatenate([lead, audio[int(cs * SR):int(ce * SR)], lead])
+        clips.append({"start": at / SR, "end": (at + len(x)) / SR})
+        where.append((at / SR, (at + len(x)) / SR, cs, a, b))
+        chunks.append(x)
+        at += len(x)
+    out: list[list[dict]] = [[] for _ in pieces]
+    try:
+        segs, _ = BatchedInferencePipeline(model).transcribe(
+            np.concatenate(chunks), language=language, clip_timestamps=clips, batch_size=max(1, batch),
+            beam_size=5, condition_on_previous_text=False, word_timestamps=True, chunk_length=30)
+        for seg in segs:
+            for w in seg.words or []:
+                i = next((k for k, (s0, s1, *_) in enumerate(where) if s0 <= w.start < s1), None)
+                if i is None:
+                    continue
+                s0, _, cs, a, b = where[i]
+                t0, t1 = w.start - s0 - 0.5 + cs, w.end - s0 - 0.5 + cs
+                if a - 0.15 <= t0 < b and w.probability >= 0.2 and w.word.strip():
+                    out[i].append({"start": round(max(t0, a - 0.15), 3), "end": round(min(t1, b + 0.3), 3),
+                                   "word": w.word, "probability": round(float(w.probability), 3)})
+    except Exception as ex:  # a failed second listen never costs the captions already made
+        log.warning("second listen failed: %s", ex)
+    return out
 
 
 def start_transcribe(path: str, rec: dict, model_id: str | None = None, language: str = "auto") -> Job:

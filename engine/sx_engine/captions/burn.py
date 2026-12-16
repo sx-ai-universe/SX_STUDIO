@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import logging
+import math
 import shutil
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
@@ -232,6 +233,23 @@ def preview(src: Path, info: dict, text: str | None, st: CaptionStyle, t: float,
     return buf.getvalue()
 
 
+def _draw_batch(style: dict, W: int, H: int, work: str, jobs: list[tuple[str, str, dict, bool]]) -> int:
+    """Worker process: draw and save a batch of caption states (see _overlay_list). Returns missing glyphs."""
+    st = CaptionStyle.from_dict(style)
+    missing = 0
+    for name, text, kw, first in jobs:
+        img, pos = render_cue(text, st, W, H, **kw)
+        full = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        px, py = pos["x"], pos["y"]
+        if px < 0 or py < 0:
+            img = img.crop((max(0, -px), max(0, -py), img.width, img.height))
+            px, py = max(0, px), max(0, py)
+        full.alpha_composite(img, (px, py))
+        full.save(Path(work) / name, compress_level=1)
+        missing += pos["notdef"] if first else 0
+    return missing
+
+
 def _overlay_list(cues: list[dict], st: CaptionStyle, W: int, H: int, duration: float, work: Path,
                   on_progress: Callable[[float], None] | None, fps: float = 30.0) -> tuple[Path, int]:
     """One full-frame transparent PNG per caption state, listed with its duration for ffmpeg's concat.
@@ -250,7 +268,7 @@ def _overlay_list(cues: list[dict], st: CaptionStyle, W: int, H: int, duration: 
         if c["start"] >= duration:
             break
         if c["start"] > t + 0.001:
-            lines += ["file blank.png", f"duration {c['start'] - t:.3f}"]
+            lines += ["file blank.png", f"duration {c['start'] - t:.6f}"]
         end = min(c["end"], duration)
         for si, (s0, s1, kw) in enumerate(states({**c, "end": end}, st, fps)):
             s0 = max(s0, t)
@@ -258,11 +276,11 @@ def _overlay_list(cues: list[dict], st: CaptionStyle, W: int, H: int, duration: 
                 continue
             name = f"c{i:05d}_{si:03d}.png"
             todo.append((name, c["text"], kw, si == 0))
-            lines += [f"file {name}", f"duration {s1 - s0:.3f}"]
+            lines += [f"file {name}", f"duration {s1 - s0:.6f}"]
             t = s1
         t = max(t, end)
     if duration > t:
-        lines += ["file blank.png", f"duration {duration - t:.3f}"]
+        lines += ["file blank.png", f"duration {duration - t:.6f}"]
     lines.append("file blank.png")  # concat quirk: the last file's duration needs a following entry
 
     def draw(job: tuple[str, str, dict, bool]) -> int:
@@ -278,7 +296,25 @@ def _overlay_list(cues: list[dict], st: CaptionStyle, W: int, H: int, duration: 
         return pos["notdef"] if first else 0
 
     missing = 0
-    with ThreadPoolExecutor(max(1, min(8, workload.profile()["threads"]))) as ex:
+    workers = max(1, min(8, workload.profile()["threads"]))
+    if len(todo) >= 400 and workers > 2:
+        # long videos: separate processes (threads stop scaling at ~3x because of Python's lock)
+        from concurrent.futures import ProcessPoolExecutor, as_completed
+        size = max(20, len(todo) // (workers * 6))
+        batches = [todo[i:i + size] for i in range(0, len(todo), size)]
+        done = 0
+        try:
+            with ProcessPoolExecutor(workers) as ex:
+                futs = [ex.submit(_draw_batch, st.to_dict(), W, H, str(work), b) for b in batches]
+                for f in as_completed(futs):
+                    missing += f.result()
+                    done += 1
+                    if on_progress:
+                        on_progress(done / len(batches))
+            todo = []
+        except Exception as e:  # e.g. no process support here: draw on threads instead
+            log.warning("drawing in processes failed (%s); using threads", e)
+    with ThreadPoolExecutor(workers) as ex:
         for n, m in enumerate(ex.map(draw, todo)):
             missing += m
             if on_progress and (n % 4 == 0 or n + 1 == len(todo)):
@@ -303,17 +339,81 @@ def transparent(info: dict, cues: list[dict], st: CaptionStyle, out: Path, *,
     say = on_progress or (lambda *_: None)
     try:
         lst, missing = _overlay_list(cues, st, W, H, dur, work, lambda x: say(0.3 * x, "Drawing captions…"), fps)
-        # the fps filter (not -r) keeps every still's full duration; tpad makes it exactly as long as the video
-        ff.run(["-f", "concat", "-safe", "0", "-i", str(lst), "-vf", f"fps={fps:.6g},tpad=stop_mode=clone:stop_duration=5",
-                "-t", f"{dur:.3f}",
-                "-c:v", "qtrle", "-pix_fmt", "argb", str(tmp)], duration=dur,
-               on_progress=lambda x: say(0.3 + 0.7 * x, f"Writing transparent video… {round(x * 100)}%"),
-               cancelled=cancelled, timeout=12 * 3600)
+        _write_alpha(lst, fps, dur, tmp, work, lambda x: say(0.3 + 0.7 * x, f"Writing transparent video… {round(x * 100)}%"),
+                     cancelled)
         tmp.replace(out)
         return {"output": str(out), "cues": len(cues), "missing_glyphs": missing, "encoder": "qtrle (alpha)"}
     finally:
         shutil.rmtree(work, ignore_errors=True)
         tmp.unlink(missing_ok=True)
+
+
+def _split_concat(lst: Path, fps: float, parts: int) -> list[tuple[Path, int]]:
+    """The concat list cut into `parts` lists of about equal length, each with its exact frame count (cuts land on
+    whole frames, so the joined video stays in sync to the frame)."""
+    rows = lst.read_text(encoding="utf-8").splitlines()[1:]
+    entries = [(rows[i][5:], float(rows[i + 1].split()[1])) for i in range(0, len(rows) - 1, 2) if rows[i + 1].startswith("duration")]
+    total = sum(d for _, d in entries)
+    target = total / parts
+    # a long still (a silent stretch) is cut too, so every part gets its share of the work
+    step = max(target / 2, 1.0)
+    entries = [(f, d / k) for f, d in entries for k in [max(1, math.ceil(d / step))] for _ in range(k)]
+    groups: list[list[tuple[str, float]]] = [[]]
+    acc = 0.0
+    for e in entries:
+        groups[-1].append(e)
+        acc += e[1]
+        if acc >= target * len(groups) and len(groups) < parts:
+            groups.append([])
+    groups = [g for g in groups if g]
+    out, frames_done, t = [], 0, 0.0
+    for i, g in enumerate(groups):
+        t += sum(d for _, d in g)
+        frames = (round(total * fps) if i == len(groups) - 1 else round(t * fps)) - frames_done
+        frames_done += frames
+        body = ["ffconcat version 1.0"] + [x for f, d in g for x in (f"file {f}", f"duration {d:.6f}")] + [f"file {g[-1][0]}"]
+        pl = lst.with_name(f"part{i:02d}.ffconcat")
+        pl.write_text("\n".join(body) + "\n", encoding="utf-8")
+        out.append((pl, frames))
+    return out
+
+
+def _write_alpha(lst: Path, fps: float, dur: float, tmp: Path, work: Path, progress: Callable[[float], None],
+                 cancelled: Callable[[], bool] | None) -> None:
+    """QuickTime Animation (qtrle) is one CPU core per file, so long videos are written in parts side by side
+    (one ffmpeg each) and joined without re-encoding."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sx_engine.gpu import workload
+
+    parts = max(1, min(8, int(dur // 90), workload.profile()["threads"] // 2))
+    pieces = _split_concat(lst, fps, parts) if parts > 1 else []
+    if len(pieces) <= 1:
+        # the fps filter (not -r) keeps every still's full duration; tpad makes it exactly as long as the video
+        ff.run(["-f", "concat", "-safe", "0", "-i", str(lst), "-vf", f"fps={fps:.6g},tpad=stop_mode=clone:stop_duration=5",
+                "-t", f"{dur:.3f}", "-c:v", "qtrle", "-pix_fmt", "argb", str(tmp)], duration=dur,
+               on_progress=progress, cancelled=cancelled, timeout=12 * 3600)
+        return
+    done = [0.0] * len(pieces)
+    lengths = [n / fps for _, n in pieces]
+
+    def one(i: int) -> Path:
+        pl, n = pieces[i]
+        o = work / f"part{i:02d}.mov"
+
+        def tick(x: float) -> None:
+            done[i] = x * lengths[i]
+            progress(sum(done) / sum(lengths))
+        ff.run(["-f", "concat", "-safe", "0", "-i", str(pl), "-vf", f"fps={fps:.6g},tpad=stop_mode=clone:stop_duration=5",
+                "-frames:v", str(n), "-c:v", "qtrle", "-pix_fmt", "argb", str(o)], duration=lengths[i],
+               on_progress=tick, cancelled=cancelled, timeout=12 * 3600)
+        return o
+
+    with ThreadPoolExecutor(len(pieces)) as ex:
+        outs = list(ex.map(one, range(len(pieces))))
+    joined = work / "parts.ffconcat"
+    joined.write_text("ffconcat version 1.0\n" + "".join(f"file {o.name}\n" for o in outs), encoding="utf-8")
+    ff.run(["-f", "concat", "-safe", "0", "-i", str(joined), "-c", "copy", str(tmp)], timeout=3600)
 
 
 def burn(src: Path, info: dict, cues: list[dict], st: CaptionStyle, out: Path, encoding: dict, *,
@@ -337,7 +437,7 @@ def burn(src: Path, info: dict, cues: list[dict], st: CaptionStyle, out: Path, e
         attempts = []
         if encoding.get("hardware") and encoding.get("video_codec") == "h264_nvenc":
             attempts.append(("h264_nvenc", ["-hwaccel", "cuda"] if hw_decode else [],
-                             ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "19", "-b:v", "0",
+                             ["-c:v", "h264_nvenc", "-preset", encoding.get("preset") or "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0",
                               "-profile:v", "high"]))
         attempts.append(("libx264", [], ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]))
         errors = []
