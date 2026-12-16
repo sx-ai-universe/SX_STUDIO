@@ -17,7 +17,14 @@ const ROOT = path.resolve(__dirname, "..", "..");
 // ---------------- Where SX Studio keeps its files ----------------
 // The user picks ONE folder (any drive). Everything goes there: database, fonts, cache, AI models, exports,
 // temp files and Electron's own files. The choice is stored next to the app (not on C:) in sx-storage.json.
-const POINTER = path.join(isDev ? ROOT : path.dirname(process.execPath), "sx-storage.json");
+// Next to the app; if the app folder is read-only (e.g. Program Files), a few bytes in AppData instead.
+function pointerPath() {
+  const nearApp = path.join(isDev ? ROOT : path.dirname(process.execPath), "sx-storage.json");
+  if (isDev || fs.existsSync(nearApp)) return nearApp;
+  try { fs.accessSync(path.dirname(nearApp), fs.constants.W_OK); return nearApp; }
+  catch { return path.join(app.getPath("appData"), "SX Studio", "sx-storage.json"); }
+}
+const POINTER = pointerPath();
 const OLD_ROAMING = path.join(app.getPath("appData"), "SX Studio");
 const OLD_LOCAL = path.join(process.env.LOCALAPPDATA || path.join(app.getPath("home"), "AppData", "Local"), "SX Studio");
 function readDataDir() {
@@ -36,7 +43,8 @@ if (DATA_DIR) {
 const onC = (p) => /^c:/i.test(p || "");
 
 async function moveItem(src, dst) {
-  if (!fs.existsSync(src)) return;
+  // never overwrite: if the target already has this item (e.g. you picked your existing SX Studio folder), keep it
+  if (!fs.existsSync(src) || fs.existsSync(dst)) return;
   await fs.promises.mkdir(path.dirname(dst), { recursive: true });
   try { await fs.promises.rename(src, dst); return; } catch { /* other drive: copy, then delete */ }
   await fs.promises.cp(src, dst, { recursive: true, force: false, errorOnExist: false });
@@ -118,8 +126,8 @@ function findPython() {
 
 function findEngineCommand() {
   if (!isDev) {
-    // Packaged (Phase 12): PyInstaller build in resources/engine/SXEngine.exe
-    const exe = path.join(process.resourcesPath, "engine", "SXEngine.exe");
+    // Packaged: PyInstaller build in resources/engine/SXEngine.exe
+    const exe = path.join(process.resourcesPath, "engine", "SXEngine", "SXEngine.exe");
     if (fs.existsSync(exe)) return { cmd: exe, args: [], cwd: path.dirname(exe) };
   }
   return findPython();
@@ -140,6 +148,8 @@ async function startEngine() {
     cwd: command.cwd,
     env: {
       ...process.env, SX_ENGINE_PORT: String(port), SX_ENGINE_TOKEN: token, PYTHONUTF8: "1",
+      // packaged app: fonts/presets and FFmpeg ship inside the app's resources folder
+      ...(isDev ? {} : { SX_ASSETS_DIR: path.join(process.resourcesPath, "assets"), SX_FFMPEG_DIR: path.join(process.resourcesPath, "ffmpeg") }),
       // everything (and every temp file) in the folder the user chose
       ...(DATA_DIR ? { SX_DATA_DIR: DATA_DIR, TEMP: path.join(DATA_DIR, "tmp"), TMP: path.join(DATA_DIR, "tmp") } : {}),
     },

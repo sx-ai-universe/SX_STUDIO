@@ -55,3 +55,7 @@ Desktop.ini
 
 # where the user chose to keep SX Studio files (per computer)
 sx-storage.json
+
+# packaging output (Phase 12)
+/build/
+/release/

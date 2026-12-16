@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.7.3 — 2026-12-16 (font backup and restore)
+- Windows installer (Phase 12): scripts/packaging/build-exe.ps1 builds release/SX-Studio-Setup-<version>.exe — the engine packed with PyInstaller (incl. NVIDIA CUDA DLLs for GPU captions), FFmpeg and fonts inside; you choose the install folder; it opens maximized and asks where to keep all its files.
 - Dashboard: same layout as before, but on very wide screens (2400px+, e.g. 5120x1440) it fits exactly one screen height, no cut-off at the bottom. The welcome SX logo is now a real 3D block spinning inside glowing orbit rings, and the Creative Modules cards keep their size and style but tilt in 3D toward the mouse with floating extruded icons.
 - Dashboard: new System Pulse card (live CPU, RAM, GPU and VRAM rings with a 60-second chart) and a 3D Studio Cube (drag to spin, click a face to open that tool) fill the empty space under Statistics.
 - Font Manager ▸ Your fonts: “Back up my fonts” zips every font of your own into OneDrive (Documents ▸ SX Studio Font Backup ▸ All my fonts.zip); “Restore my fonts” finds that backup on any computer signed in to the same OneDrive and installs the fonts that are missing, in one click. The banner says how many backed-up fonts are not installed yet.

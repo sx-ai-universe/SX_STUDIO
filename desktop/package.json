@@ -10,7 +10,8 @@
     "dev:web": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "npm run build && electron-builder --win nsis"
   },
   "dependencies": {
     "framer-motion": "^11.18.2",
@@ -26,9 +27,56 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
     "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
     "tailwindcss": "^4.0.0",
     "typescript": "~5.7.3",
     "vite": "^6.0.7",
     "wait-on": "^8.0.2"
+  },
+  "build": {
+    "appId": "com.sxstudio.desktop",
+    "productName": "SX Studio",
+    "directories": {
+      "output": "../release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../build/engine-dist/SXEngine",
+        "to": "engine/SXEngine"
+      },
+      {
+        "from": "../build/ffmpeg",
+        "to": "ffmpeg"
+      },
+      {
+        "from": "../assets",
+        "to": "assets"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": "nsis",
+      "icon": "resources/icon.ico",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SX Studio",
+      "installerIcon": "resources/icon.ico",
+      "uninstallerIcon": "resources/icon.ico",
+      "artifactName": "SX-Studio-Setup-${version}.exe",
+      "deleteAppDataOnUninstall": false
+    },
+    "compression": "normal"
   }
 }

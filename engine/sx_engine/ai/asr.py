@@ -23,6 +23,8 @@ def _add_cuda_dll_dirs() -> None:
     if sys.platform != "win32":
         return
     roots = set(site.getsitepackages()) | {os.path.join(sys.prefix, "Lib", "site-packages")}
+    if getattr(sys, "frozen", False):  # packaged SXEngine.exe keeps the DLLs in its own folder
+        roots.add(getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)))
     for root in roots:
         for d in glob.glob(os.path.join(root, "nvidia", "*", "bin")):
             try:
