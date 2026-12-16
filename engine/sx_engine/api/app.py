@@ -59,7 +59,7 @@ class ProjectUpdate(BaseModel):
 
 
 class PerformanceUpdate(BaseModel):
-    performance_mode: Literal["performance", "balanced", "quality", "cpu"] | None = None
+    performance_mode: Literal["performance", "balanced", "quality", "power_saving", "cpu"] | None = None
     vram_budget_percent: int | None = Field(default=None, ge=30, le=90)
 
 
@@ -308,6 +308,8 @@ def _performance_payload() -> dict:
 async def lifespan(_app: FastAPI):
     # Hardware + NVENC probing takes a few seconds; do it in the background.
     asyncio.get_running_loop().run_in_executor(None, detect.system_info)
+    from sx_engine.gpu import workload
+    workload.thermal.start()  # temperature watchdog: warns, and slows SX Studio down if the PC gets too hot
     log.info("SX Engine %s listening on 127.0.0.1:%s, data in %s", __version__, settings.port, settings.data_dir)
     yield
     llm.stop()

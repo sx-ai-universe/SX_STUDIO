@@ -8,12 +8,15 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-Mode = Literal["performance", "balanced", "quality", "cpu"]
+from sx_engine.gpu import workload
+
+Mode = Literal["performance", "balanced", "quality", "power_saving", "cpu"]
 
 MODES: dict[str, dict[str, str]] = {
     "performance": {"label": "Performance", "summary": "Fastest results. Uses the GPU fully, slightly lower quality."},
     "balanced": {"label": "Balanced", "summary": "Good speed and quality. Recommended for most work."},
     "quality": {"label": "Quality", "summary": "Best accuracy and image quality. Slower."},
+    "power_saving": {"label": "Power Saving", "summary": "Cooler and quieter: fewer CPU cores, smaller GPU batches. Slower."},
     "cpu": {"label": "CPU Compatibility", "summary": "Does not use the graphics card. Slowest, but works on any PC."},
 }
 
@@ -27,7 +30,8 @@ def _pick_whisper(mode: Mode, budget_gb: float, has_gpu: bool) -> dict[str, Any]
                 "why": "No GPU used: the small model keeps CPU transcription at a usable speed."}
     wanted = {"quality": ["large-v3", "large-v3-turbo", "medium", "small"],
               "balanced": ["large-v3-turbo", "medium", "small"],
-              "performance": ["large-v3-turbo", "small"]}[mode]
+              "performance": ["large-v3-turbo", "small"],
+              "power_saving": ["large-v3-turbo", "medium", "small"]}[mode]
     for m in wanted:
         if _WHISPER_VRAM[m] <= budget_gb:
             return {"model": m, "device": "cuda", "compute_type": "float16",
@@ -39,11 +43,12 @@ def _pick_whisper(mode: Mode, budget_gb: float, has_gpu: bool) -> dict[str, Any]
 def _pick_encoder(mode: Mode, ff: dict[str, Any]) -> dict[str, Any]:
     nvenc = ff.get("nvenc_h264") and mode != "cpu"
     if nvenc:
-        preset = {"performance": "p2", "balanced": "p4", "quality": "p7"}[mode]
+        preset = {"performance": "p2", "balanced": "p4", "quality": "p7", "power_saving": "p4"}[mode]
         return {"video_codec": "h264_nvenc", "hevc_codec": "hevc_nvenc" if ff.get("nvenc_hevc") else "libx265",
                 "preset": preset, "hardware": True,
                 "why": "NVENC passed a real test encode on this PC."}
-    preset = {"performance": "veryfast", "balanced": "medium", "quality": "slow", "cpu": "medium"}[mode]
+    preset = {"performance": "veryfast", "balanced": "medium", "quality": "slow", "power_saving": "fast",
+              "cpu": "medium"}[mode]
     have_x264 = ff.get("encoders", {}).get("libx264", False)
     return {"video_codec": "libx264" if have_x264 else None, "hevc_codec": "libx265", "preset": preset,
             "hardware": False,
@@ -79,6 +84,8 @@ def recommend(info: dict[str, Any], mode: Mode, vram_budget_percent: int) -> dic
         "decoding": {"hardware": bool(ff.get("nvdec_h264")) and mode != "cpu"},
         "llm": _pick_llm(mode, budget_gb, info.get("ram_total_gb", 0), has_gpu),
         # Parallel background jobs: GPU work is serialized; CPU work uses half the threads.
-        "max_parallel_jobs": 1 if mode == "quality" else 2,
-        "cpu_threads": max(1, (info.get("cpu", {}).get("threads") or 2) // 2),
+        "max_parallel_jobs": 1 if mode in ("quality", "power_saving") else 2,
+        "cpu_threads": workload.profile(mode)["threads"],
+        "cpu_threads_total": workload.THREADS,
+        "priority": workload.profile(mode)["priority"],
     }

@@ -1,4 +1,4 @@
-import { Cpu, Gauge, Scale, Sparkles } from "lucide-react";
+import { Cpu, Gauge, Leaf, Scale, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useEngineData } from "../../hooks/useEngineData";
 import { Engine, type Performance, type PerfMode } from "../../services/engine";
@@ -6,9 +6,9 @@ import { useApp } from "../../stores/app";
 import { ErrorNote, Panel } from "../ui";
 
 const ICONS: Record<PerfMode, React.ReactNode> = {
-  performance: <Gauge size={20} />, balanced: <Scale size={20} />, quality: <Sparkles size={20} />, cpu: <Cpu size={20} />,
+  performance: <Gauge size={20} />, balanced: <Scale size={20} />, quality: <Sparkles size={20} />, power_saving: <Leaf size={20} />, cpu: <Cpu size={20} />,
 };
-const ORDER: PerfMode[] = ["performance", "balanced", "quality", "cpu"];
+const ORDER: PerfMode[] = ["performance", "balanced", "quality", "power_saving", "cpu"];
 
 export function PerformancePanel() {
   const notify = useApp((s) => s.notify);
@@ -36,7 +36,7 @@ export function PerformancePanel() {
 
   return (
     <Panel title="Performance Mode">
-      <div className="grid grid-cols-2 2xl:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 2xl:grid-cols-5 gap-3">
         {ORDER.map((m) => (
           <button key={m} onClick={() => m !== mode && save({ performance_mode: m })}
             className={`text-left rounded-2xl p-4 border transition ${m === mode ? "border-violet-400 bg-violet-500/15" : "border-line bg-chip hover:brightness-125"}`}>
@@ -66,9 +66,9 @@ export function PerformancePanel() {
         <Rec label="Video export" value={r.encoding.video_codec ? `${r.encoding.video_codec} · preset ${r.encoding.preset}` : "No encoder available"} why={r.encoding.why} />
         <Rec label="Video decoding" value={r.decoding.hardware ? "GPU (NVDEC)" : "CPU"} why={r.decoding.hardware ? "NVDEC passed a real decode test on this PC." : "Hardware decoding off in this mode or not available."} />
         <Rec label="AI assistant model" value={`${r.llm.size} parameters · ${r.llm.quantization} · ${r.llm.device === "cuda" ? "GPU" : "CPU"}`} why={r.llm.why} />
-        <Rec label="Background jobs" value={`${r.max_parallel_jobs} at a time · ${r.cpu_threads} CPU threads`} why="GPU jobs run one by one so they never fight over video memory." />
+        <Rec label="Background jobs" value={`${r.max_parallel_jobs} at a time · ${r.cpu_threads} of ${r.cpu_threads_total ?? r.cpu_threads} CPU threads${r.priority === "below_normal" ? " · low priority" : ""}`} why="GPU jobs run one by one so they never fight over video memory. Low priority keeps Windows and other apps smooth; if the PC gets too hot, SX Studio slows down by itself." />
       </div>
-      <p className="text-xs text-faint mt-3">These settings take effect as each feature is built (captions in Phase 5–7, export in Phase 11).</p>
+      <p className="text-xs text-faint mt-3">Used by captions, export, silence cut, audio clean-up, motion graphics and the AI.</p>
     </Panel>
   );
 }

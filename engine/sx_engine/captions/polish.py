@@ -19,6 +19,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from sx_engine.ai import llm
+from sx_engine.gpu import workload
 from sx_engine.core.config import settings
 from sx_engine.models import manager
 
@@ -195,8 +196,19 @@ def polish(segments: list[dict], progress=None, cancelled=None) -> tuple[list[di
     if need and runtime_id:
         st = llm.runtime.status()
         started_here = not (st.get("state") == "running" and st.get("model_id") == MODEL)
+        parallel = workload.profile()["llm_parallel"]
         if started_here:
-            llm.runtime.start(MODEL, runtime_id, use_gpu=runtime_id != "llama-cpu", ctx=3072 * PARALLEL, parallel=PARALLEL)
+            v = workload.vram()
+            # the 12B model needs about 7.5 GB of GPU memory plus ~0.4 GB per parallel slot; else run it on the CPU
+            on_gpu = runtime_id != "llama-cpu" and (v is None or v["free_mb"] >= 7700 + 400 * parallel)
+            if not on_gpu and runtime_id != "llama-cpu":
+                log.warning("Not enough free GPU memory for the caption AI; using the CPU (slower)")
+                parallel = 2
+            try:
+                llm.runtime.start(MODEL, runtime_id, use_gpu=on_gpu, ctx=3072 * parallel, parallel=parallel)
+            except Exception as e:  # the captions are still made, just without English spelling
+                log.warning("Caption AI could not start (%s); captions kept as transcribed", e)
+                return apply_glossary(segments, {k: v for k, v in memory.items() if v})
         try:
             topic = " ".join(s["text"] for s in segments)[:600]
             batches = [need[i:i + WORDS_PER_ASK] for i in range(0, len(need), WORDS_PER_ASK)]
@@ -205,6 +217,7 @@ def polish(segments: list[dict], progress=None, cancelled=None) -> tuple[list[di
             def work(b: list[str]) -> None:
                 if cancelled and cancelled():
                     return
+                workload.thermal.cool_down(cancelled)
                 found = _ask(b, topic)
                 with lock:
                     memory.update({w: "" for w in b})
@@ -213,7 +226,7 @@ def polish(segments: list[dict], progress=None, cancelled=None) -> tuple[list[di
                     if progress:
                         progress(done[0] / len(batches))
 
-            with ThreadPoolExecutor(PARALLEL) as ex:
+            with ThreadPoolExecutor(parallel) as ex:
                 list(ex.map(work, batches))
             _save_memory(memory)
         finally:

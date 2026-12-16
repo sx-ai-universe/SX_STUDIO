@@ -76,7 +76,11 @@ export type SystemInfo = {
 };
 export type SystemStats = {
   cpu_percent: number; ram_percent: number; ram_used_gb: number; ram_total_gb: number;
-  gpu: { util_percent: number; vram_used_mb: number; vram_total_mb: number; temperature_c?: number } | null;
+  gpu: { util_percent: number; vram_used_mb: number; vram_total_mb: number; temperature_c?: number;
+    power_w?: number; power_limit_w?: number; encoder_percent?: number; decoder_percent?: number } | null;
+  cpu_temperature_c?: number | null;
+  workload?: { mode: PerfMode; threads: number; threads_total: number; priority: string;
+    thermal: "ok" | "warm" | "hot"; warnings: string[]; cpu_sensor: boolean };
   disk: { path: string; used_gb: number; total_gb: number; percent: number };
 };
 export type Readiness = { checks: Record<string, boolean>; percent: number };
@@ -248,7 +252,7 @@ export const mediaUrl = (rel?: string) => (rel && conn ? `${conn.url}${rel}` : u
 export type ChatReply = { reply: string; tool_call: ToolCall | null; model: string };
 
 export type Drive = { mount: string; fstype: string; total_gb: number; free_gb: number; percent: number };
-export type PerfMode = "performance" | "balanced" | "quality" | "cpu";
+export type PerfMode = "performance" | "balanced" | "quality" | "power_saving" | "cpu";
 export type Performance = {
   settings: { performance_mode: PerfMode; vram_budget_percent: number };
   modes: Record<PerfMode, { label: string; summary: string }>;
@@ -258,7 +262,7 @@ export type Performance = {
     encoding: { video_codec: string | null; hevc_codec: string; preset: string; hardware: boolean; why: string };
     decoding: { hardware: boolean };
     llm: { size: string; quantization: string; device: string; why: string };
-    max_parallel_jobs: number; cpu_threads: number;
+    max_parallel_jobs: number; cpu_threads: number; cpu_threads_total?: number; priority?: string;
   };
 };
 

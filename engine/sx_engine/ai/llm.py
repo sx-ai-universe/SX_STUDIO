@@ -24,6 +24,7 @@ import httpx
 
 from sx_engine.ai import providers
 from sx_engine.core.config import settings
+from sx_engine.gpu import workload
 from sx_engine.models import manager
 
 log = logging.getLogger(__name__)
@@ -125,7 +126,7 @@ class LLMRuntime:
             self.gpu_layers = 999 if use_gpu and runtime_id != "llama-cpu" else 0
             args = [str(exe), "-m", str(gguf), "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
                     "-c", str(ctx), "-ngl", str(self.gpu_layers), "--jinja", "--no-webui",
-                    "-t", str(max(1, (os.cpu_count() or 2) // 2))]
+                    "-t", str(min(workload.profile()["threads"], workload.CORES))]
             if parallel > 1:  # several requests at once (caption polish): ctx is shared between the slots
                 args += ["-np", str(parallel), "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]  # half-size memory: fits 12 GB
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -134,6 +135,7 @@ class LLMRuntime:
             self.proc = subprocess.Popen(args, stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                          cwd=str(exe.parent), creationflags=flags)
             _attach(self.proc)
+            workload.tune(self.proc)
             self.backend, self.model_id, self.api_key = "llama.cpp", model_id, key
             self.base_url = f"http://127.0.0.1:{port}"
             self.state, self.error = "starting", None

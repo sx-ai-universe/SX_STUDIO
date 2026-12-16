@@ -27,7 +27,7 @@ def test_info_has_nvdec_and_encoders(client):
 def test_performance_mode_roundtrip(client):
     r = client.get("/settings/performance", headers=H).json()
     assert r["settings"]["performance_mode"] == "balanced"  # default
-    assert set(r["modes"]) == {"performance", "balanced", "quality", "cpu"}
+    assert set(r["modes"]) == {"performance", "balanced", "quality", "power_saving", "cpu"}
 
     r = client.put("/settings/performance", json={"performance_mode": "cpu"}, headers=H).json()
     assert r["settings"]["performance_mode"] == "cpu"

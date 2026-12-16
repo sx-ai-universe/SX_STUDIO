@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from sx_engine.core.jobs import Job, jobs
+from sx_engine.gpu import workload
 from sx_engine.models import manager
 
 log = logging.getLogger(__name__)
@@ -86,7 +87,7 @@ def _load(model_id: str, device: str, compute_type: str):
         raise RuntimeError(f"Model {model_id} is not installed. Install it in the AI Model Manager.")
     t = time.time()
     model = WhisperModel(str(path), device=device, compute_type=compute_type,
-                         cpu_threads=max(1, (os.cpu_count() or 2) // 2))
+                         cpu_threads=workload.profile()["threads"])
     # CTranslate2 4.9 stops Whisper after half of max_length tokens (224 of 448). Bangla needs about three tokens
     # a letter, so a 30 s window of speech was cut off and whole sentences went missing. 896 gives back the
     # model's real 448-token window (tests/test_asr_tokens.py guards this).
@@ -152,23 +153,48 @@ def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: 
         # Batched: several 15 s pieces decoded at once on the GPU, about 20x faster than real time on an RTX 3060
         # (a 1-hour video in about 3 minutes) and no lost or repeated words at piece ends.
         job.update(0.0, "Transcribing…")
-        segments, info = BatchedInferencePipeline(model).transcribe(
-            audio, language=language, word_timestamps=True, beam_size=5, condition_on_previous_text=False,
-            batch_size=16 if device == "cuda" else 4, chunk_length=CHUNK_SECONDS)
-        out = []
-        for seg in segments:  # generator: decoding happens while we iterate
-            job.check_cancel()
-            out.append({"start": round(float(seg.start), 3), "end": round(float(seg.end), 3), "text": seg.text.strip(),
-                        "words": [{"start": round(float(w.start), 3), "end": round(float(w.end), 3), "word": w.word,
-                                   "probability": round(float(w.probability), 3)} for w in (seg.words or [])]})
-            if info.duration:
-                job.update(seg.end / info.duration, f"Transcribing… {seg.end:.0f}s / {info.duration:.0f}s")
+        want = workload.profile()["whisper_batch"]
+        # about 250 MB of GPU memory per 15 s piece in a batch; fewer pieces at once when VRAM is short
+        batch = workload.fit_batch(want, per_item_mb=250) if device == "cuda" else min(want, 4)
+        while True:
+            try:
+                segments, info = BatchedInferencePipeline(model).transcribe(
+                    audio, language=language, word_timestamps=True, beam_size=5, condition_on_previous_text=False,
+                    batch_size=batch, chunk_length=CHUNK_SECONDS)
+                out = _collect(job, segments, info)
+                break
+            except Exception as e:
+                if not (device == "cuda" and workload.is_oom(e)):
+                    raise
+                if batch > 1:  # GPU memory full: same work in smaller batches
+                    batch //= 2
+                    log.warning("GPU memory full; retrying with batch %d", batch)
+                else:          # still full: finish on the CPU and system RAM
+                    log.warning("GPU memory full even at batch 1; transcribing on the CPU")
+                    device, compute_type = "cpu", "int8"
+                    model = _load(model_id, device, compute_type)
+                    batch = 4
+                job.update(0.0, f"GPU memory was full; continuing with smaller batches ({device.upper()})…")
         took = time.time() - t0
     return {"file": str(path), "model_id": model_id, "device": device, "compute_type": compute_type,
             "language": info.language, "language_probability": round(float(info.language_probability), 3),
             "duration": round(float(info.duration), 2), "processing_seconds": round(took, 2),
-            "speed_x": round(info.duration / took, 1) if took else None, "segments": out,
+            "speed_x": round(info.duration / took, 1) if took else None, "segments": out, "batch_size": batch,
             "text": " ".join(s["text"] for s in out)}
+
+
+def _collect(job: Job, segments, info) -> list[dict]:
+    out = []
+    for seg in segments:  # generator: decoding happens while we iterate
+        job.check_cancel()
+        workload.thermal.cool_down(job._cancel.is_set,
+                                   lambda m: job.update(seg.end / (info.duration or 1), m))
+        out.append({"start": round(float(seg.start), 3), "end": round(float(seg.end), 3), "text": seg.text.strip(),
+                    "words": [{"start": round(float(w.start), 3), "end": round(float(w.end), 3), "word": w.word,
+                               "probability": round(float(w.probability), 3)} for w in (seg.words or [])]})
+        if info.duration:
+            job.update(seg.end / info.duration, f"Transcribing… {seg.end:.0f}s / {info.duration:.0f}s")
+    return out
 
 
 def start_transcribe(path: str, rec: dict, model_id: str | None = None, language: str = "auto") -> Job:

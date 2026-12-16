@@ -174,7 +174,12 @@ def live_stats() -> dict[str, Any]:
                 pass
         except Exception as e:  # GPU reset / driver hiccup
             log.warning("GPU stats unavailable: %s", e)
+    from sx_engine.gpu import workload
+    if gpu is not None and workload.thermal.gpu:
+        gpu.update({k: v for k, v in workload.thermal.gpu.items() if k != "temperature_c"})
     return {
+        "workload": workload.live(),
+        "cpu_temperature_c": workload.thermal.cpu_c,
         "cpu_percent": psutil.cpu_percent(interval=None),
         "ram_percent": vm.percent,
         "ram_used_gb": round(vm.used / 1024**3, 1),

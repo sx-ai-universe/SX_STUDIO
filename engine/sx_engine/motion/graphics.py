@@ -17,6 +17,7 @@ from typing import Callable
 import numpy as np
 from PIL import Image, ImageDraw
 
+from sx_engine.gpu import workload
 from sx_engine.media import ff
 from sx_engine.typography import render as tr
 from sx_engine.typography.fonts import fonts
@@ -228,6 +229,8 @@ def _frames(g: Graphic, W: int, H: int, fps: float, work: Path, say: Callable[[f
     for i in range(n):
         if cancelled and cancelled():
             raise ff.FFmpegError("cancelled")
+        if i % 30 == 0:
+            workload.thermal.cool_down(cancelled, lambda m: say(0.6 * (i + 1) / n, m))
         img = r.frame(i / fps)
         data = img.tobytes()
         name = work / f"f{i:05d}.png"

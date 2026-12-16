@@ -36,7 +36,7 @@ class OpenPageArgs(_Args):
 
 
 class SetModeArgs(_Args):
-    mode: Literal["performance", "balanced", "quality", "cpu"]
+    mode: Literal["performance", "balanced", "quality", "power_saving", "cpu"]
 
 
 def _system_status(_: NoArgs) -> dict:

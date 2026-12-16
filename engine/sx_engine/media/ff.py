@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from sx_engine.core.config import settings
+from sx_engine.gpu import workload
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
@@ -44,6 +45,7 @@ def run(args: list[str], *, timeout: float = 3600, duration: float | None = None
     cmd += args
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
                             stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+    workload.tune(proc)
     tail: list[str] = []
     out_chunks: list[bytes] = []
 
@@ -83,8 +85,14 @@ def run(args: list[str], *, timeout: float = 3600, duration: float | None = None
 
 def run_capture_stderr(args: list[str], timeout: float = 3600) -> str:
     """For analysis filters (silencedetect) that print results to the log."""
-    r = subprocess.run([_bin("ffmpeg"), "-hide_banner", "-nostdin", *args], capture_output=True, timeout=timeout,
-                       creationflags=NO_WINDOW)
-    if r.returncode != 0:
-        raise FFmpegError(r.stderr.decode("utf-8", "replace")[-600:])
-    return r.stderr.decode("utf-8", "replace")
+    proc = subprocess.Popen([_bin("ffmpeg"), "-hide_banner", "-nostdin", *args], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+    workload.tune(proc)
+    try:
+        _, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        raise FFmpegError("ffmpeg took too long")
+    if proc.returncode != 0:
+        raise FFmpegError(err.decode("utf-8", "replace")[-600:])
+    return err.decode("utf-8", "replace")

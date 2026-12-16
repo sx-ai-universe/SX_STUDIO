@@ -6,7 +6,7 @@ import { Panel } from "../ui";
 type Metric = { label: string; color: string; value: (s: SystemStats) => number | null; detail: (s: SystemStats) => string };
 
 const METRICS: Metric[] = [
-  { label: "CPU", color: "#60a5fa", value: (s) => s.cpu_percent, detail: (s) => `${Math.round(s.cpu_percent)}%` },
+  { label: "CPU", color: "#60a5fa", value: (s) => s.cpu_percent, detail: (s) => `${Math.round(s.cpu_percent)}%${s.cpu_temperature_c != null ? ` · ${Math.round(s.cpu_temperature_c)}°C` : ""}` },
   { label: "RAM", color: "#a78bfa", value: (s) => s.ram_percent, detail: (s) => `${s.ram_used_gb} / ${s.ram_total_gb} GB` },
   { label: "GPU", color: "#f472b6", value: (s) => s.gpu?.util_percent ?? null, detail: (s) => s.gpu ? `${s.gpu.util_percent}%${s.gpu.temperature_c != null ? ` · ${s.gpu.temperature_c}°C` : ""}` : "No NVIDIA GPU" },
   { label: "VRAM", color: "#22d3ee", value: (s) => s.gpu ? (100 * s.gpu.vram_used_mb) / s.gpu.vram_total_mb : null,
@@ -49,7 +49,29 @@ export function LiveMonitor() {
           );
         })}
       </div>
+      {latest?.workload && <WorkloadLine s={latest} />}
     </Panel>
+  );
+}
+
+/** What SX Studio itself may use right now, and a warning when the PC runs hot. */
+function WorkloadLine({ s }: { s: SystemStats }) {
+  const w = s.workload!;
+  const g = s.gpu;
+  return (
+    <div className="mt-3 text-xs">
+      {w.warnings.length > 0 && (
+        <div className={`rounded-xl px-3 py-2 mb-2 font-medium ${w.thermal === "hot" ? "bg-red-500/15 text-red-300" : "bg-amber-500/15 text-amber-300"}`}>
+          {w.warnings.join(" · ")}
+        </div>
+      )}
+      <div className="text-faint">
+        SX Studio may use {w.threads} of {w.threads_total} CPU threads{w.priority === "below_normal" ? " at low priority" : ""}
+        {g?.power_w != null ? ` · GPU ${g.power_w} W of ${g.power_limit_w} W` : ""}
+        {g?.encoder_percent ? ` · video encoder ${g.encoder_percent}%` : ""}
+        {!w.cpu_sensor ? " · CPU temperature: Windows does not report it (run LibreHardwareMonitor to see it)" : ""}
+      </div>
+    </div>
   );
 }
 
