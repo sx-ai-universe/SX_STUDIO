@@ -214,12 +214,25 @@ def _layer(mask: np.ndarray, rgba: tuple[int, int, int, int]) -> Image.Image:
     return img
 
 
-def render(text: str, font_id: str, st: TextStyle, word_colors: list[str | None] | None = None) -> tuple[Image.Image, dict]:
+def letter_count(text: str) -> int:
+    """How many letters (whole syllables: a Bangla conjunct with its vowel signs is one) the text has."""
+    return 1 + max([max(m) if m else -1 for m in _cluster_index([[] for _ in text.split("\n")], text.split("\n"))] + [-1])
+
+
+def render(text: str, font_id: str, st: TextStyle, word_colors: list[str | None] | None = None,
+           letters: int | None = None) -> tuple[Image.Image, dict]:
     """word_colors: one entry per word (whitespace-separated) — a colour, or None to hide that word while keeping
     every other word exactly where it is in the full line (used for animated captions)."""
     font = shaping.load(font_id, float(st.size), st.weight)
     lines, texts = _layout(text, font, st)
-    mask, stats = _draw_mask(lines, font, st, _word_index(texts) if word_colors is not None else None)
+    if letters is not None:   # typewriter: only the first `letters` letters, each where it sits in the whole text
+        mask, stats = _draw_mask(lines, font, st, _cluster_index(lines, texts))
+        labels = stats.pop("labels")
+        mask = np.where((labels >= 0) & (labels < letters), mask, 0).astype(np.uint8)
+        # (stats["ink_box"] stays the whole line's: the background box does not grow while typing)
+        word_colors = None
+    else:
+        mask, stats = _draw_mask(lines, font, st, _word_index(texts) if word_colors is not None else None)
     color_img = None
     if word_colors is not None:
         labels = stats.pop("labels")

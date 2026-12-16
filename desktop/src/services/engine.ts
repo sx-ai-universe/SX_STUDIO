@@ -146,7 +146,7 @@ export type CaptionStyle = {
   letter_spacing: number; line_spacing: number; position_y: number; max_width: number; weight: number | null;
   animation?: CaptionAnimation; highlight_color?: string;
 };
-export type CaptionAnimation = "none" | "karaoke" | "reveal" | "pop" | "fade";
+export type CaptionAnimation = "none" | "karaoke" | "reveal" | "pop" | "fade" | "typewriter" | "letter_spin";
 export type CaptionTrack = {
   id: string; asset_id: string; name: string; language: string | null; source: "whisper" | "srt" | "manual";
   model_id: string | null; count: number; style: CaptionStyle; created_at: string; updated_at: string | null; cues?: Cue[];

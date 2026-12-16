@@ -170,6 +170,7 @@ const ANIM_CARDS: [CaptionAnimation, string, string][] = [
   ["none", "Still", "The whole line at once"], ["karaoke", "Highlight", "The spoken word changes colour"],
   ["reveal", "Word by word", "Words appear as they are spoken"], ["pop", "Pop + highlight", "Each word pops in"],
   ["fade", "Fade", "Line fades in and out"],
+  ["typewriter", "Typewriter", "Letters are typed one by one"], ["letter_spin", "Letter spin", "Each letter spins in"],
 ];
 
 export function StylePanel({ style, set, bangla, other, withText, onSave, sample }: {

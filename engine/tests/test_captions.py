@@ -228,3 +228,27 @@ def test_caption_api_validation(client):
     assert client.get("/captions").status_code == 401
     assert client.post("/captions/import", headers=H, json={"asset_id": "nope", "text": "1\n00:00:01,000 --> 00:00:02,000\nx"}).status_code == 404
     assert client.post("/captions/auto", headers=H, json={"asset_id": "nope"}).status_code == 404
+
+
+def test_typewriter_and_letter_spin_build_up_letter_by_letter():
+    cue = {"start": 0.0, "end": 3.0, "text": "আমি স্বপ্ন দেখি"}
+    for anim in ("typewriter", "letter_spin"):
+        st = B.CaptionStyle.from_dict({"animation": anim, "stroke_width": 0, "shadow_opacity": 0})
+        assert st.animation == anim
+        ink = lambda t: (np.asarray(B.render_cue(cue["text"], st, 1280, 720, **B.state_at(cue, st, t))[0])[..., 3] > 128).sum()
+        early, late = ink(0.05), ink(2.9)
+        assert late > 0 and early < late * 0.5, anim          # only a part at the start, the whole line at the end
+        assert ink(2.9) == (np.asarray(B.render_cue(cue["text"], st, 1280, 720)[0])[..., 3] > 128).sum()
+    # a Bangla conjunct with its vowel sign is one typed letter: আ মি স্ব প্ন দে খি
+    assert B.tr.letter_count("আমি স্বপ্ন দেখি") == 6
+
+
+@need_ff
+def test_burn_with_typewriter(clip, tmp_path):
+    info = analyze.describe(clip)
+    st = B.CaptionStyle.from_dict({"size": 70, "animation": "typewriter", "stroke_width": 0, "shadow_opacity": 0})
+    out = tmp_path / "tw.mp4"
+    B.burn(clip, info, [{"start": 1.0, "end": 3.0, "text": "আমার সোনার বাংলা"}], st, out, {"hardware": False})
+    band = slice(int(720 * 0.75), int(720 * 0.95))
+    lit = lambda t: (_frame(out, t)[band] > 150).sum()
+    assert 0 < lit(1.1) < lit(2.5)
