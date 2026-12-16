@@ -26,6 +26,7 @@ import { Settings } from "./pages/Settings";
 import { connect } from "./services/engine";
 import { clearFieldHistory, installFieldHistory } from "./lib/fieldHistory";
 import { installWorkClock } from "./lib/workClock";
+import { PageGuard } from "./components/PageGuard";
 import { useApp } from "./stores/app";
 
 function Page() {
@@ -51,7 +52,7 @@ function Page() {
 }
 
 export default function App() {
-  const { theme, page, aiPanelOpen, toggleAiPanel, setNewProjectOpen, notify } = useApp();
+  const { theme, page, aiPanelOpen, toggleAiPanel, setNewProjectOpen, notify, go } = useApp();
   const [engineError, setEngineError] = useState<string | null>(null);
 
   useEffect(() => { document.documentElement.classList.toggle("dark", theme === "dark"); }, [theme]);
@@ -102,7 +103,7 @@ export default function App() {
             {/* fade in only: an exit animation kept the old page alive while the new one was built inside it too,
                 so every switch built the next page twice and a quick second click could land on the wrong page */}
             <motion.div key={page} className={full ? "xl:h-full" : page === "dashboard" ? "min-h-full flex flex-col fit:h-full" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.15 }}>
-              <Page />
+              <PageGuard key={page} onHome={() => go("dashboard")}><Page /></PageGuard>
             </motion.div>
           </main>
           {aiPanelOpen && !full && <div className="w-[340px] shrink-0 hidden lg:block"><AIPanel /></div>}

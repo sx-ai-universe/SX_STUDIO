@@ -155,7 +155,7 @@ function GrowthChart({ pts: data, g, empty }: { pts: Pt[]; g: number[]; empty?: 
   const line = smoothPath(pts);
   const [lx, ly] = pts[pts.length - 1];
   const today = g[g.length - 1];
-  const hv = hover;
+  const hv = hover != null && hover < data.length ? hover : null;   // the range changed under the mouse: fewer points now
 
   return (
     <div ref={box} className="relative w-full h-[150px] short:h-[96px] tiny:h-[62px] mt-1 select-none"
