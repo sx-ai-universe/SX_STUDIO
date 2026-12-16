@@ -154,6 +154,7 @@ class CaptionAuto(BaseModel):
     language: Literal["auto", "bn", "en"] = "auto"
     model_id: str | None = Field(None, max_length=60)
     max_chars: int = Field(42, ge=10, le=120)
+    fast: bool = False  # one guess per piece: about 25% quicker, a few more wrong words
 
 
 class CaptionAiFix(BaseModel):
@@ -603,7 +604,7 @@ def create_app() -> FastAPI:
     @app.post("/captions/auto", dependencies=auth)
     def captions_auto(body: CaptionAuto) -> dict:
         return _cap_errors(lambda: captions.start_auto(body.asset_id, _recommendation(), body.language, body.model_id,
-                                                       body.max_chars).to_dict())
+                                                       body.max_chars, body.fast).to_dict())
 
     @app.get("/captions-ai", dependencies=auth)
     def captions_ai_status() -> dict:

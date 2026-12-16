@@ -390,8 +390,8 @@ export const Engine = {
   /** Lines (index -> its doubtful words) for the AI to check; the job's result is { suggestions: AiSuggestion[] }. */
   aiFixCaptions: (id: string, lines: Record<number, string[]>) =>
     api<JobInfo>(`/captions/${id}/ai-fix`, { method: "POST", body: JSON.stringify({ lines }) }),
-  autoCaptions: (assetId: string, language: "auto" | "bn" | "en", modelId: string | null, maxChars: number) =>
-    api<JobInfo>("/captions/auto", { method: "POST", body: JSON.stringify({ asset_id: assetId, language, model_id: modelId, max_chars: maxChars }) }),
+  autoCaptions: (assetId: string, language: "auto" | "bn" | "en", modelId: string | null, maxChars: number, fast = false) =>
+    api<JobInfo>("/captions/auto", { method: "POST", body: JSON.stringify({ asset_id: assetId, language, model_id: modelId, max_chars: maxChars, fast }) }),
   importCaptions: (assetId: string, text: string, name: string) =>
     api<CaptionTrack>("/captions/import", { method: "POST", body: JSON.stringify({ asset_id: assetId, text, name }) }),
   blankCaptions: (assetId: string) => api<CaptionTrack>("/captions/blank", { method: "POST", body: JSON.stringify({ asset_id: assetId }) }),

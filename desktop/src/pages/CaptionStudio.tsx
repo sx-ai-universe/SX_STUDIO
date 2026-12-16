@@ -19,6 +19,7 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
   const [lang, setLang] = useState<"auto" | "bn" | "en">("bn");
   const [model, setModel] = useState("");
   const [maxChars, setMaxChars] = useState(42);
+  const [fast, setFast] = useState(() => localStorage.getItem("sx-cap-fast") === "1");
   const [confirmDel, setConfirmDel] = useState<CaptionTrack | null>(null);
   const [setup, setSetup] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -159,9 +160,12 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
                     </div>
                     <label className="flex items-center gap-2 text-sm"><span className="text-muted text-xs w-28">Max letters / line</span>
                       <input type="range" min={16} max={80} value={maxChars} onChange={(e) => setMaxChars(+e.target.value)} className="flex-1 accent-violet-500" /><span className="w-8 text-right">{maxChars}</span></label>
+                    <label className="flex items-start gap-2 text-sm cursor-pointer">
+                      <input type="checkbox" checked={fast} onChange={(e) => { setFast(e.target.checked); localStorage.setItem("sx-cap-fast", e.target.checked ? "1" : "0"); }} className="mt-0.5 accent-violet-500" />
+                      <span>Fast mode <span className="text-xs text-faint">— about 25% quicker, a few more wrong words</span></span></label>
                     {model === "whisper-tiny" && lang !== "en" && <p className="text-xs text-amber-300">Tiny is too small for Bangla — use Large v3 for good Bangla captions.</p>}
                     <PrimaryButton disabled={isActive(job) || asset.status !== "ok"} onClick={async () => {
-                      try { setJob(await Engine.autoCaptions(asset.id, lang, model || null, maxChars)); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+                      try { setJob(await Engine.autoCaptions(asset.id, lang, model || null, maxChars, fast)); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
                     }}><Sparkles size={15} /> Generate captions</PrimaryButton>
                     {job && isActive(job) && <><JobBar j={job} /><button className="text-xs text-muted underline" onClick={() => Engine.cancelJob(job.id)}>Cancel</button></>}
                   </>)}

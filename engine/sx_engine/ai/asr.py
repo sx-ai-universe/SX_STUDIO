@@ -135,7 +135,9 @@ def pick_model(rec: dict, language: str | None = None) -> tuple[str, str, str]:
     raise RuntimeError("No Whisper model is installed. Install one in the AI Model Manager.")
 
 
-def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: str, language: str | None) -> dict:
+def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: str, language: str | None,
+                fast: bool = False) -> dict:
+    """fast: one guess per piece instead of five (about 25% quicker, a few more wrong words)."""
     with _lock:
         job.update(0.0, f"Loading {model_id} on {device.upper()}…")
         try:
@@ -168,7 +170,7 @@ def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: 
         while True:
             try:
                 segments, info = BatchedInferencePipeline(model).transcribe(
-                    padded, language=language, word_timestamps=True, beam_size=5, condition_on_previous_text=False,
+                    padded, language=language, word_timestamps=True, beam_size=1 if fast else 5, condition_on_previous_text=False,
                     batch_size=batch, chunk_length=CHUNK_SECONDS)
                 out = _collect(job, segments, info)
                 break

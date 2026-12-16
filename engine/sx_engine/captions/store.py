@@ -103,7 +103,7 @@ def remove(track_id: str) -> None:
 
 
 # ---------------- create ----------------
-def transcriber(asset_id: str, rec: dict, language: str = "auto", model_id: str | None = None):
+def transcriber(asset_id: str, rec: dict, language: str = "auto", model_id: str | None = None, fast: bool = False):
     """Validate and return (source path, info, asset, model id, get) where get(job) gives Whisper's result with word
     timings, cached per file / model / language so a second use (captions, Auto Cut) does not run Whisper again."""
     p, info, a = _source(asset_id)
@@ -119,14 +119,14 @@ def transcriber(asset_id: str, rec: dict, language: str = "auto", model_id: str 
         mid, device, ct = model_id, t["device"], t["compute_type"]
     else:
         mid, device, ct = asr.pick_model(rec, asr.LANGS[language])
-    cache = cache_of(asset_id) / f"transcript-v{asr.PIPELINE}-{mid}-{language}-{a.fingerprint or 'x'}.json"
+    cache = cache_of(asset_id) / f"transcript-v{asr.PIPELINE}-{mid}-{language}{'-fast' if fast else ''}-{a.fingerprint or 'x'}.json"
 
     def get(job: Job) -> dict:
         if cache.exists():
             r = json.loads(cache.read_text(encoding="utf-8"))
             r["reused"] = True
             return r
-        r = asr._transcribe(job, p, mid, device, ct, asr.LANGS[language])
+        r = asr._transcribe(job, p, mid, device, ct, asr.LANGS[language], fast)
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
         return r
@@ -149,9 +149,9 @@ class _Part:
 
 
 def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str | None = None,
-               max_chars: int = 42) -> Job:
+               max_chars: int = 42, fast: bool = False) -> Job:
     """Background job: Whisper transcription (word timings) → readable caption lines → saved track."""
-    p, info, a, mid, get = transcriber(asset_id, rec, language, model_id)
+    p, info, a, mid, get = transcriber(asset_id, rec, language, model_id, fast)
 
     def run(job: Job) -> dict:
         ai = polish.available() and language in ("bn", "auto")
