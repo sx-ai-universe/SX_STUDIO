@@ -23,7 +23,9 @@ export function TextAnimation() {
   const [size, setSize] = useState(80);
   const [frames, setFrames] = useState<{ url: string; pos: CuePos }[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(false);   // plays only when the Play button is pressed
+  const playingRef = useRef(false);
+  playingRef.current = playing;
   const [i, setI] = useState(0);
   const urls = useRef<string[]>([]);
 
@@ -57,7 +59,8 @@ export function TextAnimation() {
       if (stop) return;
       urls.current.forEach((u) => URL.revokeObjectURL(u));
       urls.current = [...new Set(out.map((o) => o.url))];
-      setFrames(out); setI(0); setProgress(null);
+      // stopped: show the finished line (the last frame), so the text can be seen without playing
+      setFrames(out); setI(playingRef.current ? 0 : out.length - 1); setProgress(null);
     }, 300);
     return () => { stop = true; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,7 +73,7 @@ export function TextAnimation() {
     return () => clearInterval(id);
   }, [playing, frames.length]);
 
-  const fr = frames[i];
+  const fr = frames[playing ? i : Math.min(i, frames.length - 1)];   // paused in the gap between loops: keep the line on screen
   const sel = "bg-chip border border-line rounded-xl px-3 h-9 outline-none";
   return (
     <div className="space-y-5">
@@ -83,7 +86,7 @@ export function TextAnimation() {
               {progress != null && <div className="absolute bottom-2 left-2 text-xs bg-black/60 rounded px-2 py-1">Drawing frames… {Math.round(progress * 100)}%</div>}
             </div>
             <div className="flex items-center gap-3 mt-3">
-              <button className="w-9 h-9 rounded-full grad-accent grid place-items-center text-white" onClick={() => setPlaying(!playing)}>{playing ? <Pause size={16} /> : <Play size={16} />}</button>
+              <button className="w-9 h-9 rounded-full grad-accent grid place-items-center text-white" onClick={() => { if (!playing && i >= frames.length - 1) setI(0); setPlaying(!playing); }} title={playing ? "Pause" : "Play the animation"}>{playing ? <Pause size={16} /> : <Play size={16} />}</button>
               <span className="text-xs text-muted">Every frame is drawn by SX Engine's Bangla renderer — exactly what the exported video shows.</span>
             </div>
           </div>
