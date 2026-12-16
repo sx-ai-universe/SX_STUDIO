@@ -38,15 +38,10 @@ SYSTEM = (
     "with normal capitalisation (মাইক্রোফোন -> microphone, ফিফাইন -> Fifine, ইউএসবি -> USB, আরজিবি -> RGB, "
     "কংগ্রাচুলেশনস -> Congratulations); pick the spelling that fits the topic (বেস plate -> base, চিপ meaning cheap -> "
     "cheap). If it is a Bangla word, including everyday ones like আমি, মানে, কেবল, তো, give an empty string. Never "
-    "translate Bangla, never invent a name or number that does not sound the same."
+    "translate Bangla, never invent a name or number that does not sound the same. Answer with one line per word, "
+    "in the given order: the word, then =, then its English spelling or nothing (e.g. মাইক্রোফোন=microphone, আমি=). "
+    "No other text."
 )
-
-SCHEMA = {
-    "type": "object",
-    "properties": {"words": {"type": "array", "items": {
-        "type": "object", "properties": {"bn": {"type": "string"}, "en": {"type": "string"}}, "required": ["bn", "en"]}}},
-    "required": ["words"],
-}
 
 # everyday Bangla words that sound like an English word: never "translated"
 KEEP_BANGLA = {"আমি", "মানে", "কেবল", "তো", "যে", "সে", "না", "কি", "কী", "এই", "ওই", "তার", "বেশি", "সব", "আর", "হল", "হলো",
@@ -141,8 +136,11 @@ def available() -> str | None:
 def _ask(words: list[str], topic: str) -> dict[str, str]:
     user = f"Start of the transcript: {topic}\n\nWords:\n" + "\n".join(words)
     try:
-        out = llm.parse_json(llm.runtime.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
-                                              json_schema=SCHEMA, max_tokens=1400, temperature=0.0, timeout=300))
+        # plain "word=english" lines, not a JSON schema: the schema's grammar made the answers 3.4x slower
+        text = llm.runtime.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
+                                max_tokens=1400, temperature=0.0, timeout=300)
+        out = {"words": [{"bn": ln.split("=", 1)[0].strip().lstrip("-*•0123456789. "), "en": ln.split("=", 1)[1].strip()}
+                         for ln in text.splitlines() if "=" in ln]}
     except Exception as e:  # one bad answer must not stop the captions
         log.warning("polish batch failed: %s", e)
         return {}
