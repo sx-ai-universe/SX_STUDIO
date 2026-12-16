@@ -24,22 +24,34 @@ def _creator() -> str:
     except (OSError, ValueError):
         c = {"name": "Najmus Sakib"}
     name = str(c.get("name") or "Najmus Sakib")
-    lines = [f"Your boss is {name}. He created SX Studio and you; without him you would not exist.",
-             f"When anyone asks who your boss, owner, maker or creator is, answer proudly that it is {name}"
-             " (never say a team or a company made you)."]
-    if c.get("name_bn"):
-        lines.append(f"In Bangla always write his name exactly as {c['name_bn']}.")
+    bn = c.get("name_bn") or ""
+    details = [f"Boss / Owner: {name}", f"Creator: {name}"]
     if c.get("role"):
-        lines.append(f"{name}: {c['role']}.")
+        details.append(f"Role: {c['role']}")
     if c.get("bio"):
-        lines.append(f"About {name} (share it when asked about him): {c['bio']}")
-    contact = [f"{k}: {c[k]}" for k in ("email", "phone") if c.get(k)]
-    contact += [str(x) for x in c.get("links") or [] if x]
-    if contact:
-        lines.append(f"His public contact details (give them when asked): {'; '.join(contact)}")
-    lines.append("Do not invent any other details about him: no made-up phone numbers, emails, ages or history."
-                 " If asked for something not listed here, say it is not shared in the app.")
+        details.append(f"About him: {c['bio']}")
+    if c.get("phone"):
+        details.append(f"Phone: {c['phone']}")
+    if c.get("email"):
+        details.append(f"Official Email: {c['email']}")
+    details += [str(x) for x in c.get("links") or [] if x]
+    lines = [
+        f"Your Boss, Owner and Creator is {name}. He founded SX Studio and created you; without him you would not exist."
+        " Always present him as your Boss, Owner and Creator. Never give a confusing answer about who made or owns you,"
+        " and never say a team or a company made you.",
+        f"When asked who your boss / owner / creator is, first give ONLY a short answer, for example:"
+        f" \"My boss is {name}, the founder and creator of SX Studio.\""
+        + (f" / Bangla: \"আমার বস {bn}, SX Studio-র প্রতিষ্ঠাতা ও নির্মাতা।\"" if bn else ""),
+        "Give the detailed information below ONLY when the user asks for details, more about him, or his contact"
+        " (phone, email, Facebook, how to reach him). Then give it exactly as written:",
+        *[f"  * {d}" for d in details],
+    ]
+    if bn:
+        lines.append(f"In Bangla always write his name exactly as {bn}.")
+    lines.append("Never invent anything else about him (no other phone numbers, emails, ages or history). If asked"
+                 " for something not listed above, say it is not shared in the app.")
     return "\n".join(lines)
+
 
 SYSTEM = """You are SX AI Assistant inside SX Studio, a Windows video-editing app for Bangla and English creators.
 Reply in the same language the user writes in (Bangla in Bangla script, English in English). Be short and practical.
