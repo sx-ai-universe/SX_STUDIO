@@ -1,15 +1,15 @@
 import { ArrowLeft, ChevronDown, ChevronUp, Circle, CircleDashed, Copy, Crosshair, Film, Hash, Music, Diamond, Download, Eye, EyeOff, Image as ImageIcon, Pause, Play,
-  Redo2, Repeat, Save, ScanEye, SkipBack, SkipForward, Sparkles, Square, StepBack, StepForward, Trash2, Triangle, Type, Undo2, X } from "lucide-react";
+  Redo2, Repeat, Save, ScanEye, SkipBack, SkipForward, Sparkles, Spline, Square, StepBack, StepForward, Trash2, Triangle, Type, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
 import { isActive, useJob } from "../../hooks/useJob";
 import { JobBar } from "../AIModels";
-import { Engine, mgFrame, type Asset, type MgComp, type MgEase, type MgLayer, type MgShape } from "../../services/engine";
+import { Engine, mgFrame, type Asset, type MgAnimator, type MgComp, type MgEase, type MgLayer, type MgShape } from "../../services/engine";
 import { useApp } from "../../stores/app";
 import { ExportDialog } from "./ExportDialog";
 import { GraphEditor } from "./GraphEditor";
-import { applyTrack, BUILTIN_IMAGES, drawFrame, EASES, fmtTime, inside, keyAt, keyTimes, layerCorners, moveKeys, newId, num, removeKeysAt, setValue,
+import { applyTrack, BUILTIN_IMAGES, drawFrame, flatten, EASES, fmtTime, inside, keyAt, keyTimes, layerCorners, moveKeys, newId, num, removeKeysAt, setValue,
   toggleKey, valueAt, type Prop } from "./model";
 import { useMedia, usePictures } from "./pictures";
 import { Timeline } from "./Timeline";
@@ -105,6 +105,14 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const ctx = c.getContext("2d")!;
     drawFrame(ctx, comp, Math.min(t, comp.duration - 1e-4), fit * dpr, pics);
+    const mp = layer?.motion_path;
+    if (layer && mp?.on && mp.points.length >= 2 && !playing) {   // the path it moves along, with handles to drag
+      ctx.setTransform(fit * dpr, 0, 0, fit * dpr, 0, 0);
+      ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 2 / fit; ctx.setLineDash([8 / fit, 6 / fit]);
+      ctx.beginPath(); flatten(mp.points, mp.smooth).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+      ctx.setLineDash([]); ctx.fillStyle = "#22d3ee";
+      mp.points.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 7 / fit, 0, Math.PI * 2); ctx.fill(); });
+    }
     if (layer && !playing) {
       const pts = layerCorners(layer, t, pics);
       if (pts) {
@@ -124,7 +132,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
     }
   }, [comp, t, fit, dpr, pics, version, layer, playing, mediaTick, trackPt]);
 
-  const drag = useRef<{ id: string; px: number; py: number; x: number; y: number } | null>(null);
+  const drag = useRef<{ id: string; px: number; py: number; x: number; y: number; point?: number; points?: [number, number][] } | null>(null);
   const toComp = (e: React.PointerEvent) => {
     const r = cv.current!.getBoundingClientRect();
     return [((e.clientX - r.left) / r.width) * comp.width, ((e.clientY - r.top) / r.height) * comp.height] as [number, number];
@@ -132,24 +140,41 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
   const onDown = (e: React.PointerEvent) => {
     const p = toComp(e);
     if (pick) { setTrackPt({ x: p[0], y: p[1], t, box: trackPt?.box ?? 160 }); setPick(false); return; }
+    const mp = layer?.motion_path;
+    if (layer && mp?.on) {   // a handle of the selected layer's path: move that point
+      const i = mp.points.findIndex(([x, y]) => Math.hypot(x - p[0], y - p[1]) < 14 / fit);
+      if (i >= 0) {
+        change(compRef.current);
+        drag.current = { id: layer.id, px: p[0], py: p[1], x: 0, y: 0, point: i, points: mp.points };
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+        return;
+      }
+    }
     const hit = [...comp.layers].reverse().find((l) => !l.hidden && l.start <= t && t < l.end && (() => { const c = layerCorners(l, t, pics); return c && inside(p, c); })());
     if (!hit) { setSel(null); return; }
     setSel(hit.id);
     change(compRef.current);  // one undo step for the whole drag
-    drag.current = { id: hit.id, px: p[0], py: p[1], x: num(hit, "x", t), y: num(hit, "y", t) };
+    drag.current = { id: hit.id, px: p[0], py: p[1], x: num(hit, "x", t), y: num(hit, "y", t), points: hit.motion_path?.on ? hit.motion_path.points : undefined };
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current; if (!d) return;
     const p = toComp(e);
-    const nx = Math.round(d.x + p[0] - d.px), ny = Math.round(d.y + p[1] - d.py);
-    const next = { ...compRef.current, layers: compRef.current.layers.map((l) => (l.id === d.id ? setValue(setValue(l, "x", t, nx), "y", t, ny) : l)) };
+    const nx = Math.round(d.x + p[0] - d.px), ny = Math.round(d.y + p[1] - d.py), dx = Math.round(p[0] - d.px), dy = Math.round(p[1] - d.py);
+    const next = { ...compRef.current, layers: compRef.current.layers.map((l) => {
+      if (l.id !== d.id) return l;
+      if (d.points && l.motion_path) {   // on a path: move one handle, or the whole path
+        const pts = d.points.map(([x, y], i) => (d.point === undefined || d.point === i ? [x + dx, y + dy] : [x, y]) as [number, number]);
+        return { ...l, motion_path: { ...l.motion_path, points: pts } };
+      }
+      return setValue(setValue(l, "x", t, nx), "y", t, ny);
+    }) };
     compRef.current = next; setCompState(next); setDirty(true);
   };
 
   // ---------------- layers ----------------
   const addLayer = (type: MgLayer["type"], kind?: MgShape["kind"], counter = false) => {
-    const base: MgLayer = { id: newId(), name: counter ? "Counter" : type === "text" ? "Text" : type === "image" ? "Image" : type === "particles" ? "Particles" : kind === "ellipse" ? "Circle" : kind === "triangle" ? "Triangle" : kind === "arc" ? "Ring" : "Box",
+    const base: MgLayer = { id: newId(), name: counter ? "Counter" : type === "text" ? "Text" : type === "image" ? "Image" : type === "particles" ? "Particles" : kind === "ellipse" ? "Circle" : kind === "triangle" ? "Triangle" : kind === "arc" ? "Ring" : kind === "path" ? "Line" : "Box",
       type, start: 0, end: comp.duration, hidden: false, reveal_dir: "left", keys: {},
       transform: { x: comp.width / 2, y: comp.height / 2, scale_x: 1, scale_y: 1, rotation: 0, opacity: 1, anchor_x: 0.5, anchor_y: 0.5, skew_x: 0, blur: 0, reveal: 1 } };
     const font = comp.layers.find((x) => x.text?.font_id)?.text?.font_id ?? fonts.find((f) => f.family === "Noto Sans Bengali" && f.style === "Regular")?.id ?? fonts[0]?.id ?? null;
@@ -157,7 +182,11 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
       shadow_opacity: 0.4, shadow_blur: 10, shadow_dx: 0, shadow_dy: 4, letter_spacing: 0, line_spacing: 1.2, align: "center", max_width: 0,
       counter: counter ? { value: 100, decimals: 0, prefix: "", suffix: "%", bengali: true, group: true } : null };
     if (counter) base.keys = { count: [{ t: Math.min(t, comp.duration - 0.1), v: 0, ease: "out" }, { t: Math.min(comp.duration, t + 1.5), v: 100, ease: "linear" }] };
-    if (type === "shape") base.shape = kind === "arc"
+    if (type === "shape" && kind === "path") {   // a line that draws itself on, with an arrow head
+      base.shape = { kind, w: 600, h: 240, radius: 0, color: "#FACC15", fill: false, stroke_width: 12, stroke_color: "#FACC15",
+        points: LINES.curve, smooth: true, closed: false, arrow: "end", draw_start: 0, draw_end: 1 };
+      base.keys = { draw_end: [{ t: Math.min(t, comp.duration - 0.1), v: 0, ease: "in_out" }, { t: Math.min(comp.duration, t + 1), v: 1, ease: "linear" }] };
+    } else if (type === "shape") base.shape = kind === "arc"
       ? { kind, w: 300, h: 300, radius: 0, color: "#7C3AED", fill: false, stroke_width: 24, stroke_color: "#22D3EE", start_angle: -90, sweep: 270 }
       : { kind: kind ?? "rect", w: kind === "rect" ? 500 : 240, h: 240, radius: kind === "rect" ? 24 : 0, color: "#7C3AED", fill: true, stroke_width: 0, stroke_color: "#FFFFFF" };
     if (type === "image") base.image = { asset_id: images[0]?.id ?? BUILTIN_IMAGES[0][0] };   // your own image, or the sample logo
@@ -254,7 +283,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
           <div className="grid grid-cols-5 gap-1 mb-2">
             {([["Text", () => addLayer("text"), Type], ["Counting number", () => addLayer("text", undefined, true), Hash], ["Box", () => addLayer("shape", "rect"), Square],
               ["Circle", () => addLayer("shape", "ellipse"), Circle], ["Ring / arc / pie", () => addLayer("shape", "arc"), CircleDashed],
-              ["Triangle / arrow head", () => addLayer("shape", "triangle"), Triangle], ["Image or logo", () => addLayer("image"), ImageIcon],
+              ["Triangle / arrow head", () => addLayer("shape", "triangle"), Triangle], ["Line / arrow (draws on)", () => addLayer("shape", "path"), Spline], ["Image or logo", () => addLayer("image"), ImageIcon],
               ["Video", () => addLayer("video"), Film], ["Music or sound", () => addLayer("audio"), Music], ["Particles", () => addLayer("particles"), Sparkles]] as const).map(([label, fn, Icon]) => (
               <button key={label} title={`Add ${label.toLowerCase()}`} onClick={fn} className="h-9 rounded-lg bg-chip hover:brightness-125 grid place-items-center"><Icon size={16} /></button>
             ))}
@@ -439,7 +468,7 @@ function Props({ l, t, fonts, images, videos, sounds, dur, set }: { l: MgLayer; 
   const tx = l.text, sh = l.shape;
   const st = <K extends keyof NonNullable<MgLayer["text"]>>(k: K, v: NonNullable<MgLayer["text"]>[K]) => set((x) => ({ ...x, text: { ...x.text!, [k]: v } }), `t-${String(k)}`);
   const ss = <K extends keyof NonNullable<MgLayer["shape"]>>(k: K, v: NonNullable<MgLayer["shape"]>[K]) => set((x) => ({ ...x, shape: { ...x.shape!, [k]: v } }), `s-${String(k)}`);
-  const bez = (["opacity", "x", "y", "scale_x", "scale_y", "rotation", "rotate_x", "rotate_y", "reveal", "blur", "skew_x", "w", "h", "sweep", "count"] as Prop[]).map((p) => [p, keyAt(l, p, t)] as const).find(([, k]) => k?.ease === "bezier");
+  const bez = (["opacity", "x", "y", "scale_x", "scale_y", "rotation", "rotate_x", "rotate_y", "reveal", "blur", "skew_x", "w", "h", "sweep", "count", "draw_start", "draw_end", "path_pos"] as Prop[]).map((p) => [p, keyAt(l, p, t)] as const).find(([, k]) => k?.ease === "bezier");
   const ct = tx?.counter;
   const sc = <K extends keyof NonNullable<NonNullable<MgLayer["text"]>["counter"]>>(k: K, v: NonNullable<NonNullable<MgLayer["text"]>["counter"]>[K]) =>
     set((x) => ({ ...x, text: { ...x.text!, counter: { ...x.text!.counter!, [k]: v } } }), `c-${String(k)}`);
@@ -489,6 +518,7 @@ function Props({ l, t, fonts, images, videos, sounds, dur, set }: { l: MgLayer; 
       )}
       {sh && (
         <Section title="Shape">
+          {sh.kind === "path" ? <LineControls l={l} t={t} set={set} /> : <>
           <div className="flex gap-1">{(["rect", "ellipse", "triangle", "arc"] as const).map((k) => (
             <button key={k} onClick={() => ss("kind", k)} className={`flex-1 h-7 rounded-lg text-xs ${sh.kind === k ? "grad-accent text-white" : "bg-chip"}`}>{k === "rect" ? "Box" : k === "ellipse" ? "Circle" : k === "triangle" ? "Triangle" : "Arc"}</button>))}</div>
           {sh.kind === "arc" && (<>
@@ -504,8 +534,10 @@ function Props({ l, t, fonts, images, videos, sounds, dur, set }: { l: MgLayer; 
           <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Outline</span>
             <input type="number" min={0} value={sh.stroke_width} onChange={(e) => ss("stroke_width", Math.max(0, +e.target.value))} className={`${inp} w-16`} />
             <input type="color" value={sh.stroke_color} onChange={(e) => ss("stroke_color", e.target.value.toUpperCase())} className="w-10 h-7 bg-transparent" /></div>
+          </>}
         </Section>
       )}
+      {tx && !ct && <AnimatorSection l={l} set={set} />}
       {l.image && (
         <Section title="Image / logo">
           <select value={l.image.asset_id} onChange={(e) => set((x) => ({ ...x, image: { asset_id: e.target.value } }))} className={`${inp} w-full`}>
@@ -563,6 +595,7 @@ function Props({ l, t, fonts, images, videos, sounds, dur, set }: { l: MgLayer; 
           <p className="text-[11px] text-faint">Turn X tips the layer forward/back, Turn Y swings it left/right. Smaller perspective = stronger depth (0 = flat).</p>
         </Section>
       )}
+      <MotionPathSection l={l} t={t} set={set} />
       <EffectsSection l={l} set={set} />
       <Section title="Clipping mask">
         <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={!!l.clip} onChange={(e) => set((x) => ({ ...x, clip: e.target.checked }))} className="accent-violet-500" />
@@ -616,6 +649,7 @@ function EffectsSection({ l, set }: { l: MgLayer; set: (fn: (l: MgLayer) => MgLa
         {n("Y", fx.shadow.dy, (v) => d("dy", v), 1, -500)}
         <input type="color" value={fx.shadow.color} onChange={(e) => d("color", e.target.value.toUpperCase())} className="w-10 h-7 bg-transparent" />
       </div>}
+      <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={!!l.motion_blur} onChange={(e) => set((x) => ({ ...x, motion_blur: e.target.checked }))} className="accent-violet-500" /> Motion blur (fast moves look smooth)</label>
     </Section>
   );
 }
@@ -656,6 +690,143 @@ function ParticlesSection({ l, set }: { l: MgLayer; set: (fn: (l: MgLayer) => Mg
       {n("Fade out", "fade_out", 0.05, 0, 1)}
       {n("Random seed", "seed", 1, 0, 2147483647)}
       <p className="text-[11px] text-faint">Direction −90° = up, 90° = down. "Emit for 0" = all at once (a burst). Same seed = the same particles every time, in the preview and the export.</p>
+    </Section>
+  );
+}
+
+type SetL = (fn: (l: MgLayer) => MgLayer, merge?: string) => void;
+const fieldNum = (label: string, v: number, on: (n: number) => void, step = 1, min = -100000, max = 100000) => (
+  <label className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">{label}</span>
+    <input type="number" step={step} min={min} max={max} value={+v.toFixed(3)} onChange={(e) => Number.isFinite(+e.target.value) && on(Math.min(max, Math.max(min, +e.target.value)))} className={`${inp} flex-1 w-0`} /></label>);
+
+/** Line shapes, as points from 0 to 1 of the shape's width and height. */
+const LINES: Record<string, [number, number][]> = {
+  straight: [[0.03, 0.5], [0.97, 0.5]],
+  curve: [[0.03, 0.85], [0.5, 0.1], [0.97, 0.7]],
+  wave: [[0.02, 0.5], [0.2, 0.15], [0.4, 0.85], [0.6, 0.15], [0.8, 0.85], [0.98, 0.5]],
+  zigzag: [[0.02, 0.8], [0.2, 0.2], [0.4, 0.8], [0.6, 0.2], [0.8, 0.8], [0.98, 0.2]],
+  swoosh: [[0.02, 0.55], [0.35, 0.8], [0.7, 0.6], [0.98, 0.25]],
+  circle: [[0.5, 0.04], [0.96, 0.5], [0.5, 0.96], [0.04, 0.5]],
+  check: [[0.08, 0.55], [0.38, 0.88], [0.94, 0.08]],
+};
+const ptsText = (pts: [number, number][], d = 3) => pts.map(([x, y]) => `${+x.toFixed(d)},${+y.toFixed(d)}`).join("  ");
+const parsePts = (s: string): [number, number][] | null => {
+  const pts = s.trim().split(/\s+/).map((q) => q.split(",").map(Number)).filter((q) => q.length === 2 && q.every(Number.isFinite)) as [number, number][];
+  return pts.length >= 2 ? pts : null;
+};
+
+function LineControls({ l, t, set }: { l: MgLayer; t: number; set: SetL }) {
+  const sh = l.shape!;
+  const ss = <K extends keyof MgShape>(k: K, v: MgShape[K]) => set((x) => ({ ...x, shape: { ...x.shape!, [k]: v } }), `s-${String(k)}`);
+  const [txt, setTxt] = useState(ptsText(sh.points ?? []));
+  useEffect(() => setTxt(ptsText(sh.points ?? [])), [l.id, sh.points]);
+  return (<>
+    <div className="flex flex-wrap gap-1">{Object.keys(LINES).map((k) => (
+      <button key={k} onClick={() => set((x) => ({ ...x, shape: { ...x.shape!, points: LINES[k], closed: k === "circle", smooth: !["zigzag", "check", "straight"].includes(k) } }))}
+        className="px-2 h-7 rounded-lg text-xs bg-chip hover:brightness-125">{k}</button>))}</div>
+    <div className="flex gap-1">{(["none", "end", "both"] as const).map((a) => (
+      <button key={a} onClick={() => ss("arrow", a)} className={`flex-1 h-7 rounded-lg text-xs ${(sh.arrow ?? "none") === a ? "grad-accent text-white" : "bg-chip"}`}>{a === "none" ? "No arrow" : a === "end" ? "Arrow →" : "Arrows ↔"}</button>))}</div>
+    <Row l={l} p="draw_start" t={t} label="Draw from %" set={set} min={0} max={100} show={(v) => v * 100} read={(v) => Math.min(1, Math.max(0, v / 100))} />
+    <Row l={l} p="draw_end" t={t} label="Draw to %" set={set} min={0} max={100} show={(v) => v * 100} read={(v) => Math.min(1, Math.max(0, v / 100))} />
+    <button onClick={() => set((x) => ({ ...x, keys: { ...x.keys, draw_start: [], draw_end: [{ t, v: 0, ease: "in_out" }, { t: Math.min(x.end, t + 1), v: 1, ease: "linear" }] } }))}
+      className="w-full h-7 rounded-lg text-xs bg-chip hover:brightness-125">Draw on from the playhead (1 s)</button>
+    <Row l={l} p="w" t={t} label="Width" set={set} min={0} />
+    <Row l={l} p="h" t={t} label="Height" set={set} min={0} />
+    <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Line</span>
+      <input type="number" min={0} value={sh.stroke_width} onChange={(e) => ss("stroke_width", Math.max(0, +e.target.value))} className={`${inp} w-16`} />
+      <input type="color" value={sh.stroke_color} onChange={(e) => ss("stroke_color", e.target.value.toUpperCase())} className="w-10 h-7 bg-transparent" /></div>
+    <div className="flex items-center gap-3 text-xs text-muted">
+      <label className="flex items-center gap-1"><input type="checkbox" checked={sh.smooth ?? true} onChange={(e) => ss("smooth", e.target.checked)} className="accent-violet-500" /> Smooth</label>
+      <label className="flex items-center gap-1"><input type="checkbox" checked={!!sh.closed} onChange={(e) => ss("closed", e.target.checked)} className="accent-violet-500" /> Closed loop</label></div>
+    <input value={txt} onChange={(e) => { setTxt(e.target.value); const q = parsePts(e.target.value); if (q) ss("points", q); }} title="Points: x,y from 0 to 1 of the width and height"
+      className={`${inp} w-full font-mono text-xs`} />
+    <p className="text-[11px] text-faint">Pick a line, then animate "Draw to" (0 → 100%) to draw it on, or "Draw from" to wipe it away. Points are x,y from 0 to 1.</p>
+  </>);
+}
+
+const ANIM_DEFAULT: MgAnimator = { on: false, by: "letter", order: "forward", stagger: 0.05, duration: 0.5, delay: 0, ease: "out", exit: false,
+  opacity: 0, dx: 0, dy: 40, scale: 1, rotation: 0, blur: 0 };
+/** Ready-made letter animations. */
+const ANIM_STYLES: [string, Partial<MgAnimator>][] = [
+  ["Rise", { opacity: 0, dx: 0, dy: 60, scale: 1, rotation: 0, blur: 0, ease: "out", stagger: 0.05, duration: 0.5 }],
+  ["Pop", { opacity: 0, dx: 0, dy: 0, scale: 0, rotation: 0, blur: 0, ease: "back", stagger: 0.05, duration: 0.45 }],
+  ["Blur in", { opacity: 0, dx: 0, dy: 0, scale: 1.15, rotation: 0, blur: 18, ease: "out", stagger: 0.06, duration: 0.6 }],
+  ["Drop", { opacity: 0, dx: 0, dy: -120, scale: 1, rotation: 0, blur: 0, ease: "back", stagger: 0.06, duration: 0.55 }],
+  ["Spin", { opacity: 0, dx: 0, dy: 0, scale: 0.3, rotation: -180, blur: 0, ease: "out", stagger: 0.05, duration: 0.6 }],
+  ["Slide", { opacity: 0, dx: 80, dy: 0, scale: 1, rotation: 0, blur: 6, ease: "out", stagger: 0.04, duration: 0.5 }],
+  ["Typewriter", { opacity: 0, dx: 0, dy: 0, scale: 1, rotation: 0, blur: 0, ease: "linear", stagger: 0.07, duration: 0.02 }],
+];
+
+function AnimatorSection({ l, set }: { l: MgLayer; set: SetL }) {
+  const an = { ...ANIM_DEFAULT, ...(l.text!.animator ?? {}) };
+  const sa = (v: Partial<MgAnimator>, m = "anim") => set((x) => ({ ...x, text: { ...x.text!, animator: { ...ANIM_DEFAULT, ...(x.text!.animator ?? {}), ...v } } }), m);
+  const chips = <K extends keyof MgAnimator>(k: K, opts: [MgAnimator[K], string][]) => (
+    <div className="flex gap-1">{opts.map(([v, n]) => (
+      <button key={String(v)} onClick={() => sa({ [k]: v } as Partial<MgAnimator>)} className={`flex-1 h-7 rounded-lg text-xs ${an[k] === v ? "grad-accent text-white" : "bg-chip"}`}>{n}</button>))}</div>);
+  return (
+    <Section title="Animate letters">
+      <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={an.on} onChange={(e) => sa({ on: e.target.checked })} className="accent-violet-500" />
+        Each letter (or word) comes in one after another</label>
+      {an.on && <>
+        <div className="flex flex-wrap gap-1">{ANIM_STYLES.map(([n, v]) => (
+          <button key={n} onClick={() => sa(v)} className="px-2 h-7 rounded-lg text-xs bg-chip hover:brightness-125">{n}</button>))}</div>
+        {chips("by", [["letter", "Letters"], ["word", "Words"]])}
+        {chips("order", [["forward", "→"], ["backward", "←"], ["center", "Middle out"], ["random", "Random"]])}
+        <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Ease</span>
+          <select value={an.ease} onChange={(e) => sa({ ease: e.target.value as MgAnimator["ease"] })} className={`${inp} flex-1`}>
+            {([["out", "Ease out"], ["in_out", "Ease in-out"], ["in", "Ease in"], ["linear", "Linear"], ["back", "Overshoot"]] as const).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></div>
+        {fieldNum("Each after (s)", an.stagger, (n) => sa({ stagger: n }), 0.01, 0, 5)}
+        {fieldNum("Each takes (s)", an.duration, (n) => sa({ duration: n }), 0.05, 0.02, 20)}
+        {fieldNum("Wait (s)", an.delay, (n) => sa({ delay: n }), 0.1, 0, 120)}
+        <div className="text-[11px] text-faint pt-1">Each letter starts from:</div>
+        {fieldNum("Opacity %", an.opacity * 100, (n) => sa({ opacity: n / 100 }), 5, 0, 100)}
+        {fieldNum("Move X", an.dx, (n) => sa({ dx: n }), 5)}
+        {fieldNum("Move Y", an.dy, (n) => sa({ dy: n }), 5)}
+        {fieldNum("Scale %", an.scale * 100, (n) => sa({ scale: n / 100 }), 5, 0, 2000)}
+        {fieldNum("Rotation °", an.rotation, (n) => sa({ rotation: n }), 5)}
+        {fieldNum("Blur px", an.blur, (n) => sa({ blur: n }), 1, 0, 200)}
+        <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={an.exit} onChange={(e) => sa({ exit: e.target.checked })} className="accent-violet-500" />
+          Also leave the same way at the end</label>
+        <p className="text-[11px] text-faint">Bangla conjuncts (ক্ষ, স্ব…) stay whole: a letter here is a whole cluster with its vowel signs.</p>
+      </>}
+    </Section>
+  );
+}
+
+/** Ready-made paths around the layer's position (composition pixels). */
+const PATHS: Record<string, (x: number, y: number) => [number, number][]> = {
+  arc: (x, y) => [[x - 500, y + 200], [x, y - 200], [x + 500, y + 200]],
+  "s-curve": (x, y) => [[x - 600, y + 250], [x - 250, y - 250], [x + 250, y + 250], [x + 600, y - 250]],
+  wave: (x, y) => [[x - 700, y], [x - 420, y - 160], [x - 140, y + 160], [x + 140, y - 160], [x + 420, y + 160], [x + 700, y]],
+  loop: (x, y) => [[x - 600, y + 150], [x - 100, y + 150], [x + 100, y - 200], [x - 150, y - 250], [x - 150, y + 50], [x + 600, y + 150]],
+  straight: (x, y) => [[x - 600, y], [x + 600, y]],
+};
+
+function MotionPathSection({ l, t, set }: { l: MgLayer; t: number; set: SetL }) {
+  const mp = l.motion_path;
+  const [txt, setTxt] = useState(ptsText(mp?.points ?? [], 0));
+  useEffect(() => setTxt(ptsText(mp?.points ?? [], 0)), [l.id, mp?.points]);
+  const turnOn = (name: string) => set((x) => {
+    const px = num(x, "x", t), py = num(x, "y", t);
+    const keys = x.keys.path_pos?.length ? x.keys : { ...x.keys, path_pos: [{ t: x.start, v: 0, ease: "in_out" as MgEase }, { t: x.end, v: 1, ease: "linear" as MgEase }] };
+    return { ...x, keys, motion_path: { on: true, points: PATHS[name](px, py), smooth: name !== "straight", orient: x.motion_path?.orient ?? false, pos: 0 } };
+  });
+  return (
+    <Section title="Move along a path">
+      <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={!!mp?.on}
+        onChange={(e) => (e.target.checked ? (mp?.points.length ?? 0) >= 2 ? set((x) => ({ ...x, motion_path: { ...x.motion_path!, on: true } })) : turnOn("arc")
+          : set((x) => ({ ...x, motion_path: { ...x.motion_path!, on: false } })))} className="accent-violet-500" /> Follow a curved path (instead of Position X/Y)</label>
+      {mp?.on && <>
+        <div className="flex flex-wrap gap-1">{Object.keys(PATHS).map((k) => (
+          <button key={k} onClick={() => turnOn(k)} className="px-2 h-7 rounded-lg text-xs bg-chip hover:brightness-125">{k}</button>))}</div>
+        <Row l={l} p="path_pos" t={t} label="Along %" set={set} min={0} max={100} show={(v) => v * 100} read={(v) => Math.min(1, Math.max(0, v / 100))} />
+        <div className="flex items-center gap-3 text-xs text-muted">
+          <label className="flex items-center gap-1"><input type="checkbox" checked={mp.smooth} onChange={(e) => set((x) => ({ ...x, motion_path: { ...x.motion_path!, smooth: e.target.checked } }))} className="accent-violet-500" /> Smooth</label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={mp.orient} onChange={(e) => set((x) => ({ ...x, motion_path: { ...x.motion_path!, orient: e.target.checked } }))} className="accent-violet-500" /> Turn with the path</label></div>
+        <input value={txt} onChange={(e) => { setTxt(e.target.value); const q = parsePts(e.target.value); if (q) set((x) => ({ ...x, motion_path: { ...x.motion_path!, points: q } }), "mp-pts"); }}
+          title="Points: x,y in pixels" className={`${inp} w-full font-mono text-xs`} />
+        <p className="text-[11px] text-faint">Drag the blue dots on the picture to shape the path, or drag the layer to move the whole path. "Along" 0 → 100% is the trip (animate it with ◆).</p>
+      </>}
     </Section>
   );
 }

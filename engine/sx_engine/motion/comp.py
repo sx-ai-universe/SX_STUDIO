@@ -19,6 +19,8 @@ conjuncts stay correct whatever the animation does."""
 from __future__ import annotations
 
 import copy
+import json
+import io
 import logging
 import math
 import shutil
@@ -42,13 +44,22 @@ EASES = ("linear", "in", "out", "in_out", "hold", "bezier")
 TRANSFORM = {"x": 960.0, "y": 540.0, "scale_x": 1.0, "scale_y": 1.0, "rotation": 0.0, "opacity": 1.0,
              "anchor_x": 0.5, "anchor_y": 0.5, "skew_x": 0.0, "blur": 0.0, "reveal": 1.0,
              "rotate_x": 0.0, "rotate_y": 0.0, "perspective": 1500.0}
-ANIMATABLE = set(TRANSFORM) - {"anchor_x", "anchor_y", "perspective"} | {"w", "h", "color", "sweep", "count"}
+ANIMATABLE = set(TRANSFORM) - {"anchor_x", "anchor_y", "perspective"} | {"w", "h", "color", "sweep", "count", "draw_start",
+                                                                          "draw_end", "path_pos"}
 TEXT = {"text": "Text", "font_id": None, "size": 96.0, "color": "#FFFFFF", "stroke_width": 0.0, "stroke_color": "#000000",
         "shadow_opacity": 0.0, "shadow_blur": 8.0, "shadow_dx": 0.0, "shadow_dy": 4.0, "letter_spacing": 0.0,
         "line_spacing": 1.2, "align": "center", "max_width": 0.0}
 SHAPE = {"kind": "rect", "w": 400.0, "h": 120.0, "radius": 0.0, "color": "#7C3AED", "stroke_width": 0.0,
          "stroke_color": "#FFFFFF", "start_angle": -90.0, "sweep": 360.0}
-SHAPES = ("rect", "ellipse", "triangle", "arc")
+SHAPES = ("rect", "ellipse", "triangle", "arc", "path")
+ARROWS = ("none", "end", "both")
+# Text animator: the text in letters (HarfBuzz clusters: a Bangla conjunct stays whole) or words, each coming in
+# from "from" (offset px, scale, turn, blur, opacity) one after another; with exit, they leave the same way at the end.
+ANIMATOR = {"on": False, "by": "letter", "order": "forward", "stagger": 0.05, "duration": 0.5, "delay": 0.0, "ease": "out",
+            "exit": False, "opacity": 0.0, "dx": 0.0, "dy": 40.0, "scale": 1.0, "rotation": 0.0, "blur": 0.0}
+ANIM_ORDERS = ("forward", "backward", "center", "random")
+ANIM_EASES = ("linear", "in", "out", "in_out", "back")
+MB_SAMPLES, MB_SHUTTER = 8, 0.5   # motion blur: 8 moments over half a frame before t (180° shutter)
 # Particles: every particle's path comes from (seed, particle number), so a frame is always drawn the same
 # (the preview in the app uses the very same maths). 0 emit_time = all at once (a burst).
 PARTICLES = {"count": 120, "emit_time": 0.0, "prewarm": False, "emitter_w": 0.0, "emitter_h": 0.0, "direction": -90.0,
@@ -134,6 +145,18 @@ def _segment(keys: list[dict], t: float) -> tuple[dict, dict, float]:
 
 
 def value_at(layer: dict, prop: str, t: float):
+    mp = layer.get("motion_path")
+    if mp and mp["on"] and prop in ("x", "y", "rotation"):  # moving along a path: the path gives the position
+        (px, py), ang = path_point(mp["points"], mp["smooth"], _raw_value(layer, "path_pos", t))
+        if prop == "x":
+            return px
+        if prop == "y":
+            return py
+        return _raw_value(layer, "rotation", t) + (ang if mp["orient"] else 0.0)
+    return _raw_value(layer, prop, t)
+
+
+def _raw_value(layer: dict, prop: str, t: float):
     keys = layer.get("keys", {}).get(prop)
     if not keys:
         return base_value(layer, prop)
@@ -154,7 +177,134 @@ def base_value(layer: dict, prop: str):
         return layer["shape"]["sweep"]
     if prop == "count":
         return layer["text"]["counter"]["value"]
+    if prop in ("draw_start", "draw_end"):
+        return layer["shape"][prop]
+    if prop == "path_pos":
+        return (layer.get("motion_path") or {}).get("pos", 0.0)
     raise KeyError(prop)
+
+
+# ---------- curves (the preview has the same maths) ----------
+def flatten(points: list, smooth: bool, closed: bool = False, seg: int = 16) -> list[tuple[float, float]]:
+    """The curve through the points as many short straight pieces (uniform Catmull-Rom when smooth)."""
+    P = [(float(a), float(b)) for a, b in points]
+    if len(P) < 2:
+        return P
+    if closed:
+        P = P + [P[0]]
+    if not smooth or len(P) < 3:
+        return P
+    n = len(P)
+    out = [P[0]]
+    for i in range(n - 1):
+        if closed:
+            p0 = P[i - 1] if i > 0 else P[n - 2]
+            p3 = P[i + 2] if i + 2 < n else P[1]
+        else:
+            p0 = P[max(0, i - 1)]
+            p3 = P[min(n - 1, i + 2)]
+        p1, p2 = P[i], P[i + 1]
+        for j in range(1, seg + 1):
+            u = j / seg
+            u2, u3 = u * u, u * u * u
+            out.append(tuple(0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * u + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u2
+                                    + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * u3) for c in (0, 1)))
+    return out
+
+
+def _lengths(pts: list) -> list[float]:
+    acc = [0.0]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        acc.append(acc[-1] + math.hypot(x1 - x0, y1 - y0))
+    return acc
+
+
+def _at(pts: list, acc: list, d: float) -> tuple[tuple[float, float], int]:
+    d = max(0.0, min(acc[-1], d))
+    i = 1
+    while i < len(acc) - 1 and acc[i] < d:
+        i += 1
+    seg = acc[i] - acc[i - 1]
+    u = 0.0 if seg <= 1e-12 else (d - acc[i - 1]) / seg
+    (x0, y0), (x1, y1) = pts[i - 1], pts[i]
+    return (x0 + (x1 - x0) * u, y0 + (y1 - y0) * u), i
+
+
+def path_point(points: list, smooth: bool, pos: float) -> tuple[tuple[float, float], float]:
+    """Point at `pos` (0..1 of the length) along the path, and the direction there in degrees."""
+    pts = flatten(points, smooth)
+    acc = _lengths(pts)
+    if acc[-1] <= 1e-9:
+        return pts[0], 0.0
+    p, i = _at(pts, acc, pos * acc[-1])
+    (x0, y0), (x1, y1) = pts[i - 1], pts[i]
+    return p, math.degrees(math.atan2(y1 - y0, x1 - x0))
+
+
+def trim(pts: list, a: float, b: float) -> list[tuple[float, float]]:
+    """The part of the line from a to b (0..1 of its length)."""
+    acc = _lengths(pts)
+    L = acc[-1]
+    if L <= 1e-9 or b <= a:
+        return []
+    pa, ia = _at(pts, acc, a * L)
+    pb, ib = _at(pts, acc, b * L)
+    return [pa] + [pts[j] for j in range(ia, ib)] + [pb]
+
+
+def arrow_head(pts: list, sw: float) -> list[tuple[float, float]] | None:
+    """Arrow head triangle at the end of the line (pointing along its last piece)."""
+    for j in range(len(pts) - 1, 0, -1):
+        (x0, y0), (x1, y1) = pts[j - 1], pts[j]
+        L = math.hypot(x1 - x0, y1 - y0)
+        if L > 1e-6:
+            dx, dy = (x1 - x0) / L, (y1 - y0) / L
+            ex, ey = pts[-1]
+            bx, by, hw = ex - dx * sw * 3, ey - dy * sw * 3, sw * 1.8
+            return [(ex + dx * sw * 0.6, ey + dy * sw * 0.6), (bx - dy * hw, by + dx * hw), (bx + dy * hw, by - dx * hw)]
+    return None
+
+
+def path_strokes(s: dict, W: float, H: float, a: float, b: float) -> tuple[list, list]:
+    """A path shape as drawn: (the visible line, [arrow head triangles])."""
+    pts = flatten([(u * W, v * H) for u, v in s["points"]], s["smooth"], s["closed"])
+    vis = trim(pts, a, b)
+    heads = []
+    if len(vis) >= 2 and s["stroke_width"] > 0:
+        hs = min(s["stroke_width"], _lengths(vis)[-1] / 4)  # a short line gets a smaller head (it grows in with the line)
+        if s["arrow"] in ("end", "both"):
+            heads.append(arrow_head(vis, hs))
+        if s["arrow"] == "both":
+            heads.append(arrow_head(vis[::-1], hs))
+    return vis, [h for h in heads if h]
+
+
+def anim_ease(kind: str, x: float) -> float:
+    return bezier(0.34, 1.56, 0.64, 1, _clamp(x)) if kind == "back" else ease(kind, _clamp(x))
+
+
+def anim_orders(n: int, order: str) -> list[float]:
+    """When each letter starts, counted in steps (0 = first)."""
+    if order == "backward":
+        return [float(n - 1 - i) for i in range(n)]
+    if order == "center":
+        return [float(math.floor(abs(i - (n - 1) / 2))) for i in range(n)]
+    if order == "random":
+        rank = sorted(range(n), key=lambda i: (prand(977, i, 3), i))
+        out = [0.0] * n
+        for r_, i in enumerate(rank):
+            out[i] = float(r_)
+        return out
+    return [float(i) for i in range(n)]
+
+
+def anim_state(an: dict, o: float, omax: float, tl: float, life: float) -> tuple[float, float, float, float, float, float]:
+    """(opacity, dx, dy, scale, rotation, blur) of one letter at layer time tl (same as the preview)."""
+    f = 1 - anim_ease(an["ease"], (tl - an["delay"] - o * an["stagger"]) / an["duration"])
+    if an["exit"]:
+        te = life - an["duration"] - omax * an["stagger"] + o * an["stagger"]
+        f = max(f, anim_ease(an["ease"], (tl - te) / an["duration"]))
+    return (1 + (an["opacity"] - 1) * f, an["dx"] * f, an["dy"] * f, 1 + (an["scale"] - 1) * f, an["rotation"] * f, an["blur"] * f)
 
 
 def counter_text(c: dict, v: float) -> str:
@@ -194,7 +344,7 @@ PROP_RANGE = {"x": (-20000, 20000), "y": (-20000, 20000), "scale_x": (-20, 20), 
               "rotation": (-36000, 36000), "opacity": (0, 1), "anchor_x": (-40, 40), "anchor_y": (-40, 40),
               "skew_x": (-80, 80), "blur": (0, 400), "reveal": (0, 1), "w": (0, 8192), "h": (0, 8192),
               "sweep": (-360, 360), "count": (-1e12, 1e12), "rotate_x": (-36000, 36000), "rotate_y": (-36000, 36000),
-              "perspective": (0, 20000)}
+              "perspective": (0, 20000), "draw_start": (0, 1), "draw_end": (0, 1), "path_pos": (0, 1)}
 
 
 def _clean_layer(d: dict, comp_dur: float) -> dict:
@@ -210,6 +360,12 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
     lay["transform"] = {k: _num(tf.get(k), v, *PROP_RANGE[k]) for k, v in TRANSFORM.items()}
     lay["reveal_dir"] = d.get("reveal_dir") if d.get("reveal_dir") in REVEALS else "left"
     lay["clip"] = bool(d.get("clip", False))  # shown only where the layer below it is (a clipping mask)
+    lay["motion_blur"] = bool(d.get("motion_blur", False))
+    mp = d.get("motion_path") or {}
+    pts = [[_num(p_[0], 0, -20000, 20000), _num(p_[1], 0, -20000, 20000)] for p_ in (mp.get("points") or [])[:200]
+           if isinstance(p_, (list, tuple)) and len(p_) >= 2]
+    lay["motion_path"] = {"on": bool(mp.get("on")) and len(pts) >= 2, "points": pts, "smooth": bool(mp.get("smooth", True)),
+                          "orient": bool(mp.get("orient", False)), "pos": _num(mp.get("pos"), 0, 0, 1)}
     fx = d.get("effects") or {}
     g, sh = {**EFFECTS["glow"], **(fx.get("glow") or {})}, {**EFFECTS["shadow"], **(fx.get("shadow") or {})}
     lay["effects"] = {
@@ -227,6 +383,14 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
              "letter_spacing": _num(src["letter_spacing"], 0, -50, 400), "line_spacing": _num(src["line_spacing"], 1.2, 0.6, 4),
              "align": src["align"] if src["align"] in ("left", "center", "right") else "center",
              "max_width": _num(src["max_width"], 0, 0, 8192), "counter": None}
+        an = {**ANIMATOR, **(src.get("animator") or {})}
+        t["animator"] = {"on": bool(an["on"]), "by": an["by"] if an["by"] in ("letter", "word") else "letter",
+                         "order": an["order"] if an["order"] in ANIM_ORDERS else "forward",
+                         "stagger": _num(an["stagger"], 0.05, 0, 5), "duration": _num(an["duration"], 0.5, 0.02, 20),
+                         "delay": _num(an["delay"], 0, 0, 120), "ease": an["ease"] if an["ease"] in ANIM_EASES else "out",
+                         "exit": bool(an["exit"]), "opacity": _num(an["opacity"], 0, 0, 1), "dx": _num(an["dx"], 0, -4000, 4000),
+                         "dy": _num(an["dy"], 40, -4000, 4000), "scale": _num(an["scale"], 1, 0, 20),
+                         "rotation": _num(an["rotation"], 0, -3600, 3600), "blur": _num(an["blur"], 0, 0, 200)}
         if isinstance(src.get("counter"), dict):
             c = {**COUNTER, **src["counter"]}
             t["counter"] = {"value": _num(c["value"], 100, *PROP_RANGE["count"]), "decimals": int(_num(c["decimals"], 0, 0, 4)),
@@ -242,7 +406,12 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
                         "h": _num(src["h"], 120, 0, 8192), "radius": _num(src["radius"], 0, 0, 4096),
                         "color": _color(src["color"], "#7C3AED"), "stroke_width": _num(src["stroke_width"], 0, 0, 400),
                         "stroke_color": _color(src["stroke_color"], "#FFFFFF"), "fill": bool(src.get("fill", True)),
-                        "start_angle": _num(src["start_angle"], -90, -3600, 3600), "sweep": _num(src["sweep"], 360, -360, 360)}
+                        "start_angle": _num(src["start_angle"], -90, -3600, 3600), "sweep": _num(src["sweep"], 360, -360, 360),
+                        "points": [[_num(q[0], 0, -1, 2), _num(q[1], 0, -1, 2)] for q in (src.get("points") or [[0.05, 0.5], [0.95, 0.5]])[:200]
+                                   if isinstance(q, (list, tuple)) and len(q) >= 2] or [[0.05, 0.5], [0.95, 0.5]],
+                        "smooth": bool(src.get("smooth", True)), "closed": bool(src.get("closed", False)),
+                        "arrow": src.get("arrow") if src.get("arrow") in ARROWS else "none",
+                        "draw_start": _num(src.get("draw_start"), 0, 0, 1), "draw_end": _num(src.get("draw_end"), 1, 0, 1)}
     elif kind == "particles":
         src = {**PARTICLES, **(d.get("particles") or {})}
         cols = [_color(c, "#FFFFFF") for c in (src.get("colors") or [])[:8] if isinstance(c, str)] or ["#FFFFFF"]
@@ -273,7 +442,7 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
     for prop, ks in (d.get("keys") or {}).items():
         if prop not in ANIMATABLE or not isinstance(ks, list) or not ks:
             continue
-        if prop in ("w", "h", "sweep") and kind != "shape":
+        if prop in ("w", "h", "sweep", "draw_start", "draw_end") and kind != "shape":
             continue
         if prop == "count" and not (kind == "text" and lay["text"]["counter"]):
             continue
@@ -383,8 +552,28 @@ def _arc(d: ImageDraw.ImageDraw, s: dict, W: float, H: float, sw: float, fill, l
                 d.ellipse([x - sw / 2, y - sw / 2, x + sw / 2, y + sw / 2], fill=line)
 
 
-def shape_image(layer: dict, w: float, h: float, color: str, sweep: float | None = None) -> Image.Image:
+def shape_image(layer: dict, w: float, h: float, color: str, sweep: float | None = None,
+                draw: tuple[float, float] | None = None) -> Image.Image:
     s = layer["shape"]
+    if s["kind"] == "path":
+        W, H = max(1, math.ceil(w)), max(1, math.ceil(h))
+        ss = 4
+        a, b = draw if draw else (s["draw_start"], s["draw_end"])
+        vis, heads = path_strokes(s, W, H, a, b)
+        m = Image.new("L", (W * ss, H * ss), 0)
+        d = ImageDraw.Draw(m)
+        sw = s["stroke_width"] * ss
+        if len(vis) >= 2 and sw > 0:
+            q = [(x * ss, y * ss) for x, y in vis]
+            d.line(q, fill=255, width=max(1, round(sw)), joint="curve")
+            for x, y in (q[0], q[-1]):  # round ends
+                d.ellipse([x - sw / 2, y - sw / 2, x + sw / 2, y + sw / 2], fill=255)
+            for hd in heads:
+                d.polygon([(x * ss, y * ss) for x, y in hd], fill=255)
+        m = m.resize((W, H), Image.BOX)
+        im = Image.new("RGBA", (W, H), tr._rgba(s["stroke_color"])[:3] + (0,))
+        im.putalpha(m)
+        return im
     sweep = s["sweep"] if sweep is None else sweep
     W, H = max(1, math.ceil(w)), max(1, math.ceil(h))
     ss = 3  # drawn 3x larger then reduced: smooth edges
@@ -568,6 +757,58 @@ def homography(lay: dict, t: float, w: float, h: float, k: float, sx: float, sy:
     return np.array([A0 + x * e3, A1 + y * e3, e3])
 
 
+def _warp(size: tuple[int, int], pic: Image.Image, M: np.ndarray, pad: int = 2):
+    """The picture through a 3x3 matrix (picture pixel -> canvas pixel) onto a canvas of `size`: (img, (x0, y0))."""
+    w, h = pic.size
+    cs = [M @ np.array([px, py, 1.0]) for px, py in ((0, 0), (w, 0), (0, h), (w, h))]
+    if min(c[2] for c in cs) <= 1e-3 * max(1e-9, abs(M[2, 2])) or M[2, 2] <= 0:
+        return None
+    pts = [(c[0] / c[2], c[1] / c[2]) for c in cs]
+    x0 = max(0, math.floor(min(p[0] for p in pts)) - pad)
+    y0 = max(0, math.floor(min(p[1] for p in pts)) - pad)
+    x1 = min(size[0], math.ceil(max(p[0] for p in pts)) + pad)
+    y1 = min(size[1], math.ceil(max(p[1] for p in pts)) + pad)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    try:
+        inv = np.linalg.inv(M) @ np.array([[1.0, 0, x0], [0, 1.0, y0], [0, 0, 1.0]])
+    except np.linalg.LinAlgError:
+        return None
+    if abs(inv[2, 2]) < 1e-12:
+        return None
+    inv = inv / inv[2, 2]
+    out = pic.convert("RGBa").transform((x1 - x0, y1 - y0), Image.PERSPECTIVE, tuple(inv.flatten()[:8]),
+                                        resample=Image.BICUBIC).convert("RGBA")
+    return out, (x0, y0)
+
+
+def text_units(layer: dict):
+    """The text layer cut into letters/words for the animator: ((W, H) of the whole picture, [(piece, x, y)], scale)."""
+    t, k = layer["text"], render_scale(layer)
+    st = tr.TextStyle(size=t["size"] * k, color=t["color"], stroke_width=t["stroke_width"] * k,
+                      stroke_color=t["stroke_color"], shadow_opacity=t["shadow_opacity"], shadow_blur=t["shadow_blur"] * k,
+                      shadow_dx=t["shadow_dx"] * k, shadow_dy=t["shadow_dy"] * k, letter_spacing=t["letter_spacing"] * k,
+                      line_spacing=t["line_spacing"], align=t["align"], max_width=(t["max_width"] * k) or None,
+                      padding=4 * k)
+    size, pieces = tr.render_units(t["text"] or " ", t["font_id"], st, t["animator"]["by"])
+    return size, pieces, k
+
+
+def units_json(comp: dict, layer_id: str) -> dict:
+    """The animator's pieces of one text layer for the app's preview (PNG pieces + where they sit)."""
+    import base64
+    lay = next((l for l in comp["layers"] if l["id"] == layer_id and l["type"] == "text"), None)
+    if lay is None:
+        raise ValueError("No such text layer")
+    (W, H), pieces, k = text_units(lay)
+    out = []
+    for img, x, y in pieces:
+        b = io.BytesIO()
+        img.save(b, "PNG")
+        out.append({"x": x, "y": y, "w": img.width, "h": img.height, "png": base64.b64encode(b.getvalue()).decode()})
+    return {"w": W, "h": H, "scale": k, "units": out}
+
+
 class Compositor:
     """Draws frames of one composition. Layer pictures are kept between frames."""
 
@@ -615,7 +856,7 @@ class Compositor:
             return self._video(layer, t)
         if layer["type"] == "shape":
             return shape_image(layer, value_at(layer, "w", t), value_at(layer, "h", t), value_at(layer, "color", t),
-                               value_at(layer, "sweep", t)), 1.0
+                               value_at(layer, "sweep", t), (value_at(layer, "draw_start", t), value_at(layer, "draw_end", t))), 1.0
         if layer["type"] == "image":
             aid = layer["image"]["asset_id"]
             if aid not in self._images:
@@ -646,18 +887,8 @@ class Compositor:
                 continue
             clip = lay.get("clip", False)
             placed = None
-            if not lay["hidden"] and lay["start"] <= t < lay["end"] and (base is not None or not clip):
-                op = value_at(lay, "opacity", t)
-                sx, sy = value_at(lay, "scale_x", t), value_at(lay, "scale_y", t)
-                rv = value_at(lay, "reveal", t)
-                if lay["type"] == "particles":
-                    if op > 0.001 and abs(sx) >= 1e-4 and abs(sy) >= 1e-4:
-                        placed = self._particles(canvas, lay, t, sx, sy, op, scale)
-                elif op > 0.001 and abs(sx) >= 1e-4 and abs(sy) >= 1e-4 and rv > 0:
-                    pic, k = self.layer_picture(lay, t)
-                    if pic is not None:  # (a video before its start or after its end has no picture)
-                        pic = _reveal(pic, rv, lay["reveal_dir"])
-                        placed = self._place(canvas, pic, k, lay, t, sx, sy, op, scale)
+            if not lay["hidden"] and (base is not None or not clip):
+                placed = self._motion_blurred(canvas, lay, t, scale) if lay.get("motion_blur") else self._draw(canvas, lay, t, scale)
             if not clip:
                 base = placed
                 if placed:
@@ -671,6 +902,97 @@ class Compositor:
                 out.putalpha(Image.fromarray(a.astype(np.uint8)))
                 canvas.alpha_composite(out, (x0, y0))
         return canvas
+
+    def _draw(self, canvas: Image.Image, lay: dict, t: float, scale: float):
+        """One layer at time t, placed: (picture, (x0, y0)) or None."""
+        if not (lay["start"] <= t < lay["end"]):
+            return None
+        op = value_at(lay, "opacity", t)
+        sx, sy = value_at(lay, "scale_x", t), value_at(lay, "scale_y", t)
+        rv = value_at(lay, "reveal", t)
+        if op <= 0.001 or abs(sx) < 1e-4 or abs(sy) < 1e-4:
+            return None
+        if lay["type"] == "particles":
+            return self._particles(canvas, lay, t, sx, sy, op, scale)
+        if rv <= 0:
+            return None
+        if lay["type"] == "text" and lay["text"].get("animator", {}).get("on") and not lay["text"].get("counter"):
+            return self._animated_text(canvas, lay, t, sx, sy, op, scale)
+        pic, k = self.layer_picture(lay, t)
+        if pic is None:  # (a video before its start or after its end has no picture)
+            return None
+        pic = _reveal(pic, rv, lay["reveal_dir"])
+        return self._place(canvas, pic, k, lay, t, sx, sy, op, scale)
+
+    def _motion_blurred(self, canvas: Image.Image, lay: dict, t: float, scale: float):
+        """Motion blur: the layer drawn at MB_SAMPLES moments over the shutter (half a frame) and averaged."""
+        fps = self.c["fps"] if self._fps is None else self._fps
+        W, H = canvas.size
+        acc = None
+        for j in range(MB_SAMPLES):
+            tt = t - MB_SHUTTER / fps * j / (MB_SAMPLES - 1)
+            pl = self._draw(canvas, lay, tt, scale)
+            if pl is None:
+                continue
+            img, (x0, y0) = pl
+            if acc is None:
+                acc = np.zeros((H, W, 4), np.float32)
+            a = np.asarray(img, np.float32)
+            a[..., :3] *= a[..., 3:4] / 255.0           # premultiplied, so soft edges average correctly
+            acc[y0:y0 + a.shape[0], x0:x0 + a.shape[1]] += a[:H - y0, :W - x0]
+        if acc is None:
+            return None
+        acc /= MB_SAMPLES
+        al = acc[..., 3:4]
+        rgb = np.where(al > 0, acc[..., :3] * 255.0 / np.maximum(al, 1e-6), 0)
+        out = Image.fromarray(np.dstack([rgb, al]).round().clip(0, 255).astype(np.uint8), "RGBA")
+        box = out.getbbox()
+        return None if box is None else (out.crop(box), (box[0], box[1]))
+
+    def _units(self, lay: dict):
+        key = ("units", lay["id"], json.dumps(lay["text"], sort_keys=True))
+        if key not in self._text:
+            self._text[key] = text_units(lay)
+        return self._text[key]
+
+    def _animated_text(self, canvas: Image.Image, lay: dict, t: float, sx: float, sy: float, op: float, scale: float):
+        """Text animator: every letter (or word) placed on its own with its own offset, scale, turn, blur, opacity."""
+        (Wp, Hp), pieces, k = self._units(lay)
+        if not pieces:
+            return None
+        an = lay["text"]["animator"]
+        orders = anim_orders(len(pieces), an["order"])
+        omax = max(orders)
+        Hm = homography(lay, t, Wp, Hp, k, sx, sy, scale)
+        W, H = canvas.size
+        out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        tl, life = t - lay["start"], lay["end"] - lay["start"]
+        for (img, px, py), o in zip(pieces, orders):
+            uo, dx, dy, us, ur, ub = anim_state(an, o, omax, tl, life)
+            if uo <= 0.002 or abs(us) < 1e-4:
+                continue
+            cx, cy = px + img.width / 2, py + img.height / 2
+            c, s_ = math.cos(math.radians(ur)), math.sin(math.radians(ur))
+            # piece pixel -> whole-picture pixel: T(c + d) · R · S · T(-c) · T(piece origin)
+            U = np.array([[c * us, -s_ * us, 0.0], [s_ * us, c * us, 0.0], [0.0, 0.0, 1.0]])
+            U[0, 2] = cx + dx * k - (U[0, 0] * cx + U[0, 1] * cy) + (U[0, 0] * px + U[0, 1] * py)
+            U[1, 2] = cy + dy * k - (U[1, 0] * cx + U[1, 1] * cy) + (U[1, 0] * px + U[1, 1] * py)
+            pl = _warp(canvas.size, img, Hm @ U, math.ceil(ub * scale * 3) + 2)
+            if pl is None:
+                continue
+            pimg, (x0, y0) = pl
+            if ub * scale > 0.05:
+                pimg = pimg.filter(ImageFilter.GaussianBlur(ub * scale))
+            if uo < 0.999:
+                pimg.putalpha(pimg.getchannel("A").point(lambda v, f=uo: round(v * f)))
+            out.alpha_composite(pimg, (x0, y0))
+        box = out.getbbox()
+        if box is None:
+            return None
+        blur = value_at(lay, "blur", t) * scale
+        pad = math.ceil(blur * 3) + 2
+        x0, y0 = max(0, box[0] - pad), max(0, box[1] - pad)
+        return self._finish(canvas, out.crop((x0, y0, min(W, box[2] + pad), min(H, box[3] + pad))), x0, y0, lay, t, op, scale)
 
     def _place(self, canvas: Image.Image, pic: Image.Image, k: float, lay: dict, t: float, sx: float, sy: float,
                op: float, scale: float):

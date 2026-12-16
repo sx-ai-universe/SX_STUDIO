@@ -32,11 +32,13 @@ def k(t: float, v, ease: str = "out", bez: list[float] | None = None) -> dict:
 
 BACK = [0.34, 1.56, 0.64, 1]       # overshoot then settle
 SMOOTH = [0.22, 1, 0.36, 1]        # quick start, long soft landing
+POP = [0.34, 1.56, 0.64, 1]        # overshoots a little, then settles
 
 
 def text(name: str, txt: str, x: float, y: float, size: float, color: str = "#FFFFFF", *, ax: float = 0.5,
          ay: float = 0.5, keys: dict | None = None, start: float = 0, end: float | None = None, **style) -> dict:
     return {"name": name, "type": "text", "start": start, "end": end,
+            "effects": style.pop("effects", {}), "motion_blur": style.pop("motion_blur", False),
             "text": {"text": txt, "size": size, "color": color, **style},
             "transform": {"x": x, "y": y, "anchor_x": ax, "anchor_y": ay}, "keys": keys or {}}
 
@@ -45,7 +47,7 @@ def shape(name: str, kind: str, x: float, y: float, w: float, h: float, color: s
           radius: float = 0, keys: dict | None = None, start: float = 0, end: float | None = None,
           fill: bool = True, stroke_width: float = 0, stroke_color: str = "#FFFFFF", sweep: float = 360,
           start_angle: float = -90, clip: bool = False, **tf) -> dict:
-    return {"name": name, "type": "shape", "start": start, "end": end, "clip": clip,
+    return {"name": name, "type": "shape", "start": start, "end": end, "clip": clip, "motion_blur": tf.pop("motion_blur", False),
             "shape": {"kind": kind, "w": w, "h": h, "radius": radius, "color": color, "fill": fill,
                       "stroke_width": stroke_width, "stroke_color": stroke_color, "sweep": sweep, "start_angle": start_angle},
             "transform": {"x": x, "y": y, "anchor_x": ax, "anchor_y": ay, **tf}, "keys": keys or {}}
@@ -619,6 +621,104 @@ def pt_fireworks(colors=("#F472B6", "#22D3EE", "#FACC15", "#A78BFA"), dur=5.0):
     return comp("Fireworks", lays, dur=dur, bg="#05050F")
 
 
+# ---------------- Letter animation, lines that draw on, paths, motion blur ----------------
+def anim(**a) -> dict:
+    """A text animator (each letter / word comes in one after another)."""
+    return {"on": True, **a}
+
+
+def line(name: str, x: float, y: float, w: float, h: float, points: list, color: str, *, width: float = 12,
+         arrow: str = "none", smooth: bool = True, closed: bool = False, t0: float = 0.2, t1: float = 1.2,
+         start: float = 0, end: float | None = None, keys: dict | None = None, **tf) -> dict:
+    """A line shape that draws itself on between t0 and t1."""
+    return {"name": name, "type": "shape", "start": start, "end": end,
+            "shape": {"kind": "path", "w": w, "h": h, "color": color, "fill": False, "stroke_width": width, "stroke_color": color,
+                      "points": points, "smooth": smooth, "closed": closed, "arrow": arrow},
+            "transform": {"x": x, "y": y, **tf}, "keys": {"draw_end": [k(t0, 0, "in_out"), k(t1, 1, "linear")], **(keys or {})}}
+
+
+def tx_letter_rise(title="অক্ষরে অক্ষরে", color="#FFFFFF", accent="#22D3EE", dur=4.0):
+    return comp("Letter Rise", [
+        text("Title", title, 960, 540, 140, color, shadow_opacity=0.4, shadow_blur=14,
+             animator=anim(by="letter", stagger=0.06, duration=0.6, dy=90, opacity=0, blur=8, ease="out", exit=True)),
+        line("Underline", 960, 640, 620, 40, [[0.02, 0.6], [0.5, 0.35], [0.98, 0.55]], accent, width=10, t0=0.9, t1=1.6,
+             keys={"draw_start": [k(dur - 0.6, 0, "in_out"), k(dur, 1)]}),
+    ], dur=dur)
+
+
+def tx_letter_pop(title="ধামাকা অফার!", color="#FACC15", dur=3.5):
+    return comp("Letter Pop", [
+        text("Title", title, 960, 540, 150, color, stroke_width=8, stroke_color="#111827",
+             animator=anim(by="letter", stagger=0.05, duration=0.45, scale=0, opacity=0, ease="back", order="center")),
+    ], dur=dur, bg="#111827")
+
+
+def tx_blur_words(line1="শব্দে শব্দে ফুটে ওঠা লেখা", color="#FFFFFF", dur=4.0):
+    return comp("Words Blur In", [
+        text("Line", line1, 960, 540, 100, color, max_width=1500,
+             animator=anim(by="word", stagger=0.18, duration=0.7, scale=1.25, opacity=0, blur=22, ease="out", exit=True)),
+    ], dur=dur)
+
+
+def tx_letter_spin(title="ঘূর্ণি", color="#F472B6", dur=3.5):
+    return comp("Letter Spin", [
+        text("Title", title, 960, 540, 170, color, effects={"glow": glow("", 18, 1.2)},
+             animator=anim(by="letter", stagger=0.08, duration=0.7, rotation=-200, scale=0.2, opacity=0, ease="out", order="random")),
+    ], dur=dur, bg="#0B0B1E")
+
+
+def callout_draw_arrow(label="এখানে দেখুন", accent="#FACC15", dur=4.0):
+    return comp("Hand-drawn Arrow", [
+        line("Arrow", 980, 600, 520, 260, [[0.03, 0.85], [0.3, 0.2], [0.65, 0.75], [0.97, 0.15]], accent, width=12, arrow="end",
+             t0=0.2, t1=1.1, keys={"opacity": [k(dur - 0.4, 1, "in"), k(dur, 0)]}),
+        text("Note", label, 700, 740, 60, "#FFFFFF", stroke_width=6, stroke_color="#111827",
+             animator=anim(by="letter", stagger=0.04, duration=0.4, dy=30, opacity=0, exit=True), start=0.9),
+    ], dur=dur)
+
+
+def callout_circle_mark(label="গুরুত্বপূর্ণ!", accent="#EF4444", dur=4.0):
+    return comp("Circle It", [
+        line("Circle", 960, 520, 520, 300, [[0.5, 0.06], [0.95, 0.45], [0.55, 0.95], [0.06, 0.55], [0.4, 0.1], [0.6, 0.08]], accent,
+             width=10, t0=0.2, t1=1.0, keys={"draw_start": [k(dur - 0.6, 0, "in_out"), k(dur, 1)]}),
+        text("Note", label, 960, 760, 64, accent, stroke_width=6, stroke_color="#FFFFFF",
+             animator=anim(by="word", stagger=0.12, duration=0.45, scale=0, opacity=0, ease="back", exit=True), start=0.9),
+    ], dur=dur)
+
+
+def callout_underline(word="সবচেয়ে সহজ উপায়", accent="#22C55E", color="#FFFFFF", dur=4.0):
+    return comp("Swoosh Underline", [
+        text("Words", word, 960, 500, 110, color, keys={"opacity": fade(0.1, dur, 0.3)}),
+        line("Swoosh", 960, 600, 760, 70, [[0.02, 0.55], [0.35, 0.85], [0.7, 0.6], [0.98, 0.2]], accent, width=14, t0=0.5, t1=1.2, keys={"draw_start": [k(dur - 0.6, 0, "in_out"), k(dur, 1)]}),
+        line("Swoosh 2", 990, 625, 600, 50, [[0.04, 0.5], [0.5, 0.8], [0.97, 0.3]], accent, width=8, t0=0.9, t1=1.5, opacity=0.7, keys={"draw_start": [k(dur - 0.7, 0, "in_out"), k(dur - 0.1, 1)]}),
+    ], dur=dur)
+
+
+def shape_route(start_label="ঢাকা", end_label="চট্টগ্রাম", accent="#22D3EE", dur=5.0):
+    pts = [[0.04, 0.85], [0.3, 0.3], [0.6, 0.7], [0.96, 0.15]]
+    x, y, w, h = 960, 560, 1300, 520
+    path = [[x - w / 2 + u * w, y - h / 2 + v * h] for u, v in pts]   # the same curve, in picture pixels
+    return comp("Route on a Map", [
+        line("Route", x, y, w, h, pts, accent, width=8, t0=0.4, t1=3.4, keys={"draw_end": [k(0.4, 0, "in_out"), k(3.4, 1)]}),
+        shape("Start", "ellipse", path[0][0], path[0][1], 36, 36, "#FFFFFF", keys={"scale_x": [k(0, 0, "bezier", POP), k(0.4, 1)],
+                                                                                "scale_y": [k(0, 0, "bezier", POP), k(0.4, 1)]}),
+        shape("Traveller", "triangle", 0, 0, 70, 50, "#FACC15", start=0.4, motion_blur=True) | {
+            "motion_path": {"on": True, "points": path, "smooth": True, "orient": True},
+            "keys": {"path_pos": [k(0.4, 0, "in_out"), k(3.4, 1)]}},
+        text("From", start_label, path[0][0], path[0][1] + 60, 52, "#FFFFFF", keys={"opacity": fade(0.2, dur, 0.3)}),
+        text("To", end_label, path[-1][0], path[-1][1] - 60, 52, accent, start=3.2,
+             animator=anim(by="letter", stagger=0.05, duration=0.4, dy=30, opacity=0)),
+    ], dur=dur, bg="#0F172A")
+
+
+def shape_fly_through(title="দ্রুত গতিতে", accent="#A78BFA", dur=3.0):
+    return comp("Fly Through (motion blur)", [
+        shape("Bar", "rect", 0, 540, 900, 22, accent, radius=11, motion_blur=True, keys={
+            "x": [k(0.0, -600, "in_out"), k(0.8, 2500)]}),
+        text("Title", title, 960, 540, 140, "#FFFFFF", motion_blur=True, keys={
+            "x": [k(0.2, -700, "bezier", SMOOTH), k(0.8, 960), k(dur - 0.6, 960, "in"), k(dur, 2700)]}),
+    ], dur=dur, bg="#0B0B1E")
+
+
 BUILTIN = [
     ("titles", "title-cinematic", title_cinematic), ("titles", "title-pop", title_pop),
     ("titles", "title-split", title_split), ("titles", "title-minimal", title_minimal),
@@ -637,6 +737,10 @@ BUILTIN = [
     ("3d", "3d-swing", d3_swing),
     ("particles", "pt-confetti", pt_confetti), ("particles", "pt-sparkle", pt_sparkle), ("particles", "pt-snow", pt_snow),
     ("particles", "pt-embers", pt_embers), ("particles", "pt-fireworks", pt_fireworks),
+    ("text", "tx-letter-rise", tx_letter_rise), ("text", "tx-letter-pop", tx_letter_pop), ("text", "tx-blur-words", tx_blur_words),
+    ("text", "tx-letter-spin", tx_letter_spin), ("callouts", "co-draw-arrow", callout_draw_arrow),
+    ("callouts", "co-circle-mark", callout_circle_mark), ("callouts", "co-underline", callout_underline),
+    ("shapes", "sh-route", shape_route), ("shapes", "sh-fly-through", shape_fly_through),
 ]
 
 

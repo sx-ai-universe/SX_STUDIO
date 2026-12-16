@@ -237,13 +237,21 @@ export type MgEffects = { glow: { on: boolean; color: string; radius: number; st
   shadow: { on: boolean; color: string; opacity: number; blur: number; dx: number; dy: number } };
 export type MgText = { text: string; font_id: string | null; size: number; color: string; stroke_width: number; stroke_color: string;
   shadow_opacity: number; shadow_blur: number; shadow_dx: number; shadow_dy: number; letter_spacing: number; line_spacing: number;
-  align: "left" | "center" | "right"; max_width: number; counter?: MgCounter | null };
+  align: "left" | "center" | "right"; max_width: number; counter?: MgCounter | null; animator?: MgAnimator };
+/** Text animator: letters (or words) come in one after another from these values (and leave the same way with exit). */
+export type MgAnimator = { on: boolean; by: "letter" | "word"; order: "forward" | "backward" | "center" | "random"; stagger: number;
+  duration: number; delay: number; ease: "linear" | "in" | "out" | "in_out" | "back"; exit: boolean;
+  opacity: number; dx: number; dy: number; scale: number; rotation: number; blur: number };
+/** Moving along a curve: the curve sets x/y; "path_pos" (0..1) is animated. */
+export type MgMotionPath = { on: boolean; points: [number, number][]; smooth: boolean; orient: boolean; pos?: number };
 /** A counting number: the text shows `prefix + value + suffix`; the "count" property is animated. */
 export type MgCounter = { value: number; decimals: number; prefix: string; suffix: string; bengali: boolean; group: boolean };
-export type MgShape = { kind: "rect" | "ellipse" | "triangle" | "arc"; w: number; h: number; radius: number; color: string; fill: boolean;
-  stroke_width: number; stroke_color: string; start_angle?: number; sweep?: number };
+export type MgShape = { kind: "rect" | "ellipse" | "triangle" | "arc" | "path"; w: number; h: number; radius: number; color: string; fill: boolean;
+  stroke_width: number; stroke_color: string; start_angle?: number; sweep?: number;
+  /** a line ("path"): points as 0..1 of w/h; draw_start/draw_end = the part shown (animated: the line draws on) */
+  points?: [number, number][]; smooth?: boolean; closed?: boolean; arrow?: "none" | "end" | "both"; draw_start?: number; draw_end?: number };
 export type MgLayer = { id: string; name: string; type: "text" | "shape" | "image" | "video" | "audio" | "particles"; start: number; end: number; hidden: boolean; clip?: boolean;
-  particles?: MgParticles; effects?: MgEffects;
+  particles?: MgParticles; effects?: MgEffects; motion_blur?: boolean; motion_path?: MgMotionPath;
   text?: MgText; shape?: MgShape; image?: { asset_id: string }; transform: MgTransform;
   /** offset = where in the file the layer starts playing (seconds) */
   video?: { asset_id: string; offset: number; volume: number; muted: boolean };
@@ -260,6 +268,12 @@ export type MgFormat = "prores" | "webm" | "mp4" | "gif" | "png" | "json";
 export async function mgLayerImage(comp: MgComp, layerId: string, color?: string): Promise<{ url: string; scale: number; missing: number }> {
   const res = await postBlob("/mg/layer-image", { comp, layer_id: layerId, color: color ?? null });
   return { url: URL.createObjectURL(await res.blob()), scale: +(res.headers.get("X-SX-Scale") ?? 1), missing: +(res.headers.get("X-SX-Missing") ?? 0) };
+}
+
+/** A text layer cut into letters/words for the text animator (PNG pieces and where they sit in the whole picture). */
+export async function mgTextUnits(comp: MgComp, layerId: string): Promise<{ w: number; h: number; scale: number;
+  units: { x: number; y: number; w: number; h: number; png: string }[] }> {
+  return api("/mg/text-units", { method: "POST", body: JSON.stringify({ comp, layer_id: layerId }) });
 }
 
 /** The engine's own drawing of one frame (what the export will contain). */

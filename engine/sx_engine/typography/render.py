@@ -256,6 +256,67 @@ def render(text: str, font_id: str, st: TextStyle, word_colors: list[str | None]
     return canvas, stats
 
 
+def _joins(prev: str, ch: str) -> bool:
+    """Whether ch belongs to the same letter as the char before it (a vowel sign, hasanta, nukta, chandrabindu;
+    or the consonant after a hasanta: a conjunct like ক্ষ, স্ব). ZWNJ after a hasanta stops the conjunct."""
+    import unicodedata
+    if ch in "\u200c\u200d" or unicodedata.category(ch) in ("Mn", "Mc", "Me"):
+        return True
+    return prev == "\u09cd" or prev == "\u200d"
+
+
+def _cluster_index(lines: list[list[Glyph]], texts: list[str]) -> list[list[int]]:
+    """For every line, char index -> letter number counting across all lines, -1 for spaces. A letter is a whole
+    syllable: a Bangla conjunct with its vowel signs stays one letter."""
+    out, n = [], 0
+    for ln, t in zip(lines, texts):
+        m = [-1] * len(t)
+        prev = ""
+        for i, ch in enumerate(t):
+            if ch.isspace():
+                prev = ""
+                continue
+            if not (prev and _joins(prev, ch)):
+                n += 1
+            m[i] = n - 1
+            prev = ch
+        out.append(m)
+    return out
+
+
+def render_units(text: str, font_id: str, st: TextStyle, by: str = "letter") -> tuple[tuple[int, int], list[tuple[Image.Image, int, int]]]:
+    """The text cut into letters (or words) for per-letter animation: each piece is drawn on its own (fill, outline,
+    shadow), exactly where it sits in the whole text. Returns ((W, H) of the whole picture, [(piece, x, y)])."""
+    font = shaping.load(font_id, float(st.size), st.weight)
+    lines, texts = _layout(text, font, st)
+    index = _word_index(texts) if by == "word" else _cluster_index(lines, texts)
+    mask, stats = _draw_mask(lines, font, st, index)
+    labels = stats.pop("labels")
+    n = 1 + max([max(m) if m else -1 for m in index] + [-1])
+    pieces = []
+    for u in range(n):
+        m = np.where(labels == u, mask, 0).astype(np.uint8)
+        box = _ink_box(m)
+        if box is None:
+            continue
+        canvas = Image.new("RGBA", (mask.shape[1], mask.shape[0]), (0, 0, 0, 0))
+        outline = _dilate_now(m, st.stroke_width) if st.stroke_width > 0 else m
+        if st.shadow_opacity > 0:
+            sh = _layer(outline, _rgba(st.shadow_color, st.shadow_opacity))
+            if st.shadow_blur:
+                sh = sh.filter(ImageFilter.GaussianBlur(st.shadow_blur))
+            moved = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+            moved.paste(sh, (round(st.shadow_dx), round(st.shadow_dy)))
+            canvas.alpha_composite(moved)
+        if st.stroke_width > 0:
+            canvas.alpha_composite(_layer(outline, _rgba(st.stroke_color)))
+        canvas.alpha_composite(_layer(m, _rgba(st.color)))
+        bb = canvas.getbbox()
+        if bb:
+            pieces.append((canvas.crop(bb), bb[0], bb[1]))
+    return (mask.shape[1], mask.shape[0]), pieces
+
+
 def render_png(text: str, font_id: str, st: TextStyle) -> tuple[bytes, dict]:
     img, stats = render(text, font_id, st)
     buf = io.BytesIO()

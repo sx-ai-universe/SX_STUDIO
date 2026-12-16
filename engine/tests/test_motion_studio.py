@@ -91,7 +91,7 @@ def test_every_builtin_preset_is_editable_and_draws_bangla():
     assert {"titles", "lower_thirds", "callouts", "social"} <= cats
     for p in pre:
         c = p["comp"]
-        assert c["layers"] and any(l["keys"] or l["type"] == "particles" for l in c["layers"]), p["id"]
+        assert c["layers"] and any(l["keys"] or l["type"] == "particles" or (l.get("text") or {}).get("animator", {}).get("on") for l in c["layers"]), p["id"]
         comp = C.Compositor(c)
         mid = comp.frame(c["duration"] * 0.5, 0.25)
         assert alpha(mid).sum() > 0, p["id"]
@@ -404,3 +404,40 @@ def test_phase3_presets_and_ai_builder():
     assert any("#22C55E" in json.dumps(l) for l in c["layers"])
     with pytest.raises(ValueError):
         G.build("nope", [])
+
+
+def test_letter_animator_keeps_bangla_clusters_and_animates():
+    from sx_engine.typography import render as tr2
+    c = C.clean({"layers": [{"type": "text", "text": {"text": "ক্ষমা স্বপ্ন", "size": 80,
+                                                      "animator": {"on": True, "stagger": 0.1, "duration": 0.4, "dy": 60, "opacity": 0}}}]})
+    lay = c["layers"][0]
+    (W, H), pieces, k = C.text_units(lay)
+    assert len(pieces) == 4                      # ক্ষ, মা, স্ব, প্ন: conjuncts and vowel signs stay whole
+    cp = C.Compositor(c)
+    a = np.asarray(cp.frame(0.0, 0.25))[..., 3].sum()
+    b = np.asarray(cp.frame(2.0, 0.25))[..., 3].sum()
+    assert a < b * 0.2 and b > 0                 # nothing shown at the start, all of it at the end
+    words = C.clean({"layers": [{"type": "text", "text": {"text": "এক দুই তিন", "animator": {"on": True, "by": "word"}}}]})
+    assert len(C.text_units(words["layers"][0])[1]) == 3
+
+
+def test_line_draws_on_and_motion_path_moves():
+    c = C.clean({"duration": 2, "layers": [
+        {"type": "shape", "shape": {"kind": "path", "w": 400, "h": 100, "stroke_width": 10, "points": [[0, 0.5], [1, 0.5]], "arrow": "end"},
+         "keys": {"draw_end": [{"t": 0, "v": 0, "ease": "linear"}, {"t": 1, "v": 1}]}, "transform": {"x": 960, "y": 300}},
+        {"type": "shape", "shape": {"kind": "rect", "w": 40, "h": 40}, "motion_path": {"on": True, "points": [[100, 800], [1800, 800]], "smooth": False},
+         "keys": {"path_pos": [{"t": 0, "v": 0, "ease": "linear"}, {"t": 1, "v": 1}]}}]})
+    line, box = c["layers"]
+    ink = lambda t: (np.asarray(C.shape_image(line, 400, 100, "#fff", draw=(0, C.value_at(line, "draw_end", t))))[..., 3] > 0).sum()
+    assert ink(0) == 0 and 0 < ink(0.5) < ink(1.0)
+    assert C.value_at(box, "x", 0.5) == pytest.approx(950) and C.value_at(box, "y", 0.5) == pytest.approx(800)
+
+
+def test_motion_blur_smears_fast_moves():
+    base = {"duration": 1, "fps": 30, "layers": [{"type": "shape", "shape": {"kind": "rect", "w": 40, "h": 40, "color": "#FFFFFF"},
+            "keys": {"x": [{"t": 0, "v": 100, "ease": "linear"}, {"t": 1, "v": 1900}]}, "transform": {"y": 540}}]}
+    sharp = np.asarray(C.Compositor(C.clean(base)).frame(0.5))[..., 3]
+    base["layers"][0]["motion_blur"] = True
+    soft = np.asarray(C.Compositor(C.clean(base)).frame(0.5))[..., 3]
+    assert (soft > 0).sum() > (sharp > 0).sum() * 1.3      # wider (smeared along the move)
+    assert abs(int(soft.sum()) - int(sharp.sum())) < sharp.sum() * 0.05   # same amount of paint

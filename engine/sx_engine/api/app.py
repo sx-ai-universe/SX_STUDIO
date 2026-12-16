@@ -908,6 +908,10 @@ def create_app() -> FastAPI:
         return Response(png, media_type="image/png", headers={"X-SX-Scale": str(k), "X-SX-Missing": str(missing),
                                                               "Cache-Control": "no-store"})
 
+    @app.post("/mg/text-units", dependencies=auth)
+    def mg_text_units(body: MgLayerImage) -> dict:
+        return _cap_errors(lambda: mg_comp_mod.units_json(mg_comp_mod.clean(body.comp), body.layer_id))
+
     @app.post("/mg/frame", dependencies=auth)
     def mg_frame(body: MgFrame) -> Response:
         png, missing = _cap_errors(lambda: mg_comp_mod.frame_png(mg_comp_mod.clean(body.comp), body.t, body.width))

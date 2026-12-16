@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { mediaUrl, mgLayerImage, type Asset, type MgComp } from "../../services/engine";
-import { counterTexts, pictureColors, pictureKey, type Pic, type Pics } from "./model";
+import { mediaUrl, mgLayerImage, mgTextUnits, type Asset, type MgComp } from "../../services/engine";
+import { animated, counterTexts, pictureColors, pictureKey, unitsKey, type Pic, type Pics } from "./model";
 
 const shared: Pics = new Map();      // pictures are kept across previews and pages (same text = same picture)
 const order: string[] = [];
@@ -25,6 +25,10 @@ export function usePictures(comp: MgComp | null, delay = 120) {
     let stop = false;
     const want: [string, string, string | undefined, string | undefined][] = [];
     for (const l of comp.layers) {
+      if (animated(l)) {   // the text animator's letters (cut by the engine: Bangla conjuncts stay whole)
+        const k = unitsKey(l);
+        if (!shared.has(k) && !busy.current.has(k) && !failed.current.has(k)) want.push([k, l.id, undefined, "\u0000units"]);
+      }
       if (l.type === "shape" || l.type === "particles" || l.type === "video" || l.type === "audio" || (l.type === "image" && !l.image?.asset_id)) continue;
       const colors = l.type === "text" ? pictureColors(l) : [undefined];
       const texts = l.text?.counter ? counterTexts(l, comp.fps) : [undefined];   // a counter: one picture per number shown
@@ -41,6 +45,15 @@ export function usePictures(comp: MgComp | null, delay = 120) {
         if (stop || shared.has(k) || busy.current.has(k)) return;
         busy.current.add(k);
         try {
+          if (tx === "\u0000units") {
+            const r = await mgTextUnits(comp, id);
+            const units = await Promise.all(r.units.map(async (u) => {
+              const img = new Image(); img.src = "data:image/png;base64," + u.png; await img.decode();
+              return { img, x: u.x, y: u.y, w: u.w, h: u.h };
+            }));
+            remember(k, { img: units[0]?.img ?? new Image(), w: r.w, h: r.h, scale: r.scale, units });
+            return;
+          }
           const src = tx === undefined ? comp : { ...comp, layers: comp.layers.map((l) => (l.id === id ? { ...l, text: { ...l.text!, text: tx, counter: null } } : l)) };
           const r = await mgLayerImage(src, id, c);
           const img = new Image();

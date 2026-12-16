@@ -1,12 +1,12 @@
 /* Motion Graphics Studio maths for the live preview. Mirrors engine/sx_engine/motion/comp.py line for line
    (easing, keyframes, render scale, layer placement), so the preview is what the export draws. Text and images are
    drawn by the engine (HarfBuzz shaping for Bangla) and only placed here. */
-import type { MgComp, MgCounter, MgEase, MgKey, MgLayer, MgParticles } from "../../services/engine";
+import type { MgAnimator, MgComp, MgCounter, MgEase, MgKey, MgLayer, MgParticles } from "../../services/engine";
 
 export const EASES: [MgEase, string][] = [["linear", "Linear"], ["in", "Ease in"], ["out", "Ease out"], ["in_out", "Ease in-out"],
   ["hold", "Hold"], ["bezier", "Cubic Bezier"]];
 export const TRANSFORM_PROPS = ["x", "y", "scale_x", "scale_y", "rotation", "opacity", "skew_x", "blur", "reveal", "rotate_x", "rotate_y"] as const;
-export type Prop = (typeof TRANSFORM_PROPS)[number] | "w" | "h" | "color" | "sweep" | "count";
+export type Prop = (typeof TRANSFORM_PROPS)[number] | "w" | "h" | "color" | "sweep" | "count" | "draw_start" | "draw_end" | "path_pos";
 export const BUILTIN_IMAGES: [string, string][] = [["builtin:sx-logo", "SX logo (sample)"]];
 
 const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
@@ -53,10 +53,21 @@ export function baseValue(l: MgLayer, p: Prop): number | string {
   if (p === "color") return (l.shape ?? l.text)!.color;
   if (p === "sweep") return l.shape!.sweep ?? 360;
   if (p === "count") return l.text!.counter!.value;
+  if (p === "draw_start") return l.shape?.draw_start ?? 0;
+  if (p === "draw_end") return l.shape?.draw_end ?? 1;
+  if (p === "path_pos") return l.motion_path?.pos ?? 0;
   return l.transform[p] ?? 0;   // (rotate_x / rotate_y are missing in graphics saved before 3D existed)
 }
 
 export function valueAt(l: MgLayer, p: Prop, t: number): number | string {
+  const mp = l.motion_path;
+  if (mp?.on && mp.points.length >= 2 && (p === "x" || p === "y" || p === "rotation")) {   // the path gives the position
+    const [[px, py], ang] = pathPoint(mp.points, mp.smooth, rawValue(l, "path_pos", t) as number);
+    return p === "x" ? px : p === "y" ? py : (rawValue(l, "rotation", t) as number) + (mp.orient ? ang : 0);
+  }
+  return rawValue(l, p, t);
+}
+function rawValue(l: MgLayer, p: Prop, t: number): number | string {
   const keys = l.keys[p];
   if (!keys?.length) return baseValue(l, p);
   const [a, b, u] = segment(keys, t);
@@ -64,6 +75,101 @@ export function valueAt(l: MgLayer, p: Prop, t: number): number | string {
   return (a.v as number) + ((b.v as number) - (a.v as number)) * u;
 }
 export const num = (l: MgLayer, p: Prop, t: number) => valueAt(l, p, t) as number;
+
+type Pt = [number, number];
+/** The curve through the points as short straight pieces (uniform Catmull-Rom when smooth): same as comp.flatten. */
+export function flatten(points: Pt[], smooth: boolean, closed = false, seg = 16): Pt[] {
+  let P = points.map(([a, b]) => [a, b] as Pt);
+  if (P.length < 2) return P;
+  if (closed) P = [...P, P[0]];
+  if (!smooth || P.length < 3) return P;
+  const n = P.length, out: Pt[] = [P[0]];
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = closed ? (i > 0 ? P[i - 1] : P[n - 2]) : P[Math.max(0, i - 1)];
+    const p3 = closed ? (i + 2 < n ? P[i + 2] : P[1]) : P[Math.min(n - 1, i + 2)];
+    const p1 = P[i], p2 = P[i + 1];
+    for (let j = 1; j <= seg; j++) {
+      const u = j / seg, u2 = u * u, u3 = u2 * u;
+      out.push([0, 1].map((c) => 0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * u + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u2
+        + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * u3)) as Pt);
+    }
+  }
+  return out;
+}
+function lengths(pts: Pt[]): number[] {
+  const acc = [0];
+  for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return acc;
+}
+function at(pts: Pt[], acc: number[], d: number): [Pt, number] {
+  d = Math.max(0, Math.min(acc[acc.length - 1], d));
+  let i = 1;
+  while (i < acc.length - 1 && acc[i] < d) i++;
+  const seg = acc[i] - acc[i - 1], u = seg <= 1e-12 ? 0 : (d - acc[i - 1]) / seg;
+  const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+  return [[x0 + (x1 - x0) * u, y0 + (y1 - y0) * u], i];
+}
+export function pathPoint(points: Pt[], smooth: boolean, pos: number): [Pt, number] {
+  const pts = flatten(points, smooth), acc = lengths(pts);
+  if (acc[acc.length - 1] <= 1e-9) return [pts[0], 0];
+  const [q, i] = at(pts, acc, pos * acc[acc.length - 1]);
+  return [q, (Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]) * 180) / Math.PI];
+}
+function trim(pts: Pt[], a: number, b: number): Pt[] {
+  const acc = lengths(pts), L = acc[acc.length - 1];
+  if (L <= 1e-9 || b <= a) return [];
+  const [pa, ia] = at(pts, acc, a * L), [pb, ib] = at(pts, acc, b * L);
+  return [pa, ...pts.slice(ia, ib), pb];
+}
+function arrowHead(pts: Pt[], sw: number): Pt[] | null {
+  for (let j = pts.length - 1; j > 0; j--) {
+    const [x0, y0] = pts[j - 1], [x1, y1] = pts[j], L = Math.hypot(x1 - x0, y1 - y0);
+    if (L > 1e-6) {
+      const dx = (x1 - x0) / L, dy = (y1 - y0) / L, [ex, ey] = pts[pts.length - 1];
+      const bx = ex - dx * sw * 3, by = ey - dy * sw * 3, hw = sw * 1.8;
+      return [[ex + dx * sw * 0.6, ey + dy * sw * 0.6], [bx - dy * hw, by + dx * hw], [bx + dy * hw, by - dx * hw]];
+    }
+  }
+  return null;
+}
+/** A line shape as drawn: the visible part and its arrow heads (comp.path_strokes). */
+export function pathStrokes(l: MgLayer, W: number, H: number, a: number, b: number): [Pt[], Pt[][]] {
+  const s = l.shape!;
+  const vis = trim(flatten((s.points ?? []).map(([u, v]) => [u * W, v * H] as Pt), s.smooth ?? true, s.closed ?? false), a, b);
+  const heads: (Pt[] | null)[] = [];
+  if (vis.length >= 2 && s.stroke_width > 0) {
+    const L = lengths(vis), hs = Math.min(s.stroke_width, L[L.length - 1] / 4);
+    if (s.arrow === "end" || s.arrow === "both") heads.push(arrowHead(vis, hs));
+    if (s.arrow === "both") heads.push(arrowHead([...vis].reverse(), hs));
+  }
+  return [vis, heads.filter((h): h is Pt[] => !!h)];
+}
+
+// ---------- text animator (comp.anim_*) ----------
+const animEase = (kind: MgAnimator["ease"], x: number) => (kind === "back" ? bezier(0.34, 1.56, 0.64, 1, clamp(x)) : ease(kind, x));
+export function animOrders(n: number, order: MgAnimator["order"]): number[] {
+  const idx = Array.from({ length: n }, (_, i) => i);
+  if (order === "backward") return idx.map((i) => n - 1 - i);
+  if (order === "center") return idx.map((i) => Math.floor(Math.abs(i - (n - 1) / 2)));
+  if (order === "random") {
+    const rank = [...idx].sort((a, b) => prand(977, a, 3) - prand(977, b, 3) || a - b), out = new Array(n).fill(0);
+    rank.forEach((i, r) => (out[i] = r));
+    return out;
+  }
+  return idx;
+}
+export function animState(an: MgAnimator, o: number, omax: number, tl: number, life: number) {
+  let f = 1 - animEase(an.ease, (tl - an.delay - o * an.stagger) / an.duration);
+  if (an.exit) f = Math.max(f, animEase(an.ease, (tl - (life - an.duration - omax * an.stagger + o * an.stagger)) / an.duration));
+  return { op: 1 + (an.opacity - 1) * f, dx: an.dx * f, dy: an.dy * f, sc: 1 + (an.scale - 1) * f, rot: an.rotation * f, blur: an.blur * f };
+}
+export const animated = (l: MgLayer) => l.type === "text" && !!l.text?.animator?.on && !l.text.counter;
+/** Where the animator's pieces of a text layer are kept (they depend on the text and its scale). */
+export function unitsKey(l: MgLayer): string {
+  const { counter: _c, ...rest } = l.text!;
+  return `units|${JSON.stringify(rest)}|${renderScale(l)}`;
+}
+export const MB_SAMPLES = 8, MB_SHUTTER = 0.5;
 
 const BN = "০১২৩৪৫৬৭৮৯";
 /** The counter's number as shown (same steps as the engine: rounded half up, 1,234 grouping, Bangla digits). */
@@ -107,7 +213,8 @@ export function pictureColors(l: MgLayer): string[] {
   return ks?.length ? [...new Set(ks.map((k) => k.v as string))] : [l.text!.color];
 }
 
-export type Pic = { img: CanvasImageSource; w: number; h: number; scale: number };
+export type Pic = { img: CanvasImageSource; w: number; h: number; scale: number;
+  units?: { img: CanvasImageSource; x: number; y: number; w: number; h: number }[] };
 export type Pics = Map<string, Pic>;
 
 function arcAngles(l: MgLayer, t: number): [number, number] {
@@ -272,12 +379,36 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
   });
   return waiting;
 
+  /** With motion blur: the layer drawn at MB_SAMPLES moments over half a frame and averaged (as the engine). */
   function drawLayer(ctx: CanvasRenderingContext2D, l: MgLayer): "drawn" | "none" | "wait" {
+    if (!l.motion_blur || l.hidden) return drawOne(ctx, l);
+    const t0 = t, acc = scratch("mb", Wc, Hc), ac = acc.getContext("2d")!;
+    let res: "drawn" | "none" | "wait" = "none";
+    for (let j = 0; j < MB_SAMPLES; j++) {
+      t = t0 - ((MB_SHUTTER / comp.fps) * j) / (MB_SAMPLES - 1);
+      const one = scratch("mb1", Wc, Hc), r = drawOne(one.getContext("2d")!, l);
+      if (r === "wait") { t = t0; return "wait"; }
+      if (r !== "drawn") continue;
+      res = "drawn";
+      ac.globalCompositeOperation = "lighter"; ac.globalAlpha = 1 / MB_SAMPLES; ac.drawImage(one, 0, 0);
+    }
+    t = t0;
+    ac.globalCompositeOperation = "source-over"; ac.globalAlpha = 1;
+    if (res === "drawn") { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(acc, 0, 0); ctx.restore(); }
+    return res;
+  }
+
+  function drawOne(ctx: CanvasRenderingContext2D, l: MgLayer): "drawn" | "none" | "wait" {
     if (l.hidden || !(l.start <= t && t < l.end)) return "none";
     const op = num(l, "opacity", t), sx = num(l, "scale_x", t), sy = num(l, "scale_y", t), rv = num(l, "reveal", t);
     if (op <= 0.001 || Math.abs(sx) < 1e-4 || Math.abs(sy) < 1e-4 || (rv <= 0 && l.type !== "particles")) return "none";
-    let W: number, H: number, k = 1, pic: CanvasImageSource | null = null;
+    let W: number, H: number, k = 1, pic: CanvasImageSource | null = null, units: Pic["units"];
     if (l.type === "particles") { W = 0; H = 0; }
+    else if (animated(l)) {
+      const u = pics.get(unitsKey(l));
+      if (!u) return "wait";
+      W = u.w; H = u.h; k = u.scale; units = u.units;
+    }
     else if (l.type === "shape") { W = Math.max(1, Math.ceil(num(l, "w", t))); H = Math.max(1, Math.ceil(num(l, "h", t))); }
     else {
       let p: Pic | undefined;
@@ -302,8 +433,8 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
       if (txt !== undefined) lastCounter.set(l.id, p);
       pic = p.img; W = p.w; H = p.h; k = p.scale;
     }
-    const ef = l.effects, special = l.type === "particles" || is3d(l, t) || !!(ef?.glow.on || ef?.shadow.on);
-    if (special) return drawSpecial(ctx, l, W!, H!, k, pic, op, sx, sy, rv);
+    const ef = l.effects, special = l.type === "particles" || !!units || is3d(l, t) || !!(ef?.glow.on || ef?.shadow.on);
+    if (special) return drawSpecial(ctx, l, W!, H!, k, pic, op, sx, sy, rv, units);
     const rot = (num(l, "rotation", t) * Math.PI) / 180, skew = Math.tan((num(l, "skew_x", t) * Math.PI) / 180);
     const blur = num(l, "blur", t) * scale;
     ctx.save();
@@ -324,6 +455,15 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
   }
 
   function drawShape(ctx: CanvasRenderingContext2D, l: MgLayer, W: number, H: number) {
+    if (l.shape!.kind === "path") {   // a line that draws on (round ends and joins, arrow heads)
+      const s = l.shape!, [vis, heads] = pathStrokes(l, W, H, num(l, "draw_start", t), num(l, "draw_end", t));
+      if (vis.length < 2 || s.stroke_width <= 0) return;
+      ctx.beginPath(); vis.forEach(([x, y], j) => (j ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.lineWidth = s.stroke_width; ctx.strokeStyle = s.stroke_color; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke();
+      ctx.fillStyle = s.stroke_color;
+      for (const h of heads) { ctx.beginPath(); h.forEach(([x, y], j) => (j ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fill(); }
+      return;
+    }
     if (l.shape!.kind === "arc") {
       const s = l.shape!, sw = s.stroke_width, [a0, a1] = arcAngles(l, t), full = Math.abs(a1 - a0) >= Math.PI * 2 - 1e-4;
       if (Math.abs(a1 - a0) > 0.0008) {
@@ -348,9 +488,25 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
   /** Particles, 3D turns and layer effects: the layer is drawn on its own first, then blurred, given its
    *  drop shadow and glow, and laid on with its opacity (the order comp.Compositor._finish uses). */
   function drawSpecial(ctx: CanvasRenderingContext2D, l: MgLayer, W: number, H: number, k: number, pic: CanvasImageSource | null,
-    op: number, sx: number, sy: number, rv: number): "drawn" | "none" {
+    op: number, sx: number, sy: number, rv: number, units?: Pic["units"]): "drawn" | "none" {
     const A = scratch("a", Wc, Hc), a = A.getContext("2d")!;
-    if (l.type === "particles") {
+    if (units) {   // text animator: every letter placed on its own (comp.Compositor._animated_text)
+      const an = l.text!.animator!, orders = animOrders(units.length, an.order), omax = Math.max(0, ...orders);
+      const M = homography(l, t, W, H, k, scale), flat = !is3d(l, t);
+      if (!flat && (M[8] <= 0)) return "none";
+      units.forEach((u, i) => {
+        const st = animState(an, orders[i], omax, t - l.start, l.end - l.start);
+        if (st.op <= 0.002 || Math.abs(st.sc) < 1e-4) return;
+        const cx = u.x + u.w / 2, cy = u.y + u.h / 2, r = (st.rot * Math.PI) / 180, c = Math.cos(r) * st.sc, sn = Math.sin(r) * st.sc;
+        const U = [c, -sn, cx + st.dx * k - (c * cx - sn * cy) + (c * u.x - sn * u.y), sn, c, cy + st.dy * k - (sn * cx + c * cy) + (sn * u.x + c * u.y), 0, 0, 1];
+        const MU = [0, 1, 2].flatMap((r_) => [0, 1, 2].map((c_) => M[r_ * 3] * U[c_] + M[r_ * 3 + 1] * U[3 + c_] + M[r_ * 3 + 2] * U[6 + c_]));
+        a.save(); a.globalAlpha = Math.min(1, st.op); a.filter = st.blur * scale > 0.05 ? `blur(${st.blur * scale}px)` : "none";
+        a.imageSmoothingQuality = "high";
+        if (flat) { a.setTransform(MU[0] / MU[8], MU[3] / MU[8], MU[1] / MU[8], MU[4] / MU[8], MU[2] / MU[8], MU[5] / MU[8]); a.drawImage(u.img, 0, 0, u.w, u.h); }
+        else drawMesh(a, u.img, u.w, u.h, MU);
+        a.restore();
+      });
+    } else if (l.type === "particles") {
       const p = l.particles!, [m00, m01, m10, m11] = linear(l, t, sx * scale, sy * scale);
       const x = num(l, "x", t) * scale, y = num(l, "y", t) * scale, age = t - l.start;
       for (let i = 0; i < p.count; i++) {
