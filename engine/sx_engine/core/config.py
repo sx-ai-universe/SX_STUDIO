@@ -111,6 +111,8 @@ class Settings:
         picked = _picked(self.data_dir, "models_dir")
         if picked:
             return picked
+        if os.environ.get("SX_DATA_DIR"):  # the user chose one folder for everything
+            return self.data_dir / "models"
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
         return Path(base) / "SX Studio" / "models"
 
@@ -128,6 +130,8 @@ class Settings:
         picked = _picked(self.data_dir, "output_dir")
         if picked:
             return picked
+        if os.environ.get("SX_DATA_DIR"):
+            return self.data_dir / "exports"
         return _videos_folder() / "SX Studio"
 
     @property

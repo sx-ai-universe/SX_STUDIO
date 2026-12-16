@@ -15,6 +15,8 @@ declare global {
       pickFolder: () => Promise<string | null>;
       pathForFile: (file: File) => string;
       showInFolder: (path: string) => Promise<boolean>;
+      dataLocation?: () => Promise<{ data_dir: string | null; on_c: boolean; old_roaming: string; old_local: string }>;
+      changeDataLocation?: () => Promise<{ changed: boolean }>;
       onEngineStatus: (cb: (s: string) => void) => () => void;
     };
   }

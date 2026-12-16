@@ -52,3 +52,6 @@ Desktop.ini
 # User-provided test media and fonts (personal / unknown license) - never upload
 /VIDEO/
 /Bangla Fonts/
+
+# where the user chose to keep SX Studio files (per computer)
+sx-storage.json

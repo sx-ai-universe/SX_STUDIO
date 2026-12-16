@@ -14,6 +14,86 @@ const APP_ID = "com.sxstudio.desktop";
 const ICON = path.join(__dirname, "..", "resources", "icon.ico");
 app.setAppUserModelId(APP_ID); // groups the window with the pinned / Start menu shortcut
 const ROOT = path.resolve(__dirname, "..", "..");
+// ---------------- Where SX Studio keeps its files ----------------
+// The user picks ONE folder (any drive). Everything goes there: database, fonts, cache, AI models, exports,
+// temp files and Electron's own files. The choice is stored next to the app (not on C:) in sx-storage.json.
+const POINTER = path.join(isDev ? ROOT : path.dirname(process.execPath), "sx-storage.json");
+const OLD_ROAMING = path.join(app.getPath("appData"), "SX Studio");
+const OLD_LOCAL = path.join(process.env.LOCALAPPDATA || path.join(app.getPath("home"), "AppData", "Local"), "SX Studio");
+function readDataDir() {
+  try {
+    const d = JSON.parse(fs.readFileSync(POINTER, "utf8")).data_dir;
+    if (typeof d === "string" && path.isAbsolute(d)) { fs.mkdirSync(d, { recursive: true }); return d; }
+  } catch { /* not chosen yet */ }
+  return null;
+}
+const DATA_DIR = readDataDir();
+if (DATA_DIR) {
+  // must happen before the app is ready, so Chromium's cache and storage are created there too
+  app.setPath("userData", path.join(DATA_DIR, "app"));
+  app.setPath("crashDumps", path.join(DATA_DIR, "app", "crashes"));
+}
+const onC = (p) => /^c:/i.test(p || "");
+
+async function moveItem(src, dst) {
+  if (!fs.existsSync(src)) return;
+  await fs.promises.mkdir(path.dirname(dst), { recursive: true });
+  try { await fs.promises.rename(src, dst); return; } catch { /* other drive: copy, then delete */ }
+  await fs.promises.cp(src, dst, { recursive: true, force: false, errorOnExist: false });
+  await fs.promises.rm(src, { recursive: true, force: true });
+}
+
+/** Ask for a folder, move the existing SX Studio data there, remember it and restart. */
+async function chooseDataFolder(parent) {
+  const r = await dialog.showOpenDialog(parent, {
+    title: "Choose where SX Studio keeps ALL its files (pick a drive other than C:)",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (r.canceled || !r.filePaths[0]) return { changed: false };
+  const target = path.basename(r.filePaths[0]).toLowerCase().startsWith("sx studio") ? r.filePaths[0] : path.join(r.filePaths[0], "SX Studio");
+  if (DATA_DIR && path.resolve(target) === path.resolve(DATA_DIR)) return { changed: false };
+  if (onC(target)) {
+    const c = await dialog.showMessageBox(parent, { type: "warning", buttons: ["Choose another drive", "Use C: anyway"], defaultId: 0, cancelId: 0,
+      message: "This folder is on the C: drive.", detail: `${target}\n\nSX Studio data (AI models alone are several GB) would fill C:.` });
+    if (c.response === 0) return chooseDataFolder(parent);
+  }
+  const fromData = DATA_DIR || OLD_ROAMING;
+  const items = ["sx_studio.db", "sx_studio.db-wal", "sx_studio.db-shm", "settings.json", "spelling_fixes.json", "fonts", "logs", "cache", "exports"];
+  const progress = new BrowserWindow({ width: 460, height: 160, frame: false, resizable: false, parent, modal: !!parent, backgroundColor: "#140f2e" });
+  progress.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
+    `<body style="font:16px Segoe UI;color:#fff;background:#140f2e;display:grid;place-items:center;height:90vh;margin:0">
+     <div style="text-align:center"><b>Moving your SX Studio files…</b><br><small style="color:#a5a3c9">${target.replace(/[<>&]/g, "")}<br>AI models can take a few minutes. Please wait.</small></div></body>`));
+  try {
+    stopEngine();
+    await new Promise((res) => setTimeout(res, 1500)); // let the engine release the database
+    await fs.promises.mkdir(target, { recursive: true });
+    for (const it of items) await moveItem(path.join(fromData, it), path.join(target, it));
+    const oldModels = DATA_DIR ? path.join(DATA_DIR, "models") : path.join(OLD_LOCAL, "models");
+    await moveItem(oldModels, path.join(target, "models"));
+    // UI preferences (language, theme, last page) live in Chromium's Local Storage
+    await moveItem(path.join(app.getPath("userData"), "Local Storage"), path.join(target, "app", "Local Storage"));
+    fs.writeFileSync(POINTER, JSON.stringify({ data_dir: target }, null, 2));
+  } catch (e) {
+    progress.destroy();
+    await dialog.showMessageBox(parent, { type: "error", message: "Could not move the files.", detail: String(e && e.message || e) });
+    app.relaunch(); app.exit(0);
+    return { changed: false };
+  }
+  progress.destroy();
+  app.relaunch(); app.exit(0);
+  return { changed: true };
+}
+
+/** Removes Chromium caches SX Studio left in the old C: folders (they are rebuilt automatically). */
+function cleanOldCaches() {
+  if (!DATA_DIR) return;
+  for (const base of [OLD_ROAMING, path.join(app.getPath("appData"), "Electron")]) {
+    for (const d of ["Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "Shared Dictionary", "blob_storage", "Session Storage", "Network", "VideoDecodeStats", "shared_proto_db", "SharedStorage", "SharedStorage-wal"]) {
+      try { fs.rmSync(path.join(base, d), { recursive: true, force: true }); } catch { /* in use or gone */ }
+    }
+  }
+}
+
 let engineProc = null;
 let engine = { url: null, token: null, port: null, status: "starting", error: null };
 let mainWindow = null;
@@ -58,7 +138,11 @@ async function startEngine() {
 
   engineProc = spawn(command.cmd, command.args, {
     cwd: command.cwd,
-    env: { ...process.env, SX_ENGINE_PORT: String(port), SX_ENGINE_TOKEN: token, PYTHONUTF8: "1" },
+    env: {
+      ...process.env, SX_ENGINE_PORT: String(port), SX_ENGINE_TOKEN: token, PYTHONUTF8: "1",
+      // everything (and every temp file) in the folder the user chose
+      ...(DATA_DIR ? { SX_DATA_DIR: DATA_DIR, TEMP: path.join(DATA_DIR, "tmp"), TMP: path.join(DATA_DIR, "tmp") } : {}),
+    },
     windowsHide: true,
   });
   engineProc.stdout.on("data", (d) => process.stdout.write(`[engine] ${d}`));
@@ -164,10 +248,13 @@ ipcMain.handle("sx:show-in-folder", async (_e, p) => {
 
 // Opens the user's own font folder (fixed path, the page cannot choose another one).
 ipcMain.handle("sx:open-user-fonts", async () => {
-  const dir = path.join(app.getPath("appData"), "SX Studio", "fonts");
+  const dir = path.join(DATA_DIR || OLD_ROAMING, "fonts");
   fs.mkdirSync(dir, { recursive: true });
   return shell.openPath(dir);
 });
+
+ipcMain.handle("sx:data-location", () => ({ data_dir: DATA_DIR, on_c: !DATA_DIR || onC(DATA_DIR), old_roaming: OLD_ROAMING, old_local: OLD_LOCAL }));
+ipcMain.handle("sx:change-data-location", () => chooseDataFolder(mainWindow));
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
@@ -176,6 +263,15 @@ else {
     if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); }
   });
   app.whenReady().then(async () => {
+    if (DATA_DIR) fs.mkdirSync(path.join(DATA_DIR, "tmp"), { recursive: true });
+    else {
+      // first start after this update: ask once where everything should live
+      const a = await dialog.showMessageBox({ type: "question", buttons: ["Choose folder…", "Later"], defaultId: 0, cancelId: 1,
+        title: "SX Studio", message: "Where should SX Studio keep its files?",
+        detail: "Database, fonts, cache, AI models, exports and temp files will all go to the folder you choose — nothing to C:.\nYour current files are moved there. You can change it later in Settings ▸ Storage." });
+      if (a.response === 0) { const r = await chooseDataFolder(null); if (r.changed) return; }
+    }
+    cleanOldCaches();
     createWindow();
     await startEngine();
   });

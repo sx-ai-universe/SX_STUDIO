@@ -2,7 +2,7 @@ import { CheckCircle2, FolderOpen, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DrivesPanel, LiveMonitor } from "../components/system/LiveMonitor";
 import { PerformancePanel } from "../components/system/PerformancePanel";
-import { ErrorNote, GhostButton, Panel } from "../components/ui";
+import { ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { Engine } from "../services/engine";
 import { useApp } from "../stores/app";
@@ -90,7 +90,8 @@ function StoragePanel() {
   };
   return (
     <Panel title="Storage folders">
-      <p className="text-sm text-muted mb-3">Choose a drive with free space for anything big. New files go to the folder you pick.</p>
+      <DataLocation />
+      <p className="text-sm text-muted mb-3">Optional: send one kind of file somewhere else. By default all of them go into the SX Studio folder above.</p>
       <div className="space-y-2">
         {rows.map((r) => (
           <div key={r.key} className="rounded-xl bg-chip px-4 py-3 flex flex-wrap items-center gap-3">
@@ -112,5 +113,26 @@ function StoragePanel() {
         ))}
       </div>
     </Panel>
+  );
+}
+
+/** The one folder (any drive) that holds everything SX Studio writes. Nothing goes to C: once it is set. */
+function DataLocation() {
+  const [loc, setLoc] = useState<{ data_dir: string | null; on_c: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { window.sx?.dataLocation?.().then(setLoc).catch(() => setLoc(null)); }, []);
+  if (!window.sx?.dataLocation) return null;
+  const bad = !loc?.data_dir || loc.on_c;
+  return (
+    <div className={`rounded-2xl px-4 py-3 mb-4 flex flex-wrap items-center gap-3 ${bad ? "bg-red-500/10 ring-1 ring-red-400/40" : "bg-violet-500/15 ring-1 ring-violet-400/40"}`}>
+      <div className="flex-1 min-w-[260px]">
+        <div className="font-semibold">SX Studio folder — everything goes here</div>
+        <div className="text-sm break-all mt-0.5">{loc?.data_dir ?? "Not chosen yet — files still go to C: (AppData)"}</div>
+        <div className="text-xs text-muted mt-0.5">Database, your fonts, cache, AI models, exports, temp files and the app's own files. Changing it moves your files there and restarts SX Studio.</div>
+      </div>
+      <PrimaryButton disabled={busy} onClick={async () => { setBusy(true); try { await window.sx!.changeDataLocation!(); } finally { setBusy(false); } }}>
+        <FolderOpen size={15} /> {loc?.data_dir ? "Change…" : "Choose folder…"}
+      </PrimaryButton>
+    </div>
   );
 }
