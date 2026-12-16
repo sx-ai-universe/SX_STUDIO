@@ -500,8 +500,8 @@ export const Engine = {
     api<{ id: string; comp: MgComp }>(id ? `/mg/comps/${id}` : "/mg/comps", { method: id ? "PUT" : "POST", body: JSON.stringify({ comp }) }),
   mgDeleteComp: (id: string) => api<{ ok: boolean }>(`/mg/comps/${id}`, { method: "DELETE" }),
   /** A sentence -> a ready composition (the local AI picks a preset and writes its texts). 409 = the AI is not running. */
-  mgGenerate: (prompt: string) => api<{ comp: MgComp; preset: string; preset_name: string; category: string; why: string; model: string }>(
-    "/mg/generate", { method: "POST", body: JSON.stringify({ prompt }) }),
+  mgGenerate: (prompt: string, preset?: string) => api<{ comp: MgComp; preset: string; preset_name: string; category: string; why: string; model: string }>(
+    "/mg/generate", { method: "POST", body: JSON.stringify({ prompt, preset: preset ?? null }) }),
   mgClean: (comp: unknown) => api<MgComp>("/mg/clean", { method: "POST", body: JSON.stringify({ comp }) }),
   mgExport: (comp: MgComp, format: MgFormat, assetId?: string | null, at = 0) =>
     api<JobInfo>("/mg/export", { method: "POST", body: JSON.stringify({ comp, format, asset_id: assetId ?? null, at }) }),

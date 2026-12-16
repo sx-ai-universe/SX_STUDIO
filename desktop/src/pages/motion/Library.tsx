@@ -187,8 +187,102 @@ function FillIn({ p, onClose, onOpen }: { p: MgPreset; onClose: () => void; onOp
   );
 }
 
-const IDEAS = ["আমার ট্রাভেল ভ্লগের জন্য 3D টাইটেল, নাম 'পাহাড়ের ডাক', নীল রঙে",
-  "Birthday confetti saying Happy Birthday Rafi", "ইউটিউব সাবস্ক্রাইব বাটন অ্যানিমেশন", "লোয়ার থার্ড: নাজমুস সাকিব, ভিডিও এডিটর, সবুজ"];
+/** Ready ideas for "Generate with AI", by topic: [what the button says, what the AI is asked, the style to use].
+ *  One click makes it: the style is fixed, the AI writes the texts, colour and length. */
+const IDEA_GROUPS: [string, [string, string, string][]][] = [
+  ["YouTube", [
+    ["সাবস্ক্রাইব বাটন", "ইউটিউব সাবস্ক্রাইব বাটন অ্যানিমেশন, লাল রঙে", "so-follow"],
+    ["লাইক ও বেল আইকন", "Like, Subscribe and press the bell, red YouTube style", "so-follow"],
+    ["চ্যানেল ইন্ট্রো", "আমার ইউটিউব চ্যানেলের লোগো ইন্ট্রো, নাম 'SX Studio', বেগুনি রঙে", "logo-shine"],
+    ["ভিডিওর টাইটেল", "ইউটিউব ভিডিওর শুরুর বড় টাইটেল, লেখা 'আজকের ভিডিও'", "title-cinematic"],
+    ["পর্ব / চ্যাপ্টার", "চ্যাপ্টার টাইটেল: 'পর্ব ১ — শুরু', মিনিমাল সাদা", "title-minimal"],
+    ["কমেন্টে জানান", "কলআউট: 'কমেন্টে আপনার মতামত জানান', হলুদ তীর দিয়ে", "co-draw-arrow"],
+    ["শেষ পর্যন্ত দেখুন", "রিল হুক: 'শেষ পর্যন্ত দেখুন', বড় হলুদ লেখা", "so-reel-hook"],
+    ["নতুন ভিডিও প্রতি শুক্রবার", "লেখা উঠে আসবে: 'নতুন ভিডিও', 'প্রতি শুক্রবার রাত ৮টায়'", "tx-rise"],
+    ["ধন্যবাদ দেখার জন্য", "লেখা: 'দেখার জন্য ধন্যবাদ', নরম সোনালি ঝিকিমিকি", "pt-sparkle"],
+    ["সাবস্ক্রাইবার উদযাপন", "কনফেটি দিয়ে উদযাপন, লেখা থাকবে '১ লাখ সাবস্ক্রাইবার'", "pt-confetti"],
+  ]],
+  ["ভ্রমণ / Travel", [
+    ["ট্রাভেল ভ্লগ টাইটেল", "আমার ট্রাভেল ভ্লগের জন্য 3D টাইটেল, নাম 'পাহাড়ের ডাক', নীল রঙে", "3d-flip-title"],
+    ["সাজেক ভ্যালি", "সিনেমাটিক টাইটেল: 'সাজেক ভ্যালি', নিচে 'মেঘের রাজ্যে', সবুজ রঙে", "title-cinematic"],
+    ["কক্সবাজার", "অক্ষরে অক্ষরে টাইটেল: 'কক্সবাজার', কমলা সূর্যাস্তের রঙে", "tx-letter-rise"],
+    ["রুট ম্যাপ: ঢাকা → সিলেট", "ম্যাপে রুট দেখাও, ঢাকা থেকে সিলেট, সায়ান রঙে", "sh-route"],
+    ["রুট ম্যাপ: ঢাকা → কক্সবাজার", "Route on a map from ঢাকা to কক্সবাজার", "sh-route"],
+    ["জায়গার নাম (লোয়ার থার্ড)", "লোয়ার থার্ড: 'রাঙামাটি', 'পার্বত্য চট্টগ্রাম', সবুজ", "3d-tilt-lower"],
+    ["দিন ১ / দিন ২", "বড় টাইটেল: 'দিন ১', নিচে 'যাত্রা শুরু'", "title-split"],
+    ["তুষারপাত", "তুষারপাতের ব্যাকগ্রাউন্ড, শীতের ভ্রমণ", "pt-snow"],
+    ["Travel vlog (English)", "Cinematic 3D title for my travel vlog called Wanderlust, warm gold", "3d-flip-title"],
+  ]],
+  ["সোশ্যাল / Reels", [
+    ["রিল হুক", "রিল হুক: '৩টা ভুল', 'যা সবাই করে', হলুদ", "so-reel-hook"],
+    ["ফেসবুক ফলো", "Follow us on Facebook button, blue", "so-follow"],
+    ["উক্তি / কোট", "বাণী: 'পরিশ্রম সৌভাগ্যের প্রসূতি', বেগুনি ব্যাকগ্রাউন্ড", "so-quote"],
+    ["পার্ট ২", "বড় পপ টাইটেল: 'পার্ট ২', উজ্জ্বল গোলাপি", "tx-letter-pop"],
+    ["গিভঅ্যাওয়ে", "গিভঅ্যাওয়ে ঘোষণা, কনফেটি সহ, লেখা 'গিভঅ্যাওয়ে চলছে!'", "pt-confetti"],
+    ["ফলোয়ার কাউন্টার", "সংখ্যা গুনে উঠবে ১০০০০ পর্যন্ত, লেখা 'নতুন ফলোয়ার'", "ig-stat"],
+    ["শব্দে শব্দে লেখা", "শব্দে শব্দে ঝাপসা থেকে ফুটে ওঠা লেখা: 'স্বপ্ন দেখো, তারপর শুরু করো'", "tx-blur-words"],
+    ["Coming soon", "Title 'Coming Soon' with golden sparkles", "pt-sparkle"],
+  ]],
+  ["উৎসব ও দিবস", [
+    ["ঈদ মোবারক", "লেখা: 'ঈদ মোবারক', সোনালি ঝিকিমিকি", "pt-sparkle"],
+    ["রমজান মোবারক", "টাইটেল: 'রমজান মোবারক', নিচে 'রহমতের মাস', সোনালি", "title-cinematic"],
+    ["জুম্মা মোবারক", "অক্ষরে অক্ষরে লেখা: 'জুম্মা মোবারক', নরম সোনালি", "tx-letter-rise"],
+    ["শুভ নববর্ষ ১৪৩৩", "লেখা: 'শুভ নববর্ষ ১৪৩৩', লাল আর সাদা কনফেটি", "pt-confetti"],
+    ["২১ ফেব্রুয়ারি", "মিনিমাল টাইটেল: 'অমর একুশে ফেব্রুয়ারি', সাদা", "title-minimal"],
+    ["২৬ মার্চ স্বাধীনতা দিবস", "লেখা: 'মহান স্বাধীনতা দিবস', সবুজ, আতশবাজি", "pt-fireworks-title"],
+    ["১৬ ডিসেম্বর বিজয় দিবস", "লেখা: 'মহান বিজয় দিবস', সবুজ, আতশবাজি", "pt-fireworks-title"],
+    ["শারদীয় শুভেচ্ছা", "লেখা: 'শুভ শারদীয়া', লাল আর সোনালি ঝিকিমিকি", "pt-sparkle"],
+    ["Happy New Year", "Title 'Happy New Year 2027' with fireworks", "pt-fireworks-title"],
+    ["জন্মদিন", "Birthday confetti saying Happy Birthday Rafi", "pt-confetti"],
+    ["শুভ বিবাহ", "লেখা: 'শুভ বিবাহ', সোনালি ঝিকিমিকি", "pt-sparkle"],
+  ]],
+  ["খবর / News", [
+    ["ব্রেকিং নিউজ", "ব্রেকিং নিউজ লোয়ার থার্ড, লাল, 'ঢাকা থেকে সরাসরি'", "lt-news"],
+    ["রিপোর্টারের নাম", "লোয়ার থার্ড: রিপোর্টারের নাম 'নাজমুস সাকিব', 'নিজস্ব প্রতিবেদক'", "lt-clean"],
+    ["আজকের শিরোনাম", "দুই লাইন: 'আজকের প্রধান খবর', 'রাত ৯টার বুলেটিন', লাল", "title-split"],
+    ["সরাসরি / LIVE", "নিউজ লোয়ার থার্ড: 'সরাসরি', 'LIVE · ঢাকা', লাল", "lt-news"],
+    ["পরিসংখ্যান", "ইনফোগ্রাফিক: মাসিক ভিউ বার চার্ট", "ig-bars"],
+  ]],
+  ["ব্যবসা / অফার", [
+    ["৫০% ছাড়", "ধামাকা অফার: '৫০% ছাড়', হলুদ লেখা কালো ব্যাকগ্রাউন্ডে", "tx-letter-pop"],
+    ["ফ্ল্যাশ সেল", "Pop title 'FLASH SALE', red and yellow", "title-pop"],
+    ["নতুন প্রোডাক্ট", "নতুন প্রোডাক্ট লঞ্চ, 3D কার্ড ঘুরে আসবে, 'নতুন এসেছে'", "3d-card-spin"],
+    ["দাম দেখাও", "বড় পপ লেখা: 'মাত্র ৳৯৯৯', হলুদ", "tx-letter-pop"],
+    ["এখনই অর্ডার করুন", "কলআউট: 'এখনই অর্ডার করুন', সবুজ, তীর সহ", "co-arrow"],
+    ["লোগো রিভিল", "লোগো রিভিল, ঝকঝকে আলো, 'আপনার ব্র্যান্ড'", "logo-shine"],
+    ["দোকান উদ্বোধন", "লেখা: 'শুভ উদ্বোধন', কনফেটি", "pt-confetti"],
+  ]],
+  ["শিক্ষা / টিউটোরিয়াল", [
+    ["অধ্যায় শুরু", "ক্লাসের টাইটেল: 'অধ্যায় ১ — ভগ্নাংশ', নীল", "title-split"],
+    ["গুরুত্বপূর্ণ (বৃত্ত)", "লাল বৃত্ত দিয়ে চিহ্নিত করো, লেখা 'গুরুত্বপূর্ণ!'", "co-circle-mark"],
+    ["নিচে দাগ", "মূল কথার নিচে সবুজ swoosh দাগ: 'সবচেয়ে সহজ উপায়'", "co-underline"],
+    ["এখানে খেয়াল করুন", "হাতে আঁকা তীর: 'এখানে খেয়াল করুন', হলুদ", "co-draw-arrow"],
+    ["এখানে ক্লিক করুন", "কলআউট পয়েন্টার: 'এখানে ক্লিক করুন'", "co-pointer"],
+    ["অগ্রগতি রিং", "প্রগ্রেস রিং ৭৫%, লেখা 'কোর্স সম্পন্ন'", "ig-ring"],
+    ["ধাপে ধাপে", "লেখা উঠে আসবে: 'ধাপ ১', 'সফটওয়্যার ইনস্টল করুন'", "tx-rise"],
+  ]],
+  ["রান্না / লাইফস্টাইল", [
+    ["রান্নার টাইটেল", "আমার রান্নার ভিডিওর জন্য একটা টাইটেল, নাম 'মায়ের হাতের রান্না', কমলা রঙে", "title-cinematic"],
+    ["রেসিপির নাম", "লোয়ার থার্ড: 'কাচ্চি বিরিয়ানি', 'ঘরোয়া রেসিপি', কমলা", "lt-pill"],
+    ["উষ্ণ আলো", "উষ্ণ ভেসে ওঠা আগুনের কণা, আরামদায়ক ব্যাকগ্রাউন্ড", "pt-embers"],
+    ["ডেইলি ভ্লগ", "মিনিমাল টাইটেল: 'আমার একটা দিন', নরম সাদা", "title-minimal"],
+  ]],
+  ["খেলা / গেমিং", [
+    ["ছক্কা!", "বড় পপ লেখা: 'ছক্কা!', হলুদ, কনফেটি", "tx-letter-pop"],
+    ["স্কোর", "বড় পপ লেখা: '১৮৫ রান', সবুজ", "tx-letter-pop"],
+    ["খেলোয়াড়ের নাম", "3D লোয়ার থার্ড: 'সাকিব আল হাসান', 'অলরাউন্ডার', সবুজ", "3d-tilt-lower"],
+    ["ম্যাচ ডে", "দোল খাওয়া লেখা: 'ম্যাচ ডে', সবুজ", "3d-swing"],
+    ["গোল!", "Title 'GOAL!' with fireworks", "pt-fireworks-title"],
+    ["গেমিং ইন্ট্রো", "Gaming channel intro, neon pink glow, letter spin", "tx-letter-spin"],
+  ]],
+  ["ট্রানজিশন / ব্যাকগ্রাউন্ড", [
+    ["স্লাইড ট্রানজিশন", "রঙিন ওয়াইপ ট্রানজিশন, বেগুনি", "tr-wipe"],
+    ["বৃত্ত ট্রানজিশন", "Circle transition, cyan", "tr-circle"],
+    ["গ্লো ব্যাকগ্রাউন্ড", "নরম গ্লো ব্যাকগ্রাউন্ড, বেগুনি আর নীল", "bg-glow"],
+    ["বোকেহ ব্যাকগ্রাউন্ড", "বোকেহ আলোর ব্যাকগ্রাউন্ড", "bg-bokeh"],
+    ["দ্রুত চলে যাওয়া লেখা", "মোশন ব্লার সহ দ্রুত উড়ে আসা লেখা: 'দ্রুত গতিতে'", "sh-fly-through"],
+  ]],
+];
 
 /** "Generate with AI": a sentence -> the local AI picks a preset, writes its texts and colour -> preview -> editor. */
 function Generate({ onClose, onOpen }: { onClose: () => void; onOpen: (c: MgComp, presetId: string) => void }) {
@@ -199,10 +293,12 @@ function Generate({ onClose, onOpen }: { onClose: () => void; onOpen: (c: MgComp
   const [res, setRes] = useState<Awaited<ReturnType<typeof Engine.mgGenerate>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const online = !!ai?.online;
-  const go = async () => {
-    if (!prompt.trim() || busy) return;
+  const [group, setGroup] = useState(0);
+  const [style, setStyle] = useState<string | undefined>();   // the style of the idea clicked (until the text is changed)
+  const go = async (text = prompt, preset = style) => {
+    if (!text.trim() || busy) return;
     setBusy(true); setError(null);
-    try { setRes(await Engine.mgGenerate(prompt.trim())); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try { setRes(await Engine.mgGenerate(text.trim(), preset)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
   const start = async () => {
@@ -216,11 +312,17 @@ function Generate({ onClose, onOpen }: { onClose: () => void; onOpen: (c: MgComp
         <div className="flex items-center"><span className="text-lg font-semibold flex-1 flex items-center gap-2"><Sparkles size={18} className="text-violet-400" /> Generate with AI</span>
           <button onClick={onClose} className="p-1 rounded-full hover:bg-chip"><X size={18} /></button></div>
         <p className="text-xs text-muted">Describe the graphic in Bangla or English. The AI on this PC picks the best style, writes the texts and picks a colour; you get normal layers and keyframes you can edit.</p>
-        <textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="যেমন: আমার রান্নার ভিডিওর জন্য একটা টাইটেল, নাম 'মায়ের হাতের রান্না', কমলা রঙে"
+        <textarea rows={3} value={prompt} onChange={(e) => { setPrompt(e.target.value); setStyle(undefined); }} placeholder="যেমন: আমার রান্নার ভিডিওর জন্য একটা টাইটেল, নাম 'মায়ের হাতের রান্না', কমলা রঙে"
           onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) go(); }}
           className="w-full bg-black/25 border border-line rounded-lg p-2 outline-none text-[15px]" maxLength={2000} />
-        {!res && <div className="flex flex-wrap gap-1.5">{IDEAS.map((i) => (
-          <button key={i} onClick={() => setPrompt(i)} className="text-xs px-2.5 py-1 rounded-full bg-chip border border-line hover:brightness-125">{i}</button>))}</div>}
+        <div className="space-y-2">
+          <div className="text-xs text-muted">Ideas: click one and it is made at once{online ? "" : " (start the AI first; for now the click only fills the box)"}</div>
+          <div className="flex flex-wrap gap-1">{IDEA_GROUPS.map(([g], i) => (
+            <button key={g} onClick={() => setGroup(i)} className={`text-xs px-2.5 h-7 rounded-lg ${group === i ? "grad-accent text-white" : "bg-chip hover:brightness-125"}`}>{g}</button>))}</div>
+          <div className={`flex flex-wrap gap-1.5 overflow-y-auto scroll-thin ${res ? "max-h-20" : "max-h-48"}`}>{IDEA_GROUPS[group][1].map(([label, text, preset]) => (
+            <button key={label} title={text} disabled={busy} onClick={() => { setPrompt(text); setStyle(preset); if (online) go(text, preset); }}
+              className={`text-xs px-2.5 py-1 rounded-full border hover:brightness-125 disabled:opacity-50 ${prompt === text ? "bg-violet-500/30 border-violet-400" : "bg-chip border-line"}`}>{label}</button>))}</div>
+        </div>
         {ai && !online && (
           <div className="text-xs rounded-lg border border-dashed border-line px-3 py-2 flex items-center gap-3">
             <span className="flex-1 text-muted">{ai.reason}</span>
@@ -235,7 +337,7 @@ function Generate({ onClose, onOpen }: { onClose: () => void; onOpen: (c: MgComp
           </div>)}
         <div className="flex justify-end gap-2">
           <GhostButton onClick={onClose}>Cancel</GhostButton>
-          <GhostButton onClick={go} disabled={!online || busy || !prompt.trim()}>
+          <GhostButton onClick={() => go()} disabled={!online || busy || !prompt.trim()}>
             {busy ? <><Loader2 size={15} className="animate-spin" /> Generating…</> : <><Sparkles size={15} /> {res ? "Try again" : "Generate"}</>}</GhostButton>
           {res && <PrimaryButton onClick={() => onOpen(res.comp, res.preset)}>Open in the editor</PrimaryButton>}
         </div>

@@ -70,13 +70,16 @@ def build(preset_id: str, texts: list[str], accent: str = "", seconds: float = 0
     return c
 
 
-def generate(prompt: str) -> dict:
+def generate(prompt: str, preset: str | None = None) -> dict:
+    """preset: a style to use (a one-click idea): the AI then only writes its texts, colour and length."""
     prompt = prompt.strip()
     if not prompt:
         raise ValueError("Describe the graphic you want.")
     if runtime.state != "running":
         raise RuntimeError("The AI is not running. Press Start AI (SX AI Assistant or AI Model Manager) first.")
     cat = _catalog()
+    if preset:
+        cat = [p for p in cat if p["id"] == preset] or cat
     lines = "\n".join(f"- {p['id']} · {p['category']} · {p['name']} · fields {p['fields']} · {p['example_texts']} · {p['seconds']}s"
                       for p in cat)
     from sx_engine.ai.assistant import _is_bangla, _is_banglish

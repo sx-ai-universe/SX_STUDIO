@@ -621,6 +621,13 @@ def pt_fireworks(colors=("#F472B6", "#22D3EE", "#FACC15", "#A78BFA"), dur=5.0):
     return comp("Fireworks", lays, dur=dur, bg="#05050F")
 
 
+def pt_fireworks_title(title="মহান বিজয় দিবস", accent="#22C55E", dur=5.0):
+    c = pt_fireworks(colors=(accent, "#EF4444", "#FACC15", "#FFFFFF"), dur=dur)
+    return comp("Fireworks Title", c["layers"] + [
+        text("Title", title, 960, 820, 130, "#FFFFFF", stroke_width=6, stroke_color=accent, effects=glow(accent, 18, 1.0),
+             animator=anim(by="letter", stagger=0.06, duration=0.6, dy=70, scale=0.6, opacity=0, ease="back"))], dur=dur, bg="#05050F")
+
+
 # ---------------- Letter animation, lines that draw on, paths, motion blur ----------------
 def anim(**a) -> dict:
     """A text animator (each letter / word comes in one after another)."""
@@ -737,6 +744,7 @@ BUILTIN = [
     ("3d", "3d-swing", d3_swing),
     ("particles", "pt-confetti", pt_confetti), ("particles", "pt-sparkle", pt_sparkle), ("particles", "pt-snow", pt_snow),
     ("particles", "pt-embers", pt_embers), ("particles", "pt-fireworks", pt_fireworks),
+    ("particles", "pt-fireworks-title", pt_fireworks_title),
     ("text", "tx-letter-rise", tx_letter_rise), ("text", "tx-letter-pop", tx_letter_pop), ("text", "tx-blur-words", tx_blur_words),
     ("text", "tx-letter-spin", tx_letter_spin), ("callouts", "co-draw-arrow", callout_draw_arrow),
     ("callouts", "co-circle-mark", callout_circle_mark), ("callouts", "co-underline", callout_underline),

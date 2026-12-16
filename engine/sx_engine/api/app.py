@@ -254,6 +254,7 @@ class MgComp(BaseModel):
 
 class MgGenerate(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
+    preset: str | None = Field(default=None, max_length=100)
 
 
 class MgPreset(BaseModel):
@@ -856,7 +857,7 @@ def create_app() -> FastAPI:
         """A sentence -> a ready composition (the local AI picks a preset and writes its texts)."""
         from sx_engine.motion import generate as mg_generate_mod
         try:
-            return mg_generate_mod.generate(body.prompt)
+            return mg_generate_mod.generate(body.prompt, body.preset)
         except RuntimeError as e:
             raise HTTPException(409, str(e)) from e
         except ValueError as e:
