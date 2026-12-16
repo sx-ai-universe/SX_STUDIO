@@ -324,3 +324,20 @@ def test_every_category_built_so_far_has_presets():
     have = {p["category"] for p in P.builtin()}
     for cid, _, phase in P.CATEGORIES:
         assert (cid in have) == (phase == 1), cid
+
+
+def test_assistant_answers_boss_questions_from_creator_file():
+    from sx_engine.ai import assistant as a
+
+    def ask(q, prev=None):
+        h = ([{"role": "user", "content": "x"}, {"role": "assistant", "content": prev}] if prev else []) + [{"role": "user", "content": q}]
+        return a._boss_answer(h, a._is_bangla(q) or a._is_banglish(q))
+
+    assert ask("Who is your boss?") == "My boss is Najmus Sakib, the founder and creator of SX Studio."
+    assert "নাজমুস সাকিব" in ask("tomar boss ke")
+    assert "01770017818" in ask("Give me your boss's phone number")
+    assert "sxai.universe@gmail.com" in ask("তোমার বসের জিমেইল দাও")
+    addr = ask("tar address daw", "My boss is Najmus Sakib, the founder and creator of SX Studio.")
+    assert "অ্যাপে দেওয়া নেই" in addr and "facebook.com/sakibxplorexofficial" in addr
+    assert ask("caption banate chai") is None and ask("How do I export a video?") is None
+    assert a._is_banglish("tomar boss ki kore") and not a._is_banglish("make a project called test")
