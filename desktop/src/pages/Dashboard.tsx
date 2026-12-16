@@ -66,12 +66,13 @@ function CreativeGrowth() {
   );
 }
 
-/** Growth multiplier of each day: 1.00x = no work yet in this range; every project action adds to it,
- *  measured against the first working day (so that day reaches 2.00x). Real project actions only. */
+/** Growth of each day on its own: 1.00x = no work that day; a day with the usual amount of work
+ *  (the average of the working days in this range) is 2.00x; twice that is 3.00x, and so on.
+ *  So the line drops on a day off and climbs higher on a day with more work than usual. Real project actions only. */
 function growthOf(data: DayCount[]): number[] {
-  const base = data.find((d) => d.count > 0)?.count ?? 0;
-  let cum = 0;
-  return data.map((d) => { cum += d.count; return base ? 1 + cum / base : 1; });
+  const worked = data.filter((d) => d.count > 0);
+  const avg = worked.length ? worked.reduce((a, d) => a + d.count, 0) / worked.length : 0;
+  return data.map((d) => (avg ? 1 + d.count / avg : 1));
 }
 
 /** Monotone cubic path through the points (smooth, never swings above or below the data). */
