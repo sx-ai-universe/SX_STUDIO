@@ -24,7 +24,7 @@ function Ring({ g, value, detail }: { g: Gauge; value: number | null; detail: st
   const hot = v >= 90;
   return (
     <div className="flex flex-col items-center">
-      <div className="relative w-[150px] h-[150px]">
+      <div className="relative w-[130px] h-[130px]">
         <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
           <defs>
             <linearGradient id={`ring-${g.key}`} x1="0" y1="0" x2="1" y2="1">
@@ -61,9 +61,9 @@ function Wave({ history }: { history: SystemStats[] }) {
     const x0 = W - (vals.length - 1) * step;
     return vals.map((v, i) => `${i ? "L" : "M"}${(x0 + i * step).toFixed(1)},${(H - ((v ?? 0) / 100) * (H - 4) - 2).toFixed(1)}`).join(" ");
   };
-  if (history.length < 2) return <div className="flex-1 min-h-[90px]" />;
+  if (history.length < 2) return <div className="flex-1 min-h-[50px]" />;
   return (
-    <div className="relative flex-1 min-h-[90px]">
+    <div className="relative flex-1 min-h-[50px]">
     <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 w-full h-full" preserveAspectRatio="none">
       {[25, 50, 75].map((y) => <line key={y} x1="0" x2={W} y1={H - (y / 100) * H} y2={H - (y / 100) * H} stroke="currentColor" strokeOpacity=".07" />)}
       {GAUGES.map((g) => (
@@ -85,7 +85,7 @@ export function SystemPulse() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 justify-items-center">
         {GAUGES.map((g) => <Ring key={g.key} g={g} value={latest ? g.value(latest) : null} detail={latest ? g.detail(latest) : "…"} />)}
       </div>
-      <div className="mt-4 flex-1 flex flex-col rounded-2xl bg-chip px-3 pt-2 pb-1">
+      <div className="mt-3 flex-1 flex flex-col rounded-2xl bg-chip px-3 pt-2 pb-1">
         <div className="flex items-center justify-between text-xs text-muted mb-1">
           <span>Last 60 seconds</span>
           <span className="flex gap-3">{GAUGES.map((g) => <span key={g.key} className="flex items-center gap-1"><i className="w-2.5 h-0.5 rounded" style={{ background: g.from }} />{g.label}</span>)}</span>
@@ -136,7 +136,7 @@ export function StudioCube() {
 
   return (
     <Panel className="h-full flex flex-col" title="Studio Cube" action={<span className="text-xs text-muted bg-chip rounded-full px-3 py-1.5">Drag to spin · click a face</span>}>
-      <div className="relative flex-1 min-h-[280px] select-none overflow-hidden rounded-2xl touch-none cursor-grab active:cursor-grabbing"
+      <div className="relative flex-1 min-h-[220px] select-none overflow-hidden rounded-2xl touch-none cursor-grab active:cursor-grabbing"
         style={{ perspective: "900px", background: "radial-gradient(ellipse at 50% 85%, rgba(168,85,247,.35), transparent 60%)" }}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
         onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, moved: 0 }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
