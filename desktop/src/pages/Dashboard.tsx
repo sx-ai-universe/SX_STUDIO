@@ -3,7 +3,7 @@ import { ArrowRight, Database, Film, FolderOpen, Layers, Maximize, MoreHorizonta
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SxHero3D } from "../components/SxHero3D";
 import { StudioCube, SystemPulse } from "./DashboardExtras";
-import { EmptyState, ErrorNote, GhostButton, Panel, PrimaryButton, timeAgo } from "../components/ui";
+import { ErrorNote, GhostButton, Panel, PrimaryButton, timeAgo } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { Engine, type DayCount, type Project } from "../services/engine";
 import { useApp } from "../stores/app";
@@ -303,8 +303,15 @@ function RecentProjects() {
       </button>}>
       {error ? <ErrorNote message={error} /> : loading ? <p className="text-sm text-muted">Loading…</p> :
         !data?.length ? (
-          <EmptyState icon={<FolderOpen size={32} />} title="No projects yet" text="Your projects will appear here."
-            action={<PrimaryButton onClick={() => setNewProjectOpen(true)}><Plus size={16} /> New Project</PrimaryButton>} />
+          // compact, so the button always stays inside the card even when the row is short
+          <div className="flex-1 min-h-0 flex items-center justify-center gap-4 flex-wrap text-center">
+            <FolderOpen size={28} className="text-faint shrink-0" />
+            <div className="text-left">
+              <div className="font-semibold">No projects yet</div>
+              <div className="text-sm text-muted">Your projects will appear here.</div>
+            </div>
+            <PrimaryButton onClick={() => setNewProjectOpen(true)}><Plus size={16} /> New Project</PrimaryButton>
+          </div>
         ) : (
           <ul className="flex-1 min-h-0 overflow-y-auto scroll-thin pr-1 divide-y divide-[var(--panel-border)]">
             {data.map((p) => <ProjectRow key={p.id} p={p} />)}
