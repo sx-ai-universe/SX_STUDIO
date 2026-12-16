@@ -1,7 +1,7 @@
 {
   "name": "sx-studio",
   "productName": "SX Studio",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "SX Studio — AI Creative Studio",
   "private": true,
   "main": "electron/main.cjs",
@@ -11,9 +11,10 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
     "start": "electron .",
-    "dist": "npm run build && electron-builder --win nsis"
+    "dist": "npm run build && electron-builder --win nsis --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "framer-motion": "^11.18.2",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
@@ -77,6 +78,14 @@
       "artifactName": "SX-Studio-Setup-${version}.exe",
       "deleteAppDataOnUninstall": false
     },
-    "compression": "normal"
+    "compression": "normal",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "sx-ai-universe",
+        "repo": "SX_STUDIO",
+        "releaseType": "release"
+      }
+    ]
   }
 }

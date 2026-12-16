@@ -196,6 +196,39 @@ async function startEngine() {
   engine.error = "SX Engine did not start within 20 seconds.";
 }
 
+// ---------------- Auto-update (installed app only) ----------------
+// New versions are published on GitHub Releases (scripts/packaging/publish-release.ps1). The app checks at start
+// and every 6 hours, asks before downloading, downloads only the changed parts, then asks to restart.
+let updateBusy = false;
+function setupAutoUpdate() {
+  if (isDev) return;
+  let autoUpdater;
+  try { ({ autoUpdater } = require("electron-updater")); } catch (e) { console.warn("updater missing", e.message); return; }
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on("update-available", async (info) => {
+    if (updateBusy) return;
+    updateBusy = true;
+    const a = await dialog.showMessageBox(mainWindow, { type: "info", buttons: ["Download update", "Later"], defaultId: 0, cancelId: 1,
+      title: "SX Studio update", message: `SX Studio ${info.version} is available`,
+      detail: `You have ${app.getVersion()}. Your projects, fonts and AI models stay as they are.` });
+    if (a.response === 0) autoUpdater.downloadUpdate().catch((e) => { updateBusy = false; console.warn("update download failed", e.message); });
+    else updateBusy = false;
+  });
+  autoUpdater.on("download-progress", (p) => { if (mainWindow) mainWindow.setProgressBar(p.percent / 100); });
+  autoUpdater.on("update-downloaded", async (info) => {
+    if (mainWindow) mainWindow.setProgressBar(-1);
+    const a = await dialog.showMessageBox(mainWindow, { type: "info", buttons: ["Restart now", "When I close SX Studio"], defaultId: 0, cancelId: 1,
+      title: "SX Studio update", message: `SX Studio ${info.version} is ready to install`,
+      detail: "Restart now to finish, or it installs by itself the next time you close SX Studio." });
+    if (a.response === 0) { stopEngine(); setTimeout(() => autoUpdater.quitAndInstall(false, true), 1500); }
+  });
+  autoUpdater.on("error", (e) => { updateBusy = false; if (mainWindow) mainWindow.setProgressBar(-1); console.warn("update check failed", e && e.message); });
+  const check = () => { if (!updateBusy) autoUpdater.checkForUpdates().catch(() => { /* offline: try again later */ }); };
+  setTimeout(check, 15000);
+  setInterval(check, 6 * 60 * 60 * 1000);
+}
+
 function stopEngine() {
   if (!engineProc) return;
   engine.status = "stopping";
@@ -299,6 +332,7 @@ else {
     cleanOldCaches();
     createWindow();
     await startEngine();
+    setupAutoUpdate();
   });
   app.on("window-all-closed", () => { stopEngine(); app.quit(); });
   app.on("before-quit", stopEngine);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.4
+- Auto-update: the installed app checks GitHub Releases at start and every 6 hours, asks before downloading, downloads only the changed parts and asks to restart. Projects, fonts and AI models stay as they are.
+- scripts/packaging/publish-release.ps1 publishes a built installer to GitHub Releases.
+
 ## 0.7.3 — 2026-12-16 (font backup and restore)
 - Windows installer (Phase 12): scripts/packaging/build-exe.ps1 builds release/SX-Studio-Setup-<version>.exe — the engine packed with PyInstaller (incl. NVIDIA CUDA DLLs for GPU captions), FFmpeg and fonts inside; you choose the install folder; it opens maximized and asks where to keep all its files.
 - Your files always go to their own "SX Studio Data" folder, never inside the app's install folder, and the choice is also remembered in AppData, so uninstalling and reinstalling finds your projects, fonts and AI models again. A file still in use on the old drive no longer stops the move.
