@@ -18,6 +18,11 @@ type AppState = {
   newProjectOpen: boolean;
   searchOpen: boolean;
   go: (p: PageId) => void;
+  /** Pages visited before / after the current one (Back and Forward, like a web browser). */
+  backStack: PageId[];
+  fwdStack: PageId[];
+  goBack: () => void;
+  goForward: () => void;
   toggleTheme: () => void;
   toggleSidebar: () => void;
   toggleAiPanel: () => void;
@@ -47,7 +52,19 @@ export const useApp = create<AppState>()(
       dataVersion: 0,
       newProjectOpen: false,
       searchOpen: false,
-      go: (page) => set({ page }),
+      backStack: [],
+      fwdStack: [],
+      go: (page) => set((s) => (page === s.page ? {} : { page, backStack: [...s.backStack, s.page].slice(-50), fwdStack: [] })),
+      goBack: () => set((s) => {
+        if (!s.backStack.length) return {};
+        const page = s.backStack[s.backStack.length - 1];
+        return { page, backStack: s.backStack.slice(0, -1), fwdStack: [s.page, ...s.fwdStack].slice(0, 50) };
+      }),
+      goForward: () => set((s) => {
+        if (!s.fwdStack.length) return {};
+        const [page, ...rest] = s.fwdStack;
+        return { page, fwdStack: rest, backStack: [...s.backStack, s.page].slice(-50) };
+      }),
       toggleTheme: () => set((s) => ({ theme: s.theme === "dark" ? "light" : "dark" })),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       toggleAiPanel: () => set((s) => ({ aiPanelOpen: !s.aiPanelOpen })),

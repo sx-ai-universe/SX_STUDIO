@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, Home, Moon, RotateCw, Search, Sun } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bell, ChevronDown, Home, Moon, RotateCw, Search, Sun } from "lucide-react";
 import profilePhoto from "../assets/profile.png";
 import { useT } from "../i18n";
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +18,22 @@ export function TopBar() {
   const t = useT();
   const { lang, setLang } = useApp();
   const { page, go, theme, toggleTheme, userName, notices, markNoticesRead, clearNotices, setSearchOpen } = useApp();
+  const { backStack, fwdStack, goBack, goForward } = useApp();
+  // Alt+Left / Alt+Right and the mouse's side buttons move Back / Forward, like a web browser.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.shiftKey) return;
+      if (e.key === "ArrowLeft") { e.preventDefault(); goBack(); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); goForward(); }
+    };
+    const mouse = (e: MouseEvent) => {
+      if (e.button === 3) { e.preventDefault(); goBack(); }
+      else if (e.button === 4) { e.preventDefault(); goForward(); }
+    };
+    window.addEventListener("keydown", key);
+    window.addEventListener("mouseup", mouse);
+    return () => { window.removeEventListener("keydown", key); window.removeEventListener("mouseup", mouse); };
+  }, [goBack, goForward]);
   const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const bellRef = useClickAway(() => setBellOpen(false));
@@ -38,6 +54,12 @@ export function TopBar() {
         style={{ background: "linear-gradient(135deg,#3b82f6,#6366f1)" }}>
         <Home size={20} />
       </button>
+      <div className="glass !rounded-full flex items-center p-1">
+        <button onClick={goBack} disabled={!backStack.length} title="Back to the previous tool (Alt+←)"
+          className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><ArrowLeft size={19} /></button>
+        <button onClick={goForward} disabled={!fwdStack.length} title="Forward again (Alt+→)"
+          className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><ArrowRight size={19} /></button>
+      </div>
       <nav className="glass !rounded-full flex items-center p-1">
         {tab("projects", t("Projects"))}
         {tab("templates", t("Templates"))}
