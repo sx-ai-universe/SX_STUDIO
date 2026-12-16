@@ -18,7 +18,16 @@ export function NewProjectDialog() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { if (newProjectOpen) { setName(""); setType("video_editing"); setError(null); } }, [newProjectOpen]);
+  useEffect(() => {
+    if (!newProjectOpen) return;
+    setName(""); setType("video_editing"); setError(null);
+    // suggest the next free number: Project 1, Project 2, Project 3 …
+    Engine.projects(500).then((ps) => {
+      const used = ps.map((p) => /^Project (\d+)$/i.exec(p.name.trim())?.[1]).filter(Boolean).map(Number);
+      const n = used.length ? Math.max(...used) + 1 : ps.length + 1;
+      setName((cur) => cur || `Project ${n}`);
+    }).catch(() => setName((cur) => cur || "Project 1"));
+  }, [newProjectOpen]);
 
   const create = async () => {
     setBusy(true);

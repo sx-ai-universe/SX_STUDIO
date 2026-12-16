@@ -81,7 +81,8 @@ export function ErrorNote({ message }: { message: string }) {
 }
 
 export function timeAgo(iso: string): string {
-  const d = new Date(iso);
+  // The engine stores UTC; SQLite drops the zone, so a bare timestamp must be read as UTC, not local time.
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
   const s = (Date.now() - d.getTime()) / 1000;
   if (s < 60) return "Just now";
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;

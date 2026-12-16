@@ -88,6 +88,7 @@ class Settings:
         "http://127.0.0.1:5173",
         "http://localhost:5173",
         "null",  # Electron loading file:// in the packaged app
+        "file://",  # what Chromium sends as the WebSocket Origin from a file:// page
     )
 
     @property

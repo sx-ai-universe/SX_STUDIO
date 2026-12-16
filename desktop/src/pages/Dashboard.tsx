@@ -297,7 +297,7 @@ function RecentProjects() {
   const { go, setNewProjectOpen } = useApp();
   const { data, error, loading } = useEngineData(() => Engine.projects(3));
   return (
-    <Panel className="h-full" title={t("Recent Projects")} action={
+    <Panel className="h-full flex flex-col" title={t("Recent Projects")} action={
       <button onClick={() => go("projects")} className="text-sm bg-chip rounded-full px-3 py-1.5 flex items-center gap-1 hover:brightness-125">
         {t("View All")} <ArrowRight size={14} />
       </button>}>
@@ -306,7 +306,7 @@ function RecentProjects() {
           <EmptyState icon={<FolderOpen size={32} />} title="No projects yet" text="Your projects will appear here."
             action={<PrimaryButton onClick={() => setNewProjectOpen(true)}><Plus size={16} /> New Project</PrimaryButton>} />
         ) : (
-          <ul className="divide-y divide-[var(--panel-border)]">
+          <ul className="flex-1 min-h-0 overflow-y-auto scroll-thin pr-1 divide-y divide-[var(--panel-border)]">
             {data.map((p) => <ProjectRow key={p.id} p={p} />)}
           </ul>
         )}
