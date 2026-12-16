@@ -1,12 +1,13 @@
 /* Motion Graphics Studio maths for the live preview. Mirrors engine/sx_engine/motion/comp.py line for line
    (easing, keyframes, render scale, layer placement), so the preview is what the export draws. Text and images are
    drawn by the engine (HarfBuzz shaping for Bangla) and only placed here. */
-import type { MgComp, MgEase, MgKey, MgLayer } from "../../services/engine";
+import type { MgComp, MgCounter, MgEase, MgKey, MgLayer } from "../../services/engine";
 
 export const EASES: [MgEase, string][] = [["linear", "Linear"], ["in", "Ease in"], ["out", "Ease out"], ["in_out", "Ease in-out"],
   ["hold", "Hold"], ["bezier", "Cubic Bezier"]];
 export const TRANSFORM_PROPS = ["x", "y", "scale_x", "scale_y", "rotation", "opacity", "skew_x", "blur", "reveal"] as const;
-export type Prop = (typeof TRANSFORM_PROPS)[number] | "w" | "h" | "color";
+export type Prop = (typeof TRANSFORM_PROPS)[number] | "w" | "h" | "color" | "sweep" | "count";
+export const BUILTIN_IMAGES: [string, string][] = [["builtin:sx-logo", "SX logo (sample)"]];
 
 const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
 
@@ -50,6 +51,8 @@ export function segment(keys: MgKey[], t: number): [MgKey, MgKey, number] {
 export function baseValue(l: MgLayer, p: Prop): number | string {
   if (p === "w" || p === "h") return l.shape![p];
   if (p === "color") return (l.shape ?? l.text)!.color;
+  if (p === "sweep") return l.shape!.sweep ?? 360;
+  if (p === "count") return l.text!.counter!.value;
   return l.transform[p];
 }
 
@@ -62,6 +65,20 @@ export function valueAt(l: MgLayer, p: Prop, t: number): number | string {
 }
 export const num = (l: MgLayer, p: Prop, t: number) => valueAt(l, p, t) as number;
 
+const BN = "০১২৩৪৫৬৭৮৯";
+/** The counter's number as shown (same steps as the engine: rounded half up, 1,234 grouping, Bangla digits). */
+export function counterText(c: MgCounter, v: number): string {
+  const d = c.decimals, n = Math.floor(Math.abs(v) * 10 ** d + 0.5);
+  let whole = String(Math.floor(n / 10 ** d));
+  const frac = d ? String(n % 10 ** d).padStart(d, "0") : "";
+  if (c.group) whole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  let s = (v < 0 && n ? "-" : "") + whole + (d ? "." + frac : "");
+  if (c.bengali) s = s.replace(/[0-9]/g, (x) => BN[+x]);
+  return c.prefix + s + c.suffix;
+}
+/** The text a text layer shows at t (a counter's number, or its own text). */
+export const textAt = (l: MgLayer, t: number) => (l.text!.counter ? counterText(l.text!.counter, num(l, "count", t)) : l.text!.text);
+
 export function renderScale(l: MgLayer): number {
   const vals = [Math.abs(l.transform.scale_x), Math.abs(l.transform.scale_y)];
   for (const p of ["scale_x", "scale_y"]) for (const k of l.keys[p] ?? []) vals.push(Math.abs(k.v as number));
@@ -69,10 +86,17 @@ export function renderScale(l: MgLayer): number {
 }
 
 /** What a text/image picture depends on (colour aside): when this changes, the engine draws it again. */
-export function pictureKey(l: MgLayer, color?: string): string {
+export function pictureKey(l: MgLayer, color?: string, text?: string): string {
   if (l.type === "image") return `img|${l.image?.asset_id}`;
-  const { color: base, ...rest } = l.text!;
+  const { color: base, counter, ...rest } = l.text!;
+  if (counter) rest.text = text ?? counterText(counter, counter.value);
   return `txt|${JSON.stringify(rest)}|${renderScale(l)}|${color ?? base}`;
+}
+/** The texts a counter shows over its time on screen (one per frame, without repeats; at most `max`). */
+export function counterTexts(l: MgLayer, fps: number, max = 400): string[] {
+  const s = new Set<string>();
+  for (let f = Math.floor(l.start * fps); f <= Math.ceil(l.end * fps) && s.size < max; f++) s.add(textAt(l, Math.min(l.end, f / fps)));
+  return [...s];
 }
 /** The colours a text layer is drawn in (its own, or each colour key). */
 export function pictureColors(l: MgLayer): string[] {
@@ -83,6 +107,11 @@ export function pictureColors(l: MgLayer): string[] {
 
 export type Pic = { img: CanvasImageSource; w: number; h: number; scale: number };
 export type Pics = Map<string, Pic>;
+
+function arcAngles(l: MgLayer, t: number): [number, number] {
+  const a0 = ((l.shape!.start_angle ?? -90) * Math.PI) / 180;
+  return [a0, a0 + (num(l, "sweep", t) * Math.PI) / 180];
+}
 
 function shapePath(ctx: CanvasRenderingContext2D, l: MgLayer, W: number, H: number) {
   const s = l.shape!, sw = s.stroke_width;
@@ -103,7 +132,8 @@ function revealClip(ctx: CanvasRenderingContext2D, r: number, dir: MgLayer["reve
   ctx.clip();
 }
 
-let blendCanvas: HTMLCanvasElement | null = null;
+let blendCanvas: HTMLCanvasElement | null = null, baseCanvas: HTMLCanvasElement | null = null, clipCanvas: HTMLCanvasElement | null = null;
+const lastCounter = new Map<string, Pic>();
 
 /** Draws frame t of the composition; `scale` = canvas pixels per composition pixel. Returns layers still loading. */
 export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number, scale: number, pics: Pics,
@@ -112,19 +142,51 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); }
-  let waiting = 0;
-  for (const l of comp.layers) {
-    if (l.hidden || !(l.start <= t && t < l.end)) continue;
+  let waiting = 0, hasBase = false;
+  const Wc = ctx.canvas.width, Hc = ctx.canvas.height;
+  const off = (c: HTMLCanvasElement | null) => {
+    const o = c ?? document.createElement("canvas");
+    if (o.width !== Wc || o.height !== Hc) { o.width = Wc; o.height = Hc; }
+    const x = o.getContext("2d")!; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, Wc, Hc);
+    return o;
+  };
+  comp.layers.forEach((l, i) => {
+    const clipNext = !!comp.layers[i + 1]?.clip;
+    if (!l.clip) {
+      // an ordinary layer: drawn on its own first when layers above are clipped to it (they show only on it)
+      if (!clipNext) { hasBase = false; const r = drawLayer(ctx, l); if (r === "wait") waiting++; return; }
+      baseCanvas = off(baseCanvas);
+      const r = drawLayer(baseCanvas.getContext("2d")!, l);
+      if (r === "wait") waiting++;
+      hasBase = r === "drawn";
+      if (hasBase) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(baseCanvas, 0, 0); }
+      return;
+    }
+    if (!hasBase) return;
+    clipCanvas = off(clipCanvas);
+    const cx = clipCanvas.getContext("2d")!;
+    const r = drawLayer(cx, l);
+    if (r === "wait") waiting++;
+    if (r !== "drawn") return;
+    cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalCompositeOperation = "destination-in"; cx.drawImage(baseCanvas!, 0, 0);
+    cx.globalCompositeOperation = "source-over";
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(clipCanvas, 0, 0);
+  });
+  return waiting;
+
+  function drawLayer(ctx: CanvasRenderingContext2D, l: MgLayer): "drawn" | "none" | "wait" {
+    if (l.hidden || !(l.start <= t && t < l.end)) return "none";
     const op = num(l, "opacity", t), sx = num(l, "scale_x", t), sy = num(l, "scale_y", t), rv = num(l, "reveal", t);
-    if (op <= 0.001 || Math.abs(sx) < 1e-4 || Math.abs(sy) < 1e-4 || rv <= 0) continue;
+    if (op <= 0.001 || Math.abs(sx) < 1e-4 || Math.abs(sy) < 1e-4 || rv <= 0) return "none";
     let W: number, H: number, k = 1, pic: CanvasImageSource | null = null;
     if (l.type === "shape") { W = Math.max(1, Math.ceil(num(l, "w", t))); H = Math.max(1, Math.ceil(num(l, "h", t))); }
     else {
       let p: Pic | undefined;
       const ks = l.type === "text" ? l.keys.color : undefined;
+      const txt = l.text?.counter ? textAt(l, t) : undefined;
       if (ks?.length) {
         const [a, b, u] = segment(ks, t);
-        const pa = pics.get(pictureKey(l, a.v as string)), pb = pics.get(pictureKey(l, b.v as string));
+        const pa = pics.get(pictureKey(l, a.v as string, txt)), pb = pics.get(pictureKey(l, b.v as string, txt));
         if (pa && (a === b || u <= 0)) p = pa;
         else if (pb && u >= 1) p = pb;
         else if (pa && pb) { // the two key colours blended over the same shapes: exact colour mix (as the engine)
@@ -135,8 +197,10 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
           b2.globalCompositeOperation = "source-atop"; b2.globalAlpha = u; b2.drawImage(pb.img, 0, 0);
           p = { ...pa, img: blendCanvas };
         }
-      } else p = pics.get(pictureKey(l));
-      if (!p) { waiting++; continue; }
+      } else p = pics.get(pictureKey(l, undefined, txt));
+      if (!p && txt !== undefined) p = lastCounter.get(l.id);   // a counter number still loading: keep the last one
+      if (!p) return "wait";
+      if (txt !== undefined) lastCounter.set(l.id, p);
       pic = p.img; W = p.w; H = p.h; k = p.scale;
     }
     const rot = (num(l, "rotation", t) * Math.PI) / 180, skew = Math.tan((num(l, "skew_x", t) * Math.PI) / 180);
@@ -153,15 +217,28 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
     ctx.filter = blur > 0.05 ? `blur(${blur}px)` : "none";
     ctx.imageSmoothingQuality = "high";
     if (pic) ctx.drawImage(pic, 0, 0, W, H);
-    else {
+    else if (l.shape!.kind === "arc") {
+      const s = l.shape!, sw = s.stroke_width, [a0, a1] = arcAngles(l, t), full = Math.abs(a1 - a0) >= Math.PI * 2 - 1e-4;
+      if (Math.abs(a1 - a0) > 0.0008) {
+        if (s.fill) {
+          ctx.beginPath(); if (!full) ctx.moveTo(W / 2, H / 2);
+          ctx.ellipse(W / 2, H / 2, W / 2, H / 2, 0, a0, a1, a1 < a0); ctx.closePath();
+          ctx.fillStyle = valueAt(l, "color", t) as string; ctx.fill();
+        }
+        if (sw > 0) {
+          ctx.beginPath(); ctx.ellipse(W / 2, H / 2, Math.max(0, W / 2 - sw / 2), Math.max(0, H / 2 - sw / 2), 0, a0, a1, a1 < a0);
+          ctx.lineWidth = sw; ctx.strokeStyle = s.stroke_color; ctx.lineCap = full ? "butt" : "round"; ctx.stroke();
+        }
+      }
+    } else {
       const s = l.shape!;
       shapePath(ctx, l, W, H);
       if (s.fill) { ctx.fillStyle = valueAt(l, "color", t) as string; ctx.fill(); }
       if (s.stroke_width > 0) { ctx.lineWidth = s.stroke_width; ctx.strokeStyle = s.stroke_color; ctx.lineJoin = "round"; ctx.stroke(); }
     }
     ctx.restore();
+    return "drawn";
   }
-  return waiting;
 }
 
 /** The layer's corners on the composition (for hit-testing and the selection box). */
@@ -169,7 +246,8 @@ export function layerCorners(l: MgLayer, t: number, pics: Pics): [number, number
   let W: number, H: number, k = 1;
   if (l.type === "shape") { W = num(l, "w", t); H = num(l, "h", t); }
   else {
-    const p = pics.get(pictureKey(l, l.type === "text" ? (l.keys.color?.[0]?.v as string | undefined) : undefined));
+    const p = pics.get(pictureKey(l, l.type === "text" ? (l.keys.color?.[0]?.v as string | undefined) : undefined,
+      l.text?.counter ? textAt(l, t) : undefined)) ?? (l.text?.counter ? lastCounter.get(l.id) : undefined);
     if (!p) return null;
     W = p.w; H = p.h; k = p.scale;
   }

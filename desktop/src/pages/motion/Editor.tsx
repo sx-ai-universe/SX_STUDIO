@@ -1,12 +1,13 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Circle, Copy, Diamond, Download, Eye, EyeOff, Image as ImageIcon, Pause, Play,
+import { ArrowLeft, ChevronDown, ChevronUp, Circle, CircleDashed, Copy, Hash, Diamond, Download, Eye, EyeOff, Image as ImageIcon, Pause, Play,
   Redo2, Repeat, Save, ScanEye, SkipBack, SkipForward, Square, StepBack, StepForward, Trash2, Triangle, Type, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
-import { Engine, mgFrame, type MgComp, type MgEase, type MgLayer } from "../../services/engine";
+import { Engine, mgFrame, type MgComp, type MgEase, type MgLayer, type MgShape } from "../../services/engine";
 import { useApp } from "../../stores/app";
 import { ExportDialog } from "./ExportDialog";
-import { drawFrame, EASES, fmtTime, inside, keyAt, keyTimes, layerCorners, moveKeys, newId, num, removeKeysAt, setValue,
+import { GraphEditor } from "./GraphEditor";
+import { BUILTIN_IMAGES, drawFrame, EASES, fmtTime, inside, keyAt, keyTimes, layerCorners, moveKeys, newId, num, removeKeysAt, setValue,
   toggleKey, valueAt, type Prop } from "./model";
 import { usePictures } from "./pictures";
 import { Timeline } from "./Timeline";
@@ -14,8 +15,9 @@ import { Timeline } from "./Timeline";
 const SIZES: [string, number, number][] = [["1920×1080 · 16:9", 1920, 1080], ["1080×1920 · 9:16 Reels", 1080, 1920],
   ["1080×1080 · 1:1", 1080, 1080], ["1080×1350 · 4:5", 1080, 1350], ["3840×2160 · 4K", 3840, 2160]];
 const FPS = [24, 25, 30, 50, 60];
-const CATS: [string, string][] = [["titles", "Animated Titles"], ["lower_thirds", "Lower Thirds"], ["callouts", "Callouts & Annotations"],
-  ["social", "Social Media Graphics"], ["custom", "My presets"]];
+const CATS: [string, string][] = [["custom", "My presets"], ["titles", "Animated Titles"], ["lower_thirds", "Lower Thirds"],
+  ["callouts", "Callouts & Annotations"], ["social", "Social Media Graphics"], ["infographics", "Infographics"], ["logo", "Logo Animation"],
+  ["shapes", "Shape Animation"], ["transitions", "Motion Transitions"], ["backgrounds", "Animated Backgrounds"], ["text", "Text Animation"]];
 const inp = "bg-black/25 border border-line rounded-lg px-2 h-8 outline-none text-sm min-w-0";
 
 export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | null; onBack: () => void }) {
@@ -129,15 +131,19 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
   };
 
   // ---------------- layers ----------------
-  const addLayer = (type: MgLayer["type"], kind?: "rect" | "ellipse" | "triangle") => {
-    const base: MgLayer = { id: newId(), name: type === "text" ? "Text" : type === "image" ? "Image" : kind === "ellipse" ? "Circle" : kind === "triangle" ? "Triangle" : "Box",
+  const addLayer = (type: MgLayer["type"], kind?: MgShape["kind"], counter = false) => {
+    const base: MgLayer = { id: newId(), name: counter ? "Counter" : type === "text" ? "Text" : type === "image" ? "Image" : kind === "ellipse" ? "Circle" : kind === "triangle" ? "Triangle" : kind === "arc" ? "Ring" : "Box",
       type, start: 0, end: comp.duration, hidden: false, reveal_dir: "left", keys: {},
       transform: { x: comp.width / 2, y: comp.height / 2, scale_x: 1, scale_y: 1, rotation: 0, opacity: 1, anchor_x: 0.5, anchor_y: 0.5, skew_x: 0, blur: 0, reveal: 1 } };
     const font = comp.layers.find((x) => x.text?.font_id)?.text?.font_id ?? fonts.find((f) => f.family === "Noto Sans Bengali" && f.style === "Regular")?.id ?? fonts[0]?.id ?? null;
     if (type === "text") base.text = { text: "নতুন লেখা", font_id: font, size: 96, color: "#FFFFFF", stroke_width: 0, stroke_color: "#000000",
-      shadow_opacity: 0.4, shadow_blur: 10, shadow_dx: 0, shadow_dy: 4, letter_spacing: 0, line_spacing: 1.2, align: "center", max_width: 0 };
-    if (type === "shape") base.shape = { kind: kind ?? "rect", w: kind === "rect" ? 500 : 240, h: 240, radius: kind === "rect" ? 24 : 0, color: "#7C3AED", fill: true, stroke_width: 0, stroke_color: "#FFFFFF" };
-    if (type === "image") { if (!images.length) { notify("Import a PNG or JPG in Assets first, then add it as an image layer.", "info"); return; } base.image = { asset_id: images[0].id }; }
+      shadow_opacity: 0.4, shadow_blur: 10, shadow_dx: 0, shadow_dy: 4, letter_spacing: 0, line_spacing: 1.2, align: "center", max_width: 0,
+      counter: counter ? { value: 100, decimals: 0, prefix: "", suffix: "%", bengali: true, group: true } : null };
+    if (counter) base.keys = { count: [{ t: Math.min(t, comp.duration - 0.1), v: 0, ease: "out" }, { t: Math.min(comp.duration, t + 1.5), v: 100, ease: "linear" }] };
+    if (type === "shape") base.shape = kind === "arc"
+      ? { kind, w: 300, h: 300, radius: 0, color: "#7C3AED", fill: false, stroke_width: 24, stroke_color: "#22D3EE", start_angle: -90, sweep: 270 }
+      : { kind: kind ?? "rect", w: kind === "rect" ? 500 : 240, h: 240, radius: kind === "rect" ? 24 : 0, color: "#7C3AED", fill: true, stroke_width: 0, stroke_color: "#FFFFFF" };
+    if (type === "image") base.image = { asset_id: images[0]?.id ?? BUILTIN_IMAGES[0][0] };   // your own image, or the sample logo
     change({ ...comp, layers: [...comp.layers, base] }); setSel(base.id);
   };
   const moveLayer = (lid: string, dir: 1 | -1) => {
@@ -211,8 +217,9 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
         {/* layers */}
         <div className="glass w-60 shrink-0 p-3 flex flex-col min-h-0">
           <div className="text-sm font-semibold mb-2">Layers</div>
-          <div className="grid grid-cols-5 gap-1 mb-2">
-            {([["Text", () => addLayer("text"), Type], ["Box", () => addLayer("shape", "rect"), Square], ["Circle", () => addLayer("shape", "ellipse"), Circle],
+          <div className="grid grid-cols-7 gap-1 mb-2">
+            {([["Text", () => addLayer("text"), Type], ["Counting number", () => addLayer("text", undefined, true), Hash], ["Box", () => addLayer("shape", "rect"), Square],
+              ["Circle", () => addLayer("shape", "ellipse"), Circle], ["Ring / arc / pie", () => addLayer("shape", "arc"), CircleDashed],
               ["Triangle / arrow head", () => addLayer("shape", "triangle"), Triangle], ["Image or logo", () => addLayer("image"), ImageIcon]] as const).map(([label, fn, Icon]) => (
               <button key={label} title={`Add ${label.toLowerCase()}`} onClick={fn} className="h-9 rounded-lg bg-chip hover:brightness-125 grid place-items-center"><Icon size={16} /></button>
             ))}
@@ -222,7 +229,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
               <div key={l.id} onClick={() => setSel(l.id)}
                 className={`group flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm cursor-pointer border ${l.id === sel ? "border-violet-400 bg-violet-500/15" : "border-transparent hover:bg-chip"}`}>
                 <button title={l.hidden ? "Show" : "Hide"} onClick={(e) => { e.stopPropagation(); updateLayer(l.id, (x) => ({ ...x, hidden: !x.hidden })); }} className="text-muted">{l.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-                <span className="text-faint">{l.type === "text" ? <Type size={13} /> : l.type === "image" ? <ImageIcon size={13} /> : <Square size={13} />}</span>
+                <span className={`text-faint ${l.clip ? "pl-2" : ""}`} title={l.clip ? "Clipped to the layer below" : undefined}>{l.text?.counter ? <Hash size={13} /> : l.type === "text" ? <Type size={13} /> : l.type === "image" ? <ImageIcon size={13} /> : l.shape?.kind === "arc" ? <CircleDashed size={13} /> : <Square size={13} />}</span>
                 <input value={l.name} onChange={(e) => updateLayer(l.id, (x) => ({ ...x, name: e.target.value }), `name-${l.id}`)} onClick={(e) => e.stopPropagation()}
                   className="flex-1 min-w-0 bg-transparent outline-none truncate" />
                 <span className="hidden group-hover:flex items-center gap-0.5 text-muted">
@@ -337,7 +344,10 @@ function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts
   const tx = l.text, sh = l.shape;
   const st = <K extends keyof NonNullable<MgLayer["text"]>>(k: K, v: NonNullable<MgLayer["text"]>[K]) => set((x) => ({ ...x, text: { ...x.text!, [k]: v } }), `t-${String(k)}`);
   const ss = <K extends keyof NonNullable<MgLayer["shape"]>>(k: K, v: NonNullable<MgLayer["shape"]>[K]) => set((x) => ({ ...x, shape: { ...x.shape!, [k]: v } }), `s-${String(k)}`);
-  const bez = (["opacity", "x", "y", "scale_x", "scale_y", "rotation", "reveal", "blur", "skew_x", "w", "h"] as Prop[]).map((p) => [p, keyAt(l, p, t)] as const).find(([, k]) => k?.ease === "bezier");
+  const bez = (["opacity", "x", "y", "scale_x", "scale_y", "rotation", "reveal", "blur", "skew_x", "w", "h", "sweep", "count"] as Prop[]).map((p) => [p, keyAt(l, p, t)] as const).find(([, k]) => k?.ease === "bezier");
+  const ct = tx?.counter;
+  const sc = <K extends keyof NonNullable<NonNullable<MgLayer["text"]>["counter"]>>(k: K, v: NonNullable<NonNullable<MgLayer["text"]>["counter"]>[K]) =>
+    set((x) => ({ ...x, text: { ...x.text!, counter: { ...x.text!.counter!, [k]: v } } }), `c-${String(k)}`);
   const numIn = (label: string, v: number, on: (n: number) => void, step = 1) => (
     <label className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">{label}</span>
       <input type="number" step={step} value={+v.toFixed(3)} onChange={(e) => Number.isFinite(+e.target.value) && on(+e.target.value)} className={`${inp} flex-1 w-0`} /></label>
@@ -349,7 +359,21 @@ function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts
           className="text-xs text-red-300 flex items-center gap-1"><X size={12} /> keys here</button>}</div>
       {tx && (
         <Section title="Text">
-          <textarea value={tx.text} onChange={(e) => st("text", e.target.value)} rows={2} className="w-full bg-black/25 border border-line rounded-lg p-2 outline-none text-[15px]" />
+          <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={!!ct} className="accent-violet-500"
+            onChange={(e) => set((x) => e.target.checked
+              ? { ...x, text: { ...x.text!, counter: { value: 100, decimals: 0, prefix: "", suffix: "", bengali: true, group: true } } }
+              : { ...x, text: { ...x.text!, counter: null }, keys: Object.fromEntries(Object.entries(x.keys).filter(([p]) => p !== "count")) })} /> Counting number (animate it with the ◆ next to Number)</label>
+          {ct ? (<>
+            <Row l={l} p="count" t={t} label="Number" set={set} step={ct.decimals ? 10 ** -ct.decimals : 1} />
+            <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Before / after</span>
+              <input value={ct.prefix} placeholder="৳" onChange={(e) => sc("prefix", e.target.value)} className={`${inp} w-0 flex-1`} />
+              <input value={ct.suffix} placeholder="%" onChange={(e) => sc("suffix", e.target.value)} className={`${inp} w-0 flex-1`} /></div>
+            <div className="flex items-center gap-3 text-xs text-muted">
+              <label className="flex items-center gap-1">Decimals <input type="number" min={0} max={4} value={ct.decimals} onChange={(e) => sc("decimals", Math.max(0, Math.min(4, Math.round(+e.target.value))))} className={`${inp} w-12`} /></label>
+              <label className="flex items-center gap-1"><input type="checkbox" checked={ct.bengali} onChange={(e) => sc("bengali", e.target.checked)} className="accent-violet-500" /> বাংলা digits</label>
+              <label className="flex items-center gap-1"><input type="checkbox" checked={ct.group} onChange={(e) => sc("group", e.target.checked)} className="accent-violet-500" /> 1,000</label></div>
+          </>) : <textarea value={tx.text} onChange={(e) => st("text", e.target.value)} rows={2} className="w-full bg-black/25 border border-line rounded-lg p-2 outline-none text-[15px]" />
+          }
           <select value={tx.font_id ?? ""} onChange={(e) => st("font_id", e.target.value)} className={`${inp} w-full`}>
             {fonts.map((f) => <option key={f.id} value={f.id}>{f.family} {f.style}{f.source === "user" ? " (yours)" : ""}</option>)}
           </select>
@@ -370,8 +394,13 @@ function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts
       )}
       {sh && (
         <Section title="Shape">
-          <div className="flex gap-1">{(["rect", "ellipse", "triangle"] as const).map((k) => (
-            <button key={k} onClick={() => ss("kind", k)} className={`flex-1 h-7 rounded-lg text-xs ${sh.kind === k ? "grad-accent text-white" : "bg-chip"}`}>{k === "rect" ? "Box" : k === "ellipse" ? "Circle" : "Triangle"}</button>))}</div>
+          <div className="flex gap-1">{(["rect", "ellipse", "triangle", "arc"] as const).map((k) => (
+            <button key={k} onClick={() => ss("kind", k)} className={`flex-1 h-7 rounded-lg text-xs ${sh.kind === k ? "grad-accent text-white" : "bg-chip"}`}>{k === "rect" ? "Box" : k === "ellipse" ? "Circle" : k === "triangle" ? "Triangle" : "Arc"}</button>))}</div>
+          {sh.kind === "arc" && (<>
+            <Row l={l} p="sweep" t={t} label="Sweep °" set={set} min={-360} max={360} />
+            {numIn("Start °", sh.start_angle ?? -90, (n) => ss("start_angle", n))}
+            <p className="text-[11px] text-faint">Filled = pie slice. Not filled = ring of the outline's width (progress ring). −90° = top.</p>
+          </>)}
           <Row l={l} p="w" t={t} label="Width" set={set} min={0} />
           <Row l={l} p="h" t={t} label="Height" set={set} min={0} />
           {sh.kind === "rect" && numIn("Corners", sh.radius, (n) => ss("radius", Math.max(0, n)))}
@@ -386,7 +415,9 @@ function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts
         <Section title="Image / logo">
           <select value={l.image.asset_id} onChange={(e) => set((x) => ({ ...x, image: { asset_id: e.target.value } }))} className={`${inp} w-full`}>
             {images.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {BUILTIN_IMAGES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
           </select>
+          <p className="text-[11px] text-faint">Your own logo: import its PNG in Assets, then pick it here.</p>
         </Section>
       )}
       <Section title="Transform">
@@ -403,6 +434,10 @@ function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts
           <input type="number" step={0.05} value={l.transform.anchor_y} onChange={(e) => set((x) => ({ ...x, transform: { ...x.transform, anchor_y: +e.target.value } }), "ay")} className={`${inp} w-16`} />
           <span className="text-[10px] text-faint">0–1 of the layer</span></div>
       </Section>
+      <Section title="Clipping mask">
+        <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={!!l.clip} onChange={(e) => set((x) => ({ ...x, clip: e.target.checked }))} className="accent-violet-500" />
+          Show only on the layer below (e.g. a shine over a logo, colour inside text)</label>
+      </Section>
       <Section title="Mask reveal">
         <Row l={l} p="reveal" t={t} label="Shown %" set={set} min={0} max={100} show={(v) => v * 100} read={(v) => Math.min(1, Math.max(0, v / 100))} />
         <div className="flex gap-1">{(["left", "right", "up", "down", "center"] as const).map((d) => (
@@ -410,10 +445,8 @@ function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts
       </Section>
       {bez && (
         <Section title={`Curve of the ${bez[0]} keyframe`}>
-          <div className="grid grid-cols-4 gap-1">{bez[1]!.bez!.map((v, i) => (
-            <input key={i} type="number" step={0.05} value={v} onChange={(e) => set((x) => ({ ...x, keys: { ...x.keys, [bez[0]]: x.keys[bez[0]]!.map((q) =>
-              (Math.abs(q.t - t) < 1e-3 ? { ...q, bez: q.bez!.map((b, j) => (j === i ? +e.target.value : b)) as [number, number, number, number] } : q)) } }), `bez${i}`)} className={`${inp} w-full`} />))}</div>
-          <p className="text-[11px] text-faint">cubic-bezier(x1, y1, x2, y2), like CSS. y above 1 overshoots.</p>
+          <GraphEditor bez={bez[1]!.bez as [number, number, number, number]} onChange={(b) => set((x) => ({ ...x, keys: { ...x.keys, [bez[0]]: x.keys[bez[0]]!.map((q) =>
+            (Math.abs(q.t - t) < 1e-3 ? { ...q, bez: b } : q)) } }), "bez")} />
         </Section>
       )}
       <Section title="Time on screen">

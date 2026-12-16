@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { mgLayerImage, type MgComp } from "../../services/engine";
-import { pictureColors, pictureKey, type Pic, type Pics } from "./model";
+import { counterTexts, pictureColors, pictureKey, type Pic, type Pics } from "./model";
 
 const shared: Pics = new Map();      // pictures are kept across previews and pages (same text = same picture)
 const order: string[] = [];
-const MAX = 300;
+const MAX = 900;
 
 function remember(key: string, pic: Pic) {
   shared.set(key, pic);
@@ -23,23 +23,26 @@ export function usePictures(comp: MgComp | null, delay = 120) {
   useEffect(() => {
     if (!comp) return;
     let stop = false;
-    const want: [string, string, string | undefined][] = [];
+    const want: [string, string, string | undefined, string | undefined][] = [];
     for (const l of comp.layers) {
       if (l.type === "shape" || (l.type === "image" && !l.image?.asset_id)) continue;
       const colors = l.type === "text" ? pictureColors(l) : [undefined];
-      for (const c of colors) {
-        const k = pictureKey(l, c);
-        if (!shared.has(k) && !busy.current.has(k) && !failed.current.has(k)) want.push([k, l.id, c]);
+      const texts = l.text?.counter ? counterTexts(l, comp.fps) : [undefined];   // a counter: one picture per number shown
+      for (const c of colors) for (const tx of texts) {
+        const k = pictureKey(l, c, tx);
+        if (!shared.has(k) && !busy.current.has(k) && !failed.current.has(k)) want.push([k, l.id, c, tx]);
       }
     }
     if (!want.length) return;
     const timer = setTimeout(async () => {
       let miss = 0;
-      await Promise.all(want.map(async ([k, id, c]) => {
+      let next = 0;
+      const one = async ([k, id, c, tx]: (typeof want)[number]) => {
         if (stop || shared.has(k) || busy.current.has(k)) return;
         busy.current.add(k);
         try {
-          const r = await mgLayerImage(comp, id, c);
+          const src = tx === undefined ? comp : { ...comp, layers: comp.layers.map((l) => (l.id === id ? { ...l, text: { ...l.text!, text: tx, counter: null } } : l)) };
+          const r = await mgLayerImage(src, id, c);
           const img = new Image();
           img.src = r.url;
           await img.decode();
@@ -48,7 +51,9 @@ export function usePictures(comp: MgComp | null, delay = 120) {
           setError(null);
         } catch (e) { failed.current.add(k); setError(e instanceof Error ? e.message : String(e)); }
         finally { busy.current.delete(k); }
-      }));
+      };
+      // at most 6 at once (a counter can need a hundred small pictures)
+      await Promise.all(Array.from({ length: Math.min(6, want.length) }, async () => { while (!stop && next < want.length) await one(want[next++]); }));
       if (!stop) { setMissing(miss); setVersion((v) => v + 1); }
     }, delay);
     return () => { stop = true; clearTimeout(timer); };

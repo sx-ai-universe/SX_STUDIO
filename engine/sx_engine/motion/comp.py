@@ -40,13 +40,16 @@ log = logging.getLogger(__name__)
 EASES = ("linear", "in", "out", "in_out", "hold", "bezier")
 TRANSFORM = {"x": 960.0, "y": 540.0, "scale_x": 1.0, "scale_y": 1.0, "rotation": 0.0, "opacity": 1.0,
              "anchor_x": 0.5, "anchor_y": 0.5, "skew_x": 0.0, "blur": 0.0, "reveal": 1.0}
-ANIMATABLE = set(TRANSFORM) - {"anchor_x", "anchor_y"} | {"w", "h", "color"}
+ANIMATABLE = set(TRANSFORM) - {"anchor_x", "anchor_y"} | {"w", "h", "color", "sweep", "count"}
 TEXT = {"text": "Text", "font_id": None, "size": 96.0, "color": "#FFFFFF", "stroke_width": 0.0, "stroke_color": "#000000",
         "shadow_opacity": 0.0, "shadow_blur": 8.0, "shadow_dx": 0.0, "shadow_dy": 4.0, "letter_spacing": 0.0,
         "line_spacing": 1.2, "align": "center", "max_width": 0.0}
 SHAPE = {"kind": "rect", "w": 400.0, "h": 120.0, "radius": 0.0, "color": "#7C3AED", "stroke_width": 0.0,
-         "stroke_color": "#FFFFFF"}
-SHAPES = ("rect", "ellipse", "triangle")
+         "stroke_color": "#FFFFFF", "start_angle": -90.0, "sweep": 360.0}
+SHAPES = ("rect", "ellipse", "triangle", "arc")
+COUNTER = {"value": 100.0, "decimals": 0, "prefix": "", "suffix": "", "bengali": False, "group": True}
+BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+BUILTIN_IMAGES = {"builtin:sx-logo": "sx-logo.png"}
 REVEALS = ("left", "right", "up", "down", "center")
 LIMITS = {"layers": 60, "keys": 200, "duration": 120.0, "side": 4096}
 FORMATS = {"prores": ".mov", "webm": ".webm", "mp4": ".mp4", "gif": ".gif", "png": "", "json": ".json"}
@@ -136,7 +139,28 @@ def base_value(layer: dict, prop: str):
         return layer["shape"][prop]
     if prop == "color":
         return (layer.get("shape") or layer.get("text"))["color"]
+    if prop == "sweep":
+        return layer["shape"]["sweep"]
+    if prop == "count":
+        return layer["text"]["counter"]["value"]
     raise KeyError(prop)
+
+
+def counter_text(c: dict, v: float) -> str:
+    """A counter's number as shown: fixed decimals, rounded half up, optional 1,234 grouping and Bangla digits
+    (the same steps in the preview, so both show the same text)."""
+    d = int(c["decimals"])
+    n = math.floor(abs(v) * 10 ** d + 0.5)
+    whole, frac = str(n // 10 ** d), str(n % 10 ** d).rjust(d, "0") if d else ""
+    if c["group"]:
+        whole = ",".join([whole[max(0, i - 3):i] for i in range(len(whole), 0, -3)][::-1])
+    s = ("-" if v < 0 and n else "") + whole + ("." + frac if d else "")
+    return c["prefix"] + (s.translate(BN_DIGITS) if c["bengali"] else s) + c["suffix"]
+
+
+def display_text(layer: dict, t: float) -> str:
+    c = layer["text"].get("counter")
+    return counter_text(c, value_at(layer, "count", t)) if c else layer["text"]["text"]
 
 
 # ---------------- validation ----------------
@@ -157,7 +181,8 @@ def _color(v, default: str) -> str:
 
 PROP_RANGE = {"x": (-20000, 20000), "y": (-20000, 20000), "scale_x": (-20, 20), "scale_y": (-20, 20),
               "rotation": (-36000, 36000), "opacity": (0, 1), "anchor_x": (-5, 5), "anchor_y": (-5, 5),
-              "skew_x": (-80, 80), "blur": (0, 400), "reveal": (0, 1), "w": (0, 8192), "h": (0, 8192)}
+              "skew_x": (-80, 80), "blur": (0, 400), "reveal": (0, 1), "w": (0, 8192), "h": (0, 8192),
+              "sweep": (-360, 360), "count": (-1e12, 1e12)}
 
 
 def _clean_layer(d: dict, comp_dur: float) -> dict:
@@ -172,6 +197,7 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
     tf = d.get("transform") or {}
     lay["transform"] = {k: _num(tf.get(k), v, *PROP_RANGE[k]) for k, v in TRANSFORM.items()}
     lay["reveal_dir"] = d.get("reveal_dir") if d.get("reveal_dir") in REVEALS else "left"
+    lay["clip"] = bool(d.get("clip", False))  # shown only where the layer below it is (a clipping mask)
     if kind == "text":
         src = {**TEXT, **(d.get("text") or {})}
         t = {"text": str(src["text"])[:600], "font_id": src.get("font_id") or None,
@@ -181,7 +207,12 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
              "shadow_dx": _num(src["shadow_dx"], 0, -200, 200), "shadow_dy": _num(src["shadow_dy"], 4, -200, 200),
              "letter_spacing": _num(src["letter_spacing"], 0, -50, 400), "line_spacing": _num(src["line_spacing"], 1.2, 0.6, 4),
              "align": src["align"] if src["align"] in ("left", "center", "right") else "center",
-             "max_width": _num(src["max_width"], 0, 0, 8192)}
+             "max_width": _num(src["max_width"], 0, 0, 8192), "counter": None}
+        if isinstance(src.get("counter"), dict):
+            c = {**COUNTER, **src["counter"]}
+            t["counter"] = {"value": _num(c["value"], 100, *PROP_RANGE["count"]), "decimals": int(_num(c["decimals"], 0, 0, 4)),
+                            "prefix": str(c["prefix"])[:40], "suffix": str(c["suffix"])[:40],
+                            "bengali": bool(c["bengali"]), "group": bool(c["group"])}
         if not t["font_id"] or fonts.get(t["font_id"]) is None:
             f = fonts.default_bengali()
             t["font_id"] = f.id if f else None
@@ -191,14 +222,17 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
         lay["shape"] = {"kind": src["kind"] if src["kind"] in SHAPES else "rect", "w": _num(src["w"], 400, 0, 8192),
                         "h": _num(src["h"], 120, 0, 8192), "radius": _num(src["radius"], 0, 0, 4096),
                         "color": _color(src["color"], "#7C3AED"), "stroke_width": _num(src["stroke_width"], 0, 0, 400),
-                        "stroke_color": _color(src["stroke_color"], "#FFFFFF"), "fill": bool(src.get("fill", True))}
+                        "stroke_color": _color(src["stroke_color"], "#FFFFFF"), "fill": bool(src.get("fill", True)),
+                        "start_angle": _num(src["start_angle"], -90, -3600, 3600), "sweep": _num(src["sweep"], 360, -360, 360)}
     else:
-        lay["image"] = {"asset_id": str((d.get("image") or {}).get("asset_id") or "")[:36]}
+        lay["image"] = {"asset_id": str((d.get("image") or {}).get("asset_id") or "")[:40]}
     keys = {}
     for prop, ks in (d.get("keys") or {}).items():
         if prop not in ANIMATABLE or not isinstance(ks, list) or not ks:
             continue
-        if prop in ("w", "h") and kind != "shape":
+        if prop in ("w", "h", "sweep") and kind != "shape":
+            continue
+        if prop == "count" and not (kind == "text" and lay["text"]["counter"]):
             continue
         if prop == "color" and kind == "image":
             continue
@@ -257,6 +291,9 @@ def render_scale(layer: dict) -> float:
 
 # ---------------- drawing one layer ----------------
 def _image_path(asset_id: str) -> Path:
+    if asset_id in BUILTIN_IMAGES:
+        from sx_engine.core.config import settings
+        return settings.assets_dir / "motion" / BUILTIN_IMAGES[asset_id]
     from sx_engine.captions import store
     p, info, a = store._source(asset_id)
     if info.get("kind") != "image":
@@ -264,7 +301,7 @@ def _image_path(asset_id: str) -> Path:
     return p
 
 
-def text_image(layer: dict, color: str | None = None) -> tuple[Image.Image, float, int]:
+def text_image(layer: dict, color: str | None = None, text: str | None = None) -> tuple[Image.Image, float, int]:
     """The text layer's picture at render_scale, its scale and the number of characters the font cannot draw."""
     t, k = layer["text"], render_scale(layer)
     if not t["font_id"]:
@@ -274,12 +311,36 @@ def text_image(layer: dict, color: str | None = None) -> tuple[Image.Image, floa
                       shadow_dx=t["shadow_dx"] * k, shadow_dy=t["shadow_dy"] * k, letter_spacing=t["letter_spacing"] * k,
                       line_spacing=t["line_spacing"], align=t["align"], max_width=(t["max_width"] * k) or None,
                       padding=4 * k)
-    img, stats = tr.render(t["text"] or " ", t["font_id"], st)
+    img, stats = tr.render((t["text"] if text is None else text) or " ", t["font_id"], st)
     return img, k, int(stats.get("notdef", 0))
 
 
-def shape_image(layer: dict, w: float, h: float, color: str) -> Image.Image:
+def _arc(d: ImageDraw.ImageDraw, s: dict, W: float, H: float, sw: float, fill, line, sweep: float) -> None:
+    """Part of an ellipse from start_angle (0 = right, -90 = top, clockwise) over `sweep` degrees. Filled: a pie
+    slice. Not filled: a ring of the outline's width with round ends (progress rings)."""
+    if abs(sweep) < 0.05:
+        return
+    cx, cy, a0 = W / 2, H / 2, math.radians(s["start_angle"])
+    n = max(8, int(abs(sweep) / 2))
+    angs = [a0 + math.radians(sweep) * i / n for i in range(n + 1)]
+    pt = lambda rx, ry, a: (cx + rx * math.cos(a), cy + ry * math.sin(a))
+    if fill:
+        pts = [pt(W / 2, H / 2, a) for a in angs]
+        d.polygon(pts if abs(sweep) >= 359.99 else [(cx, cy)] + pts, fill=fill)
+    if line:
+        rx, ry = max(0.0, W / 2 - sw / 2), max(0.0, H / 2 - sw / 2)  # line centred inside the box, as the preview
+        outer = [pt(rx + sw / 2, ry + sw / 2, a) for a in angs]
+        inner = [pt(max(0.0, rx - sw / 2), max(0.0, ry - sw / 2), a) for a in reversed(angs)]
+        d.polygon(outer + inner, fill=line)
+        if abs(sweep) < 359.99:
+            for a in (angs[0], angs[-1]):
+                x, y = pt(rx, ry, a)
+                d.ellipse([x - sw / 2, y - sw / 2, x + sw / 2, y + sw / 2], fill=line)
+
+
+def shape_image(layer: dict, w: float, h: float, color: str, sweep: float | None = None) -> Image.Image:
     s = layer["shape"]
+    sweep = s["sweep"] if sweep is None else sweep
     W, H = max(1, math.ceil(w)), max(1, math.ceil(h))
     ss = 3  # drawn 3x larger then reduced: smooth edges
     im = Image.new("RGBA", (W * ss, H * ss), (0, 0, 0, 0))
@@ -296,6 +357,8 @@ def shape_image(layer: dict, w: float, h: float, color: str) -> Image.Image:
         d.polygon(pts, fill=fill)
         if line:
             d.line(pts + [pts[0]], fill=line, width=round(sw), joint="curve")
+    elif s["kind"] == "arc":
+        _arc(d, s, W * ss, H * ss, sw, fill, line, sweep)
     else:
         r = min(s["radius"] * ss, box[2] / 2, box[3] / 2)
         d.rounded_rectangle(box, radius=max(0, r), fill=fill, outline=line, width=round(sw))
@@ -334,10 +397,10 @@ class Compositor:
         self._images: dict[str, Image.Image] = {}
         self.missing = 0
 
-    def _text_img(self, layer: dict, color: str) -> tuple[Image.Image, float]:
-        key = (layer["id"], color)
+    def _text_img(self, layer: dict, color: str, text: str | None = None) -> tuple[Image.Image, float]:
+        key = (layer["id"], color, text)
         if key not in self._text:
-            img, k, miss = text_image(layer, color)
+            img, k, miss = text_image(layer, color, text)
             self.missing = max(self.missing, miss)
             if len(self._text) > 64:
                 self._text.clear()
@@ -347,7 +410,8 @@ class Compositor:
     def layer_picture(self, layer: dict, t: float) -> tuple[Image.Image, float]:
         """The layer's own picture at time t (before moving/turning it) and the scale it was drawn at."""
         if layer["type"] == "shape":
-            return shape_image(layer, value_at(layer, "w", t), value_at(layer, "h", t), value_at(layer, "color", t)), 1.0
+            return shape_image(layer, value_at(layer, "w", t), value_at(layer, "h", t), value_at(layer, "color", t),
+                               value_at(layer, "sweep", t)), 1.0
         if layer["type"] == "image":
             aid = layer["image"]["asset_id"]
             if aid not in self._images:
@@ -359,33 +423,48 @@ class Compositor:
                 self._images[aid] = im
             return self._images[aid], 1.0
         keys = layer["keys"].get("color")
+        txt = display_text(layer, t) if layer["text"].get("counter") else None
         if not keys:
-            return self._text_img(layer, layer["text"]["color"])
+            return self._text_img(layer, layer["text"]["color"], txt)
         a, b, u = _segment(keys, t)  # colour animation: the two key colours blended (same shapes, so exact)
-        ia, k = self._text_img(layer, a["v"])
+        ia, k = self._text_img(layer, a["v"], txt)
         if a is b or u <= 0:
             return ia, k
-        ib, _ = self._text_img(layer, b["v"])
+        ib, _ = self._text_img(layer, b["v"], txt)
         return (ib if u >= 1 else Image.blend(ia, ib, u)), k
 
     def frame(self, t: float, scale: float = 1.0) -> Image.Image:
         W, H = round(self.c["width"] * scale), round(self.c["height"] * scale)
         canvas = Image.new("RGBA", (W, H), tr._rgba(self.bg) if self.bg else (0, 0, 0, 0))
+        base = None  # the last ordinary layer as drawn (picture, x0, y0): clipped layers above it show only on it
         for lay in self.c["layers"]:
-            if lay["hidden"] or not (lay["start"] <= t < lay["end"]):
-                continue
-            op = value_at(lay, "opacity", t)
-            sx, sy = value_at(lay, "scale_x", t), value_at(lay, "scale_y", t)
-            rv = value_at(lay, "reveal", t)
-            if op <= 0.001 or abs(sx) < 1e-4 or abs(sy) < 1e-4 or rv <= 0:
-                continue
-            pic, k = self.layer_picture(lay, t)
-            pic = _reveal(pic, rv, lay["reveal_dir"])
-            self._place(canvas, pic, k, lay, t, sx, sy, op, scale)
+            clip = lay.get("clip", False)
+            placed = None
+            if not lay["hidden"] and lay["start"] <= t < lay["end"] and (base is not None or not clip):
+                op = value_at(lay, "opacity", t)
+                sx, sy = value_at(lay, "scale_x", t), value_at(lay, "scale_y", t)
+                rv = value_at(lay, "reveal", t)
+                if op > 0.001 and abs(sx) >= 1e-4 and abs(sy) >= 1e-4 and rv > 0:
+                    pic, k = self.layer_picture(lay, t)
+                    pic = _reveal(pic, rv, lay["reveal_dir"])
+                    placed = self._place(canvas, pic, k, lay, t, sx, sy, op, scale)
+            if not clip:
+                base = placed
+                if placed:
+                    canvas.alpha_composite(*placed)
+            elif placed:
+                out, (x0, y0) = placed
+                b, (bx, by) = base
+                m = Image.new("L", out.size, 0)
+                m.paste(b.getchannel("A"), (bx - x0, by - y0))
+                a = np.asarray(out.getchannel("A"), np.uint16) * np.asarray(m, np.uint16) // 255
+                out.putalpha(Image.fromarray(a.astype(np.uint8)))
+                canvas.alpha_composite(out, (x0, y0))
         return canvas
 
     def _place(self, canvas: Image.Image, pic: Image.Image, k: float, lay: dict, t: float, sx: float, sy: float,
-               op: float, scale: float) -> None:
+               op: float, scale: float):
+        """The layer moved/turned/scaled onto the canvas grid: (picture, (x0, y0)), or None when it is off screen."""
         tf = lay["transform"]
         x, y = value_at(lay, "x", t) * scale, value_at(lay, "y", t) * scale
         rot = math.radians(value_at(lay, "rotation", t))
@@ -406,10 +485,10 @@ class Compositor:
         x1 = min(canvas.width, math.ceil(max(p[0] for p in pts)) + pad)
         y1 = min(canvas.height, math.ceil(max(p[1] for p in pts)) + pad)
         if x1 <= x0 or y1 <= y0:
-            return
+            return None
         det = m00 * m11 - m01 * m10
         if abs(det) < 1e-9:
-            return
+            return None
         i00, i01, i10, i11 = m11 / det, -m01 / det, -m10 / det, m00 / det
         # output pixel (u,v) in the box -> canvas (u+x0, v+y0) -> picture (Pillow samples at pixel centres)
         cx, cy = x0 - tx, y0 - ty
@@ -425,7 +504,7 @@ class Compositor:
             out = out.filter(ImageFilter.GaussianBlur(blur))
         if op < 0.999:
             out.putalpha(out.getchannel("A").point(lambda v: round(v * op)))
-        canvas.alpha_composite(out, (x0, y0))
+        return out, (x0, y0)
 
 
 def frame_png(comp: dict, t: float, width: int | None = None) -> tuple[bytes, int]:

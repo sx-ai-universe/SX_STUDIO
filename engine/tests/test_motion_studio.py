@@ -168,3 +168,56 @@ def test_api_catalog_presets_comps_frames_and_export():
                     break
                 time.sleep(0.1)
             assert j["status"] == "done", j
+
+
+# ---------------- Phase 2: arcs, counters, clipping, built-in logo ----------------
+def test_counter_text_rounding_grouping_and_bangla_digits():
+    c = {**C.COUNTER}
+    assert C.counter_text(c, 1234567.5) == "1,234,568"
+    assert C.counter_text({**c, "decimals": 1, "bengali": True, "suffix": "%"}, 99.95) == "১০০.০%"
+    assert C.counter_text({**c, "group": False, "prefix": "৳"}, -2.5) == "৳-3"
+    assert C.counter_text(c, -0.2) == "0"
+
+
+def test_counter_layer_counts_up_and_draws():
+    comp = C.clean({"width": 400, "height": 200, "duration": 2, "layers": [
+        {"type": "text", "text": {"text": "x", "size": 60, "counter": {"value": 0, "suffix": "%", "bengali": True}},
+         "transform": {"x": 200, "y": 100}, "keys": {"count": [{"t": 0, "v": 0, "ease": "linear"}, {"t": 1, "v": 80}]}}]})
+    lay = comp["layers"][0]
+    assert C.display_text(lay, 0.5) == "৪০%" and C.display_text(lay, 2) == "৮০%"
+    cp = C.Compositor(comp)
+    a, b = cp.frame(0.25), cp.frame(1.0)
+    assert np.asarray(a)[..., 3].sum() > 0 and cp.missing == 0
+    assert not np.array_equal(np.asarray(a), np.asarray(b))
+    # the counter's keys are dropped when the layer is no longer a counter
+    plain = C.clean({**comp, "layers": [{**lay, "text": {**lay["text"], "counter": None}}]})
+    assert "count" not in plain["layers"][0]["keys"]
+
+
+def test_arc_ring_grows_with_sweep():
+    comp = C.clean({"width": 300, "height": 300, "duration": 2, "layers": [
+        {"type": "shape", "shape": {"kind": "arc", "w": 200, "h": 200, "fill": False, "stroke_width": 20, "stroke_color": "#FFFFFF"},
+         "transform": {"x": 150, "y": 150}, "keys": {"sweep": [{"t": 0, "v": 0, "ease": "linear"}, {"t": 1, "v": 360}]}}]})
+    cp = C.Compositor(comp)
+    cover = [np.asarray(cp.frame(t))[..., 3].astype(float).sum() for t in (0.0, 0.25, 0.5, 1.0)]
+    assert cover[0] == 0 and cover[1] < cover[2] < cover[3]
+    full = np.asarray(cp.frame(1.0))[..., 3]
+    assert full[150, 150] == 0 and full[150, 245] > 200       # a ring: empty middle, solid band at the radius
+
+
+def test_clip_shows_only_on_the_layer_below():
+    comp = C.clean({"width": 200, "height": 100, "duration": 1, "layers": [
+        {"type": "shape", "shape": {"kind": "rect", "w": 60, "h": 60, "color": "#0000FF"}, "transform": {"x": 50, "y": 50}},
+        {"type": "shape", "clip": True, "shape": {"kind": "rect", "w": 200, "h": 100, "color": "#FF0000"}, "transform": {"x": 100, "y": 50}}]})
+    a = np.asarray(C.Compositor(comp).frame(0))
+    assert tuple(a[50, 50]) == (255, 0, 0, 255)                 # red over the blue box
+    assert a[50, 150, 3] == 0                                    # nothing outside it
+    comp["layers"][0]["hidden"] = True                           # no base: the clipped layer is hidden too
+    assert np.asarray(C.Compositor(comp).frame(0))[..., 3].sum() == 0
+
+
+def test_builtin_logo_image():
+    comp = C.clean({"width": 600, "height": 600, "duration": 1, "layers": [
+        {"type": "image", "image": {"asset_id": "builtin:sx-logo"}, "transform": {"x": 300, "y": 300}}]})
+    a = np.asarray(C.Compositor(comp).frame(0))
+    assert a[300, 300, 3] == 255 and a[5, 5, 3] == 0

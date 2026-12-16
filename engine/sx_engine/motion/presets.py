@@ -15,7 +15,7 @@ from sx_engine.motion import comp as C
 
 CATEGORIES = [
     ("titles", "Animated Titles", 1), ("lower_thirds", "Lower Thirds", 1), ("callouts", "Callouts & Annotations", 1),
-    ("social", "Social Media Graphics", 1), ("infographics", "Infographics", 2), ("logo", "Logo Animation", 2),
+    ("social", "Social Media Graphics", 1), ("infographics", "Infographics", 1), ("logo", "Logo Animation", 1),
     ("shapes", "Shape Animation", 2), ("3d", "3D Motion Graphics", 3), ("transitions", "Motion Transitions", 2),
     ("backgrounds", "Animated Backgrounds", 2), ("particles", "Particle Effects", 3), ("text", "Text Animation", 2),
 ]
@@ -43,11 +43,27 @@ def text(name: str, txt: str, x: float, y: float, size: float, color: str = "#FF
 
 def shape(name: str, kind: str, x: float, y: float, w: float, h: float, color: str, *, ax: float = 0.5, ay: float = 0.5,
           radius: float = 0, keys: dict | None = None, start: float = 0, end: float | None = None,
-          fill: bool = True, stroke_width: float = 0, stroke_color: str = "#FFFFFF", **tf) -> dict:
-    return {"name": name, "type": "shape", "start": start, "end": end,
+          fill: bool = True, stroke_width: float = 0, stroke_color: str = "#FFFFFF", sweep: float = 360,
+          start_angle: float = -90, clip: bool = False, **tf) -> dict:
+    return {"name": name, "type": "shape", "start": start, "end": end, "clip": clip,
             "shape": {"kind": kind, "w": w, "h": h, "radius": radius, "color": color, "fill": fill,
-                      "stroke_width": stroke_width, "stroke_color": stroke_color},
+                      "stroke_width": stroke_width, "stroke_color": stroke_color, "sweep": sweep, "start_angle": start_angle},
             "transform": {"x": x, "y": y, "anchor_x": ax, "anchor_y": ay, **tf}, "keys": keys or {}}
+
+
+def image(name: str, asset_id: str, x: float, y: float, scale: float = 1.0, *, keys: dict | None = None,
+          start: float = 0, end: float | None = None) -> dict:
+    return {"name": name, "type": "image", "start": start, "end": end, "image": {"asset_id": asset_id},
+            "transform": {"x": x, "y": y, "scale_x": scale, "scale_y": scale}, "keys": keys or {}}
+
+
+def counter(name: str, to: float, x: float, y: float, size: float, color: str = "#FFFFFF", *, t0: float = 0.3,
+            t1: float = 2.0, frm: float = 0, decimals: int = 0, prefix: str = "", suffix: str = "", bengali: bool = True,
+            **kw) -> dict:
+    lay = text(name, "", x, y, size, color, counter={"value": to, "decimals": decimals, "prefix": prefix, "suffix": suffix,
+                                                      "bengali": bengali, "group": True}, **kw)
+    lay["keys"]["count"] = [k(t0, frm), k(t1, to)]
+    return lay
 
 
 def fade(t_in: float, t_out: float, d: float = 0.35) -> list[dict]:
@@ -246,6 +262,110 @@ def social_quote(quote="সৃজনশীলতা হলো বুদ্ধি
     ], w=1080, h=1080, dur=dur, bg=bg)
 
 
+# ---------------- Infographics ----------------
+def info_ring(value=75, label="কাজ সম্পন্ন", accent="#22D3EE", dur=5.0):
+    sweep = 360 * value / 100
+    return comp("Progress Ring", [
+        shape("Track", "arc", 960, 500, 380, 380, "#000000", fill=False, stroke_width=30, stroke_color="#1F2937",
+              keys={"opacity": fade(0, dur, 0.4)}),
+        shape("Progress", "arc", 960, 500, 380, 380, "#000000", fill=False, stroke_width=30, stroke_color=accent, sweep=sweep,
+              keys={"sweep": [k(0.3, 0, "bezier", SMOOTH), k(2.0, sweep)], "opacity": fade(0, dur, 0.4)}),
+        counter("Number", value, 960, 500, 120, suffix="%", t0=0.3, t1=2.0, keys={"opacity": fade(0.2, dur, 0.4)}),
+        text("Label", label, 960, 770, 54, "#E5E7EB", keys={"opacity": fade(0.9, dur), "y": [k(0.9, 800), k(1.5, 770)]}),
+    ], dur=dur)
+
+
+def info_bars(title="মাসিক ভিউ (হাজার)", values=(42, 68, 55, 90), labels=("জানু", "ফেব্রু", "মার্চ", "এপ্রিল"),
+              accent="#8B5CF6", dur=6.0):
+    top, base_y, max_h, gap = 200, 860, 520, 260
+    x0 = 960 - gap * (len(values) - 1) / 2
+    layers = [text("Title", title, 960, 140, 64, "#FFFFFF", keys={"opacity": fade(0, dur), "y": [k(0, 170), k(0.6, 140)]}),
+              shape("Baseline", "rect", 960, base_y, gap * len(values), 4, "#475569", radius=2,
+                    keys={"scale_x": [k(0.1, 0, "bezier", SMOOTH), k(0.8, 1)], "opacity": fade(0, dur)})]
+    top_v = max(values)
+    for i, (v, lab) in enumerate(zip(values, labels)):
+        x, h, t = x0 + gap * i, max_h * v / top_v, 0.5 + 0.25 * i
+        layers += [
+            shape(f"Bar {i + 1}", "rect", x, base_y - 2, 150, h, accent, ay=1, radius=14,
+                  keys={"h": [k(t, 0, "bezier", SMOOTH), k(t + 1.2, h)], "opacity": fade(t, dur, 0.2)}),
+            counter(f"Value {i + 1}", v, x, base_y - h - 46, 48, t0=t, t1=t + 1.2,
+                    keys={"y": [k(t, base_y - 46, "bezier", SMOOTH), k(t + 1.2, base_y - h - 46)], "opacity": fade(t, dur, 0.2)}),
+            text(f"Label {i + 1}", lab, x, base_y + 50, 40, "#CBD5E1", keys={"opacity": fade(t, dur)}),
+        ]
+    return comp("Bar Chart", layers, dur=dur)
+
+
+def info_stat(value=12500, label="নতুন সাবস্ক্রাইবার", accent="#F59E0B", dur=5.0):
+    return comp("Big Number", [
+        counter("Number", value, 960, 480, 220, accent, suffix="+", t0=0.2, t1=2.2,
+                keys={"opacity": fade(0.1, dur, 0.4), "scale_x": [k(0.1, 0.8, "bezier", BACK), k(0.8, 1)],
+                      "scale_y": [k(0.1, 0.8, "bezier", BACK), k(0.8, 1)]}),
+        shape("Line", "rect", 960, 640, 520, 6, accent, radius=3, keys={"scale_x": [k(0.8, 0, "bezier", SMOOTH), k(1.6, 1)],
+                                                                       "opacity": fade(0.8, dur)}),
+        text("Label", label, 960, 720, 64, "#FFFFFF", keys={"opacity": fade(1.0, dur), "y": [k(1.0, 750), k(1.6, 720)]}),
+    ], dur=dur)
+
+
+def info_pie(parts=((50, "ভিডিও", "#8B5CF6"), (30, "রিলস", "#22D3EE"), (20, "লাইভ", "#F59E0B")), title="কনটেন্ট ভাগ", dur=6.0):
+    layers = [text("Title", title, 960, 130, 64, "#FFFFFF", keys={"opacity": fade(0, dur)})]
+    a, t = -90.0, 0.4
+    for i, (pct, name, col) in enumerate(parts):
+        sw = 360 * pct / 100
+        layers += [
+            shape(f"Slice {i + 1}", "arc", 760, 560, 560, 560, col, start_angle=a, sweep=sw,
+                  keys={"sweep": [k(t, 0, "out"), k(t + 0.7, sw)], "opacity": fade(t, dur, 0.1)}),
+            shape(f"Dot {i + 1}", "ellipse", 1180, 440 + i * 110, 36, 36, col, keys={"opacity": fade(t + 0.3, dur)}),
+            text(f"Name {i + 1}", f"{name}  ", 1220, 440 + i * 110, 48, "#E5E7EB", ax=0, keys={"opacity": fade(t + 0.3, dur)}),
+            counter(f"Percent {i + 1}", pct, 1560, 440 + i * 110, 48, col, ax=1, suffix="%", t0=t, t1=t + 0.7,
+                    keys={"opacity": fade(t + 0.3, dur)}),
+        ]
+        a, t = a + sw, t + 0.7
+    return comp("Pie Chart", layers, dur=dur)
+
+
+# ---------------- Logo Animation ----------------
+LOGO = "builtin:sx-logo"
+
+
+def logo_shine(tag="SX STUDIO", accent="#A78BFA", dur=4.0):
+    return comp("Logo Shine", [
+        image("Logo", LOGO, 960, 470, 0.8, keys={"scale_x": [k(0.1, 0, "bezier", BACK), k(0.8, 0.8)],
+                                                 "scale_y": [k(0.1, 0, "bezier", BACK), k(0.8, 0.8)],
+                                                 "opacity": [k(0.1, 0), k(0.3, 1), k(dur - 0.4, 1, "in"), k(dur, 0)]}),
+        shape("Shine", "rect", 560, 470, 90, 700, "#FFFFFF", rotation=20, clip=True,
+              keys={"x": [k(1.0, 560, "in_out"), k(1.9, 1360)], "opacity": [k(1.0, 0.55)]}),
+        text("Name", tag, 960, 800, 64, "#FFFFFF", letter_spacing=14, keys={"opacity": fade(1.2, dur), "y": [k(1.2, 830), k(1.8, 800)]}),
+        shape("Line", "rect", 960, 860, 260, 4, accent, radius=2, keys={"scale_x": [k(1.5, 0, "bezier", SMOOTH), k(2.2, 1)],
+                                                                       "opacity": fade(1.5, dur)}),
+    ], dur=dur)
+
+
+def logo_ring(tag="আপনার ব্র্যান্ড", accent="#C084FC", dur=4.0):
+    return comp("Logo Ring Burst", [
+        shape("Ring", "arc", 960, 480, 520, 520, "#000000", fill=False, stroke_width=10, stroke_color=accent, sweep=360,
+              keys={"sweep": [k(0, 0, "bezier", SMOOTH), k(1.1, 360)], "rotation": [k(0, -90), k(1.1, 0)],
+                    "opacity": fade(0, dur, 0.3)}),
+        shape("Burst", "ellipse", 960, 480, 520, 520, "#000000", fill=False, stroke_width=6, stroke_color=accent,
+              keys={"scale_x": [k(1.0, 1), k(1.8, 1.5)], "scale_y": [k(1.0, 1), k(1.8, 1.5)], "opacity": [k(1.0, 0.8), k(1.8, 0)]}),
+        image("Logo", LOGO, 960, 480, 0.75, keys={"scale_x": [k(0.5, 0, "bezier", BACK), k(1.2, 0.75)],
+                                                  "scale_y": [k(0.5, 0, "bezier", BACK), k(1.2, 0.75)],
+                                                  "rotation": [k(0.5, -25, "bezier", SMOOTH), k(1.2, 0)],
+                                                  "opacity": [k(0.5, 0), k(0.7, 1), k(dur - 0.4, 1, "in"), k(dur, 0)]}),
+        text("Tagline", tag, 960, 840, 60, "#FFFFFF", keys={"opacity": fade(1.3, dur), "reveal": [k(1.3, 0, "out"), k(2.0, 1)]}),
+    ], dur=dur)
+
+
+def logo_minimal(tag="SX STUDIO", accent="#FFFFFF", dur=4.0):
+    c = comp("Logo Blur Reveal", [
+        image("Logo", LOGO, 960, 470, 0.7, keys={"blur": [k(0, 30), k(1.0, 0)], "opacity": fade(0, dur, 0.6),
+                                                 "scale_x": [k(0, 0.85, "bezier", SMOOTH), k(1.6, 0.7)],
+                                                 "scale_y": [k(0, 0.85, "bezier", SMOOTH), k(1.6, 0.7)]}),
+        text("Name", tag, 960, 790, 56, accent, letter_spacing=20,
+             keys={"opacity": fade(0.9, dur), "reveal": [k(0.9, 0, "bezier", SMOOTH), k(1.8, 1)]}),
+    ], dur=dur)
+    return _with_reveal(c, {"Name": "center"})
+
+
 BUILTIN = [
     ("titles", "title-cinematic", title_cinematic), ("titles", "title-pop", title_pop),
     ("titles", "title-split", title_split), ("titles", "title-minimal", title_minimal),
@@ -253,6 +373,9 @@ BUILTIN = [
     ("lower_thirds", "lt-news", lower_news), ("lower_thirds", "lt-minimal", lower_minimal),
     ("callouts", "co-pointer", callout_pointer), ("callouts", "co-box", callout_box), ("callouts", "co-arrow", callout_arrow),
     ("social", "so-follow", social_follow), ("social", "so-reel-hook", social_reel_hook), ("social", "so-quote", social_quote),
+    ("infographics", "ig-ring", info_ring), ("infographics", "ig-bars", info_bars), ("infographics", "ig-stat", info_stat),
+    ("infographics", "ig-pie", info_pie),
+    ("logo", "logo-shine", logo_shine), ("logo", "logo-ring", logo_ring), ("logo", "logo-minimal", logo_minimal),
 ]
 
 

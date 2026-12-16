@@ -228,10 +228,12 @@ export type MgTransform = { x: number; y: number; scale_x: number; scale_y: numb
   anchor_x: number; anchor_y: number; skew_x: number; blur: number; reveal: number };
 export type MgText = { text: string; font_id: string | null; size: number; color: string; stroke_width: number; stroke_color: string;
   shadow_opacity: number; shadow_blur: number; shadow_dx: number; shadow_dy: number; letter_spacing: number; line_spacing: number;
-  align: "left" | "center" | "right"; max_width: number };
-export type MgShape = { kind: "rect" | "ellipse" | "triangle"; w: number; h: number; radius: number; color: string; fill: boolean;
-  stroke_width: number; stroke_color: string };
-export type MgLayer = { id: string; name: string; type: "text" | "shape" | "image"; start: number; end: number; hidden: boolean;
+  align: "left" | "center" | "right"; max_width: number; counter?: MgCounter | null };
+/** A counting number: the text shows `prefix + value + suffix`; the "count" property is animated. */
+export type MgCounter = { value: number; decimals: number; prefix: string; suffix: string; bengali: boolean; group: boolean };
+export type MgShape = { kind: "rect" | "ellipse" | "triangle" | "arc"; w: number; h: number; radius: number; color: string; fill: boolean;
+  stroke_width: number; stroke_color: string; start_angle?: number; sweep?: number };
+export type MgLayer = { id: string; name: string; type: "text" | "shape" | "image"; start: number; end: number; hidden: boolean; clip?: boolean;
   text?: MgText; shape?: MgShape; image?: { asset_id: string }; transform: MgTransform;
   reveal_dir: "left" | "right" | "up" | "down" | "center"; keys: Partial<Record<string, MgKey[]>> };
 export type MgComp = { version: 1; name: string; width: number; height: number; fps: number; duration: number;
