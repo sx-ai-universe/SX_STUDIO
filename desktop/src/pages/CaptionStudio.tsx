@@ -1,4 +1,4 @@
-import { Film, FileUp, FolderOpen, MessageSquareText, Sparkles, Subtitles, Trash2 } from "lucide-react";
+import { ArrowLeft, Film, FileUp, FolderOpen, MessageSquareText, Sparkles, Subtitles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Dialog, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
@@ -96,10 +96,13 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
   }
 
   const open = !!(asset && track && track.asset_id === asset.id);
+  /** Back to the start: pick or import another video (captions are saved as you go, nothing is lost). */
+  const toStart = () => { setSetup(false); setTrackId(null); setAssetId(null); };
   return (
     <div className={`flex flex-col gap-3 ${open && !setup ? "xl:h-full" : ""}`}>
       {open && !setup && (
         <div className="glass px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
+          <GhostButton onClick={toStart} title="Back to the start: open another video or captions (your captions are already saved)"><ArrowLeft size={15} /> Back</GhostButton>
           <Icon size={18} className="text-violet-400" /><span className="font-semibold mr-1">{title}</span>
           <select value={assetId ?? ""} onChange={(e) => { setAssetId(e.target.value || null); setTrackId(null); }} className="bg-chip border border-line rounded-full px-3 h-9 outline-none max-w-[260px]">
             {media.map((a) => <option key={a.id} value={a.id}>{a.name} · {fmtDur(a.duration)}</option>)}
@@ -113,6 +116,13 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
         </div>
       )}
       {(!open || setup) && <Panel title={<span className="flex items-center gap-2"><Icon size={18} className="text-violet-400" /> {title}</span>}>
+        {(asset || setup) && (
+          <div className="flex items-center gap-2 mb-3">
+            {open && setup
+              ? <GhostButton onClick={() => setSetup(false)} title="Close this and go back to the captions you were editing"><ArrowLeft size={15} /> Cancel</GhostButton>
+              : <GhostButton onClick={toStart} title="Back to the start: import or choose another video"><ArrowLeft size={15} /> Back</GhostButton>}
+          </div>
+        )}
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
           <div className="space-y-3 min-w-0">
             {!asset && importCard}
@@ -183,7 +193,6 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
             </div>
           )}
         </div>
-        {open && <div className="mt-3 text-right"><button className="text-xs text-muted underline" onClick={() => setSetup(false)}>Back to the editor</button></div>}
       </Panel>}
 
       {trackErr && <ErrorNote message={trackErr} />}
