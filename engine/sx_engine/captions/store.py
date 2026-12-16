@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sx_engine.ai import asr
 from sx_engine.captions import burn as cburn
 from sx_engine.captions import cues as C
-from sx_engine.captions import spelling
+from sx_engine.captions import polish, spelling
 from sx_engine.core.config import settings
 from sx_engine.core.jobs import Job, jobs
 from sx_engine.media.library import cache_of
@@ -140,8 +140,17 @@ def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str |
 
     def run(job: Job) -> dict:
         r = get(job)
+        segments, polished = r["segments"], 0
+        if r["language"] == "bn" and polish.available():
+            # English words back to English, misspellings fixed — read by a local AI before any line is made
+            from sx_engine.ai import asr
+            asr.unload()  # free the GPU for the language model
+            job.update(0.0, "AI is reading the transcript… (English words to English, spelling)")
+            segments, report = polish.polish(segments, progress=lambda f: job.update(f, f"AI is reading the transcript… {f:.0%}"),
+                                             cancelled=job._cancel.is_set)
+            polished = sum(len(x["changes"]) for x in report)
         job.update(0.99, "Splitting into caption lines…")
-        cues = C.build(r["segments"], max_chars=max_chars)
+        cues = C.build(segments, max_chars=max_chars)
         fixed = 0
         if r["language"] == "bn":
             job.update(0.995, "Fixing Bangla spelling…")
@@ -151,7 +160,7 @@ def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str |
                           r["language"], mid)
         return {"track_id": track["id"], "count": len(cues), "language": r["language"],
                 "language_probability": r["language_probability"], "model_id": mid, "device": r["device"],
-                "speed_x": r["speed_x"], "processing_seconds": r["processing_seconds"], "reused": r.get("reused", False), "spelling_fixed": fixed}
+                "speed_x": r["speed_x"], "processing_seconds": r["processing_seconds"], "reused": r.get("reused", False), "spelling_fixed": fixed, "ai_fixed": polished}
     return jobs.submit("captions", f"Captions for {p.name}", run, target=f"captions:{asset_id}")
 
 

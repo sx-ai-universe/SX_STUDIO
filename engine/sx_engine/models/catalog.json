@@ -319,6 +319,25 @@
    ]
   },
   {
+   "id": "gemma3-12b",
+   "kind": "llm",
+   "name": "Gemma 3 12B (Bangla + English)",
+   "description": "Google's Gemma 3: strong in Bangla and English. Used to polish Bangla captions (English words in English, spelling). Fits a 12 GB GPU.",
+   "license": "Gemma Terms of Use (ai.google.dev/gemma/terms)",
+   "source": "huggingface.co/unsloth/gemma-3-12b-it-GGUF",
+   "revision": "d15e4c7dc21dc55d56bf8549db57a71ad8a2a35d",
+   "vram_gb": 8.5,
+   "ram_gb": 10.0,
+   "files": [
+    {
+     "url": "https://huggingface.co/unsloth/gemma-3-12b-it-GGUF/resolve/d15e4c7dc21dc55d56bf8549db57a71ad8a2a35d/gemma-3-12b-it-Q4_K_M.gguf",
+     "path": "gemma-3-12b-it-Q4_K_M.gguf",
+     "size": 7300778336,
+     "sha256": "15b8fd9d8672cd4240c178c217ca781409291f34e353d2e913b29c7602ceb3ff"
+    }
+   ]
+  },
+  {
    "id": "llama-cuda13",
    "kind": "runtime",
    "name": "AI Runtime (NVIDIA, CUDA 13)",

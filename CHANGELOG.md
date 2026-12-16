@@ -1,6 +1,7 @@
 # Changelog
 
-## 0.7.5 (not released yet)
+## 0.7.5
+- English words in English: after Bangla transcription, Gemma 3 12B (new in the AI Model Manager) marks the words that are English written in Bangla letters (মাইক্রোফোন → microphone, মাইক্রোফোনটা → microphone-টা). A change is kept only if the English sounds like the Bangla letters; Bangla words are never changed; decided words are remembered, so the next video needs no AI time for them.
 - Bangla captions: new Bangla Whisper model (Bengali.AI fine-tune, Apache-2.0) in the AI Model Manager, used by default for Bangla. Transcription is batched in 15 s pieces: a 3-minute video took 4 min before and now takes 10 s (about 3 minutes for 1 hour on an RTX 3060), with no repeated or missing words at piece ends.
 - Captions stay in one place: below the middle a 2-line caption grows upward from the same bottom edge as a 1-line one (above the middle it grows downward), in the preview and the export alike.
 - Caption Studio stays smooth on long videos: the line list is no longer redrawn every frame while playing.

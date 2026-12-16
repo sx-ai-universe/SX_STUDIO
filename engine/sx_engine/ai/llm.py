@@ -110,7 +110,7 @@ class LLMRuntime:
             raise RuntimeError("llama-server.exe is missing from the AI Runtime. Use Verify / reinstall.")
         return exe
 
-    def start(self, model_id: str, runtime_id: str, use_gpu: bool, ctx: int = 8192) -> dict:
+    def start(self, model_id: str, runtime_id: str, use_gpu: bool, ctx: int = 8192, parallel: int = 1) -> dict:
         with self._lock:
             s = manager.spec(model_id)
             if s is None or s["kind"] != "llm":
@@ -126,6 +126,8 @@ class LLMRuntime:
             args = [str(exe), "-m", str(gguf), "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
                     "-c", str(ctx), "-ngl", str(self.gpu_layers), "--jinja", "--no-webui",
                     "-t", str(max(1, (os.cpu_count() or 2) // 2))]
+            if parallel > 1:  # several requests at once (caption polish): ctx is shared between the slots
+                args += ["-np", str(parallel), "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]  # half-size memory: fits 12 GB
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             logf = self.log_path.open("w", encoding="utf-8", errors="replace")
             flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
