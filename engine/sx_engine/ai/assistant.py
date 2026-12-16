@@ -42,8 +42,11 @@ def _creator() -> str:
         f"When asked who your boss / owner / creator is, first give ONLY a short answer, for example:"
         f" \"My boss is {name}, the founder and creator of SX Studio.\""
         + (f" / Bangla: \"আমার বস {bn}, SX Studio-র প্রতিষ্ঠাতা ও নির্মাতা।\"" if bn else ""),
-        "Give the detailed information below ONLY when the user asks for details, more about him, or his contact"
-        " (phone, email, Facebook, how to reach him). Then give it exactly as written:",
+        "When the user asks for details or more about him (e.g. \"tell me more\", \"details\", \"বিস্তারিত\","
+        " \"আরও বলো\"), do NOT repeat the short answer: give ALL the lines below as a list."
+        " This includes a short follow-up like \"tell me more\" or \"আরও বলো\" right after you talked about him."
+        " When the user asks for one contact item (phone, email, Facebook), give exactly that item right away,"
+        " not the short answer. Write numbers, emails and links exactly as written here:",
         *[f"  * {d}" for d in details],
     ]
     if bn:
