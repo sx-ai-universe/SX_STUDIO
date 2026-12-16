@@ -477,6 +477,8 @@ export const Engine = {
   mgClean: (comp: unknown) => api<MgComp>("/mg/clean", { method: "POST", body: JSON.stringify({ comp }) }),
   mgExport: (comp: MgComp, format: MgFormat, assetId?: string | null, at = 0) =>
     api<JobInfo>("/mg/export", { method: "POST", body: JSON.stringify({ comp, format, asset_id: assetId ?? null, at }) }),
+  mgTrack: (comp: MgComp, layerId: string, t: number, x: number, y: number, box: number) =>
+    api<JobInfo>("/mg/track", { method: "POST", body: JSON.stringify({ comp, layer_id: layerId, t, x, y, box }) }),
   saveTemplate: (name: string, category: "captions" | "motion", data: object) =>
     api<Template>("/templates", { method: "POST", body: JSON.stringify({ name, category, data }) }),
   deleteTemplate: (id: string) => api<{ ok: boolean }>(`/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),

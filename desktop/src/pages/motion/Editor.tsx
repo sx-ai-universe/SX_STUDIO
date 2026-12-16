@@ -1,13 +1,15 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Circle, CircleDashed, Copy, Film, Hash, Music, Diamond, Download, Eye, EyeOff, Image as ImageIcon, Pause, Play,
+import { ArrowLeft, ChevronDown, ChevronUp, Circle, CircleDashed, Copy, Crosshair, Film, Hash, Music, Diamond, Download, Eye, EyeOff, Image as ImageIcon, Pause, Play,
   Redo2, Repeat, Save, ScanEye, SkipBack, SkipForward, Square, StepBack, StepForward, Trash2, Triangle, Type, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
+import { isActive, useJob } from "../../hooks/useJob";
+import { JobBar } from "../AIModels";
 import { Engine, mgFrame, type Asset, type MgComp, type MgEase, type MgLayer, type MgShape } from "../../services/engine";
 import { useApp } from "../../stores/app";
 import { ExportDialog } from "./ExportDialog";
 import { GraphEditor } from "./GraphEditor";
-import { BUILTIN_IMAGES, drawFrame, EASES, fmtTime, inside, keyAt, keyTimes, layerCorners, moveKeys, newId, num, removeKeysAt, setValue,
+import { applyTrack, BUILTIN_IMAGES, drawFrame, EASES, fmtTime, inside, keyAt, keyTimes, layerCorners, moveKeys, newId, num, removeKeysAt, setValue,
   toggleKey, valueAt, type Prop } from "./model";
 import { useMedia, usePictures } from "./pictures";
 import { Timeline } from "./Timeline";
@@ -43,6 +45,8 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
   const videos = (assets ?? []).filter((a) => a.kind === "video" && a.status === "ok");
   const sounds = (assets ?? []).filter((a) => (a.kind === "audio" || (a.kind === "video" && a.has_audio)) && a.status === "ok");
   const [mediaTick, setMediaTick] = useState(0);
+  const [pick, setPick] = useState(false);                         // next canvas click = the spot to track
+  const [trackPt, setTrackPt] = useState<{ x: number; y: number; t: number; box: number } | null>(null);
   const redraw = useCallback(() => setMediaTick((x) => x + 1), []);
   const err = useCallback((e: unknown) => notify(e instanceof Error ? e.message : String(e), "error"), [notify]);
 
@@ -111,7 +115,14 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
         ctx.beginPath(); ctx.arc(num(layer, "x", t), num(layer, "y", t), 5 / fit, 0, Math.PI * 2); ctx.fill();
       }
     }
-  }, [comp, t, fit, dpr, pics, version, layer, playing, mediaTick]);
+    if (trackPt && !playing) {   // the spot to follow: a cross in its square
+      ctx.setTransform(fit * dpr, 0, 0, fit * dpr, 0, 0);
+      ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2 / fit;
+      const { x, y, box: b } = trackPt;
+      ctx.strokeRect(x - b / 2, y - b / 2, b, b);
+      ctx.beginPath(); ctx.moveTo(x - b / 4, y); ctx.lineTo(x + b / 4, y); ctx.moveTo(x, y - b / 4); ctx.lineTo(x, y + b / 4); ctx.stroke();
+    }
+  }, [comp, t, fit, dpr, pics, version, layer, playing, mediaTick, trackPt]);
 
   const drag = useRef<{ id: string; px: number; py: number; x: number; y: number } | null>(null);
   const toComp = (e: React.PointerEvent) => {
@@ -120,6 +131,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
   };
   const onDown = (e: React.PointerEvent) => {
     const p = toComp(e);
+    if (pick) { setTrackPt({ x: p[0], y: p[1], t, box: trackPt?.box ?? 160 }); setPick(false); return; }
     const hit = [...comp.layers].reverse().find((l) => !l.hidden && l.start <= t && t < l.end && (() => { const c = layerCorners(l, t, pics); return c && inside(p, c); })());
     if (!hit) { setSel(null); return; }
     setSel(hit.id);
@@ -267,7 +279,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
         {/* canvas */}
         <div className="flex-1 min-w-0 flex flex-col gap-2 min-h-0">
           <div ref={wrap} className="flex-1 min-h-[200px] relative grid place-items-center overflow-hidden glass !p-0">
-            <canvas ref={cv} className="checker shadow-xl touch-none" style={{ width: comp.width * fit, height: comp.height * fit, cursor: drag.current ? "grabbing" : "default" }}
+            <canvas ref={cv} className="checker shadow-xl touch-none" style={{ width: comp.width * fit, height: comp.height * fit, cursor: pick ? "crosshair" : drag.current ? "grabbing" : "default" }}
               onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} />
             {exact && (
               <div className="absolute inset-0 bg-black/80 grid place-items-center p-6 z-10" onClick={() => setExact(null)}>
@@ -295,8 +307,14 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
         {/* properties */}
         <div className="glass w-[330px] shrink-0 p-3 overflow-y-auto scroll-thin text-sm">
           {!layer ? <p className="text-muted text-sm">Click a layer on the canvas or in the list to edit it.</p> : (
+            <>
             <Props l={layer} t={t} fonts={fonts} images={images} videos={videos} sounds={sounds} dur={comp.duration}
               set={(fn, merge) => updateLayer(layer.id, fn, merge)} />
+            {!layer.video && !layer.audio && comp.layers.some((x) => x.type === "video") && (
+              <TrackPanel comp={comp} l={layer} t={t} pick={pick} setPick={setPick} pt={trackPt} setPt={setTrackPt}
+                onDone={(points) => { updateLayer(layer.id, (x) => applyTrack(x, points)); setTrackPt(null); }} />
+            )}
+            </>
           )}
         </div>
       </div>
@@ -307,6 +325,45 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
         moveKeys={(l, from, to) => moveKeys(l, from, to)} removeKeys={(l, at) => removeKeysAt(l, at)} />
 
       {exporting && <ExportDialog comp={comp} onClose={() => setExporting(false)} />}
+    </div>
+  );
+}
+
+/** Motion tracking: the selected layer follows a spot in a video layer. */
+function TrackPanel({ comp, l, t, pick, setPick, pt, setPt, onDone }: { comp: MgComp; l: MgLayer; t: number; pick: boolean;
+  setPick: (v: boolean) => void; pt: { x: number; y: number; t: number; box: number } | null;
+  setPt: (p: { x: number; y: number; t: number; box: number } | null) => void; onDone: (points: [number, number, number][]) => void }) {
+  const { notify } = useApp();
+  const vids = comp.layers.filter((x) => x.type === "video");
+  const [vid, setVid] = useState(vids.at(-1)?.id ?? "");
+  const [job, setJob] = useJob((j) => {
+    if (j.status === "done") {
+      const r = j.result as { points: [number, number, number][]; lost_at: number | null };
+      onDone(r.points);
+      notify(r.lost_at != null ? `Followed until ${r.lost_at.toFixed(2)}s, then the spot was lost (covered or changed too much). Pick it again there to go on.`
+        : `Tracked ${r.points.length} frames — “${l.name}” now follows the spot`, r.lost_at != null ? "info" : "success");
+    } else if (j.status === "failed") notify(`Tracking failed: ${j.error}`, "error");
+  });
+  const v = vids.find((x) => x.id === vid) ?? vids.at(-1);
+  return (
+    <div className="space-y-1.5 pt-1">
+      <div className="text-xs uppercase tracking-wide text-faint">Motion tracking</div>
+      <p className="text-[11px] text-faint">Make “{l.name}” follow something in a video: go to the first frame, pick the spot, press Track.</p>
+      {vids.length > 1 && <select value={v?.id} onChange={(e) => setVid(e.target.value)} className={`${inp} w-full`}>{vids.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+      <div className="flex items-center gap-1.5">
+        <button onClick={() => setPick(!pick)} className={`flex items-center gap-1 px-3 h-8 rounded-full text-xs ${pick ? "grad-accent text-white" : "bg-chip"}`}>
+          <Crosshair size={14} /> {pick ? "Click the spot on the video…" : pt ? "Pick again" : "Pick the spot"}</button>
+        {pt && <label className="flex items-center gap-1 text-xs text-muted">Box <input type="number" min={16} max={400} step={4} value={pt.box}
+          onChange={(e) => setPt({ ...pt, box: Math.max(16, Math.min(400, +e.target.value)) })} className={`${inp} w-16`} /></label>}
+      </div>
+      {pt && Math.abs(pt.t - t) > 1e-3 && <p className="text-[11px] text-amber-300">The spot was picked at {pt.t.toFixed(2)}s; tracking starts there.</p>}
+      <div className="flex items-center gap-2">
+        <button disabled={!pt || !v || isActive(job)} onClick={async () => { try { setJob(await Engine.mgTrack(comp, v!.id, pt!.t, pt!.x, pt!.y, pt!.box)); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}
+          className="px-4 h-8 rounded-full grad-accent text-white text-xs disabled:opacity-40">Track</button>
+        {job && isActive(job) && <button className="text-xs underline text-muted" onClick={() => Engine.cancelJob(job.id)}>Cancel</button>}
+      </div>
+      {job && isActive(job) && <JobBar j={job} />}
+      <p className="text-[11px] text-faint">Box = the size of the spot's square: big enough to hold a clear pattern (a face, a logo, a corner).</p>
     </div>
   );
 }

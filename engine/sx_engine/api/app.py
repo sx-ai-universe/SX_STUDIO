@@ -276,6 +276,15 @@ class MgExport(BaseModel):
     at: float = Field(0, ge=0)
 
 
+class MgTrack(BaseModel):
+    comp: dict
+    layer_id: str = Field(max_length=40)    # the video layer
+    t: float = Field(ge=0)
+    x: float
+    y: float
+    box: float = Field(160, ge=16, le=800)
+
+
 class TemplateIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     category: Literal["captions", "motion"]
@@ -891,6 +900,18 @@ def create_app() -> FastAPI:
                 return mg_comp_mod.export(c, body.format, out, video=video, encoding=rec["encoding"],
                                           on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled)
             return jobs.submit("mg-export", f"Export {c['name']}", run, target=f"mg:{out.name}").to_dict()
+        return _cap_errors(go)
+
+    @app.post("/mg/track", dependencies=auth)
+    def mg_track(body: MgTrack) -> dict:
+        def go():
+            from sx_engine.motion import track as mg_track_mod
+            c = mg_comp_mod.clean(body.comp)
+
+            def run(job):
+                return mg_track_mod.track(c, body.layer_id, body.t, body.x, body.y, box=body.box,
+                                          on_progress=lambda x: job.update(x, "Tracking…"), cancelled=lambda: job.cancelled)
+            return jobs.submit("mg-track", "Motion tracking", run, target=f"mg-track:{body.layer_id}").to_dict()
         return _cap_errors(go)
 
     @app.post("/motion/burn", dependencies=auth)

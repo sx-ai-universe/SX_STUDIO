@@ -333,3 +333,16 @@ export const fmtTime = (t: number, fps: number) => {
   const s = Math.floor(t), f = Math.round((t - s) * fps);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}:${String(f).padStart(2, "0")}`;
 };
+
+/** Makes `l` follow tracked points [t, x, y] (keys on x and y), keeping its distance from the spot at the first point. */
+export function applyTrack(l: MgLayer, points: [number, number, number][]): MgLayer {
+  if (!points.length) return l;
+  const t0 = points[0][0], a = t0, b = points[points.length - 1][0];
+  const dx = num(l, "x", t0) - points[0][1], dy = num(l, "y", t0) - points[0][2];
+  const keys = { ...l.keys };
+  for (const [p, d, col] of [["x", dx, 1], ["y", dy, 2]] as const) {
+    const keep = (l.keys[p] ?? []).filter((k) => k.t < a - 1e-4 || k.t > b + 1e-4);
+    keys[p] = [...keep, ...points.map((q) => ({ t: q[0], v: Math.round((q[col] + d) * 100) / 100, ease: "linear" as MgEase }))].sort((m, n) => m.t - n.t);
+  }
+  return { ...l, keys };
+}

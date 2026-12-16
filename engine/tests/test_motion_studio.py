@@ -1,5 +1,6 @@
 """Motion Graphics Studio: compositions, keyframes, easing, layer placement, presets and real exports."""
 import io
+import math
 import json
 import subprocess
 import time
@@ -270,3 +271,30 @@ def test_export_mixes_sound_of_video_and_audio_layers(clip, tmp_path):
     comp["layers"] = [{**comp["layers"][0], "video": {**comp["layers"][0]["video"], "muted": True}}]
     r = C.export(comp, "mp4", tmp_path / "silent.mp4")
     assert not r.get("audio")
+
+
+# ---------------- Phase 2: motion tracking ----------------
+def test_tracking_follows_a_moving_spot(tmp_path, monkeypatch):
+    from sx_engine.media import ff
+    from sx_engine.motion import track as TR
+    v = tmp_path / "move.mp4"
+    # a 64 px pattern moving right and in a wave over a noisy background, 2 s
+    ff.run(["-f", "lavfi", "-i", "nullsrc=s=960x540:r=30:d=2,geq=random(1)*200:128:128,format=yuv420p",
+            "-f", "lavfi", "-i", "testsrc2=s=64x64:r=30:d=2",
+            "-filter_complex", "[0][1]overlay=x='200+150*t':y='200+40*sin(3*t)'", "-c:v", "libx264", "-crf", "12",
+            "-pix_fmt", "yuv420p", str(v)])
+    monkeypatch.setattr(C, "_media", lambda aid, kind: (v, {"kind": "video", "width": 960, "height": 540, "duration": 2.0}))
+    comp = C.clean({"width": 1920, "height": 1080, "duration": 2, "fps": 30, "layers": [
+        {"type": "video", "video": {"asset_id": "v"}, "transform": {"x": 960, "y": 540, "scale_x": 2, "scale_y": 2}},
+        {"type": "text", "text": {"text": "লক্ষ্য", "size": 40}, "transform": {"x": 600, "y": 400}}]})
+    vid, label = comp["layers"]
+    centre = lambda t: ((200 + 150 * t + 32) * 2, (200 + 40 * math.sin(3 * t) + 32) * 2)   # composition pixels
+    r = TR.track(comp, vid["id"], 0.0, *centre(0.0), box=60)
+    assert r["lost_at"] is None and len(r["points"]) >= 59
+    err = max(math.dist(p[1:], centre(p[0])) for p in r["points"])
+    assert err < 6, err                                     # within 3 video pixels (x2 scale) over the whole move
+    moved = TR.apply(label, r["points"], 0.0)
+    assert len(moved["keys"]["x"]) == len(r["points"])
+    # the label keeps its offset from the spot
+    t = r["points"][30][0]
+    assert abs(C.value_at(moved, "x", t) - (centre(t)[0] + 600 - centre(0)[0])) < 6
