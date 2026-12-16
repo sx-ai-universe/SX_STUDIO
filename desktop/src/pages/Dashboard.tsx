@@ -53,7 +53,6 @@ function CreativeGrowth() {
   const [range, setRange] = useState<Range>("month");
   const days = range === "week" ? 7 : new Date().getDate();
   const { data, error } = useEngineData(() => Engine.activity(days), [days]);
-  const total = data?.reduce((a, d) => a + d.count, 0) ?? 0;
 
   return (
     <Panel className="h-full" title={t("Creative Growth")} action={
@@ -62,38 +61,107 @@ function CreativeGrowth() {
         <option value="week">This Week</option>
         <option value="month">This Month</option>
       </select>}>
-      {error ? <ErrorNote message={error} /> : (
-        <>
-          <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-bold">{total}</span>
-            <span className="text-sm text-muted">project actions {range === "week" ? "in the last 7 days" : "this month"}</span>
-          </div>
-          <GrowthChart data={data ?? []} />
-        </>
-      )}
+      {error ? <ErrorNote message={error} /> : <GrowthChart data={data ?? []} />}
     </Panel>
   );
 }
 
+/** Growth multiplier of each day: 1.00x = no work yet in this range; every project action adds to it,
+ *  measured against the first working day (so that day reaches 2.00x). Real project actions only. */
+function growthOf(data: DayCount[]): number[] {
+  const base = data.find((d) => d.count > 0)?.count ?? 0;
+  let cum = 0;
+  return data.map((d) => { cum += d.count; return base ? 1 + cum / base : 1; });
+}
+
+/** Monotone cubic path through the points (smooth, never swings above or below the data). */
+function smoothPath(p: [number, number][]): string {
+  if (p.length < 2) return p.length ? `M${p[0][0]},${p[0][1]}` : "";
+  const n = p.length, d: number[] = [], m: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]));
+  m.push(d[0]);
+  for (let i = 1; i < n - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2);
+  m.push(d[n - 2]);
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], h = Math.hypot(a, b);
+    if (h > 3) { m[i] = (3 * a * d[i]) / h; m[i + 1] = (3 * b * d[i]) / h; }
+  }
+  let s = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const dx = (p[i + 1][0] - p[i][0]) / 3;
+    s += ` C${(p[i][0] + dx).toFixed(1)},${(p[i][1] + m[i] * dx).toFixed(1)} ${(p[i + 1][0] - dx).toFixed(1)},${(p[i + 1][1] - m[i + 1] * dx).toFixed(1)} ${p[i + 1][0].toFixed(1)},${p[i + 1][1].toFixed(1)}`;
+  }
+  return s;
+}
+
 function GrowthChart({ data }: { data: DayCount[] }) {
-  const W = 460, H = 130, P = 6;
-  const cum = useMemo(() => { let s = 0; return data.map((d) => (s += d.count)); }, [data]);
-  const max = Math.max(1, ...cum);
-  if (cum.length === 0 || cum[cum.length - 1] === 0)
+  const ro = useRef<ResizeObserver | null>(null);
+  const [size, setSize] = useState({ w: 460, h: 150 });
+  const [hover, setHover] = useState<number | null>(null);
+  const box = (el: HTMLDivElement | null) => {   // measure whenever the chart box appears
+    ro.current?.disconnect();
+    if (!el) return;
+    ro.current = new ResizeObserver(([e]) => setSize({ w: Math.max(200, e.contentRect.width), h: Math.max(50, e.contentRect.height) }));
+    ro.current.observe(el);
+  };
+  const g = useMemo(() => growthOf(data), [data]);
+  const vals = g;
+  if (!data.some((d) => d.count > 0))
     return <p className="text-sm text-muted mt-6">No activity yet. Create a project and your growth will show here.</p>;
-  const pts = cum.map((v, i) => [P + (i * (W - 2 * P)) / Math.max(1, cum.length - 1), H - P - (v / max) * (H - 2 * P)]);
-  const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+
+  const top = Math.max(...vals);
+  const step = top <= 4 ? 1 : top <= 8 ? 2 : top <= 20 ? 5 : Math.pow(10, Math.ceil(Math.log10(top / 4)));
+  const yMax = Math.max(2, Math.ceil(top / step) * step);   // axis from 1.00x up to a round number
+  const ticks: number[] = [];
+  for (let v = yMax; v > 1 + 1e-9; v -= step) ticks.push(v);
+  ticks.push(1);
+  const { w: W, h: H } = size, L = 62, R = 22, T = 26, B = 8;
+  const x = (i: number) => L + (i * (W - L - R)) / Math.max(1, data.length - 1);
+  const y = (v: number) => T + (1 - (v - 1) / (yMax - 1)) * (H - T - B);
+  const pts = g.map((v, i) => [x(i), y(v)] as [number, number]);
+  const line = smoothPath(pts);
   const [lx, ly] = pts[pts.length - 1];
+  const today = g[g.length - 1];
+  const hv = hover;
+  const fmtDay = (d: string) => new Date(d + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[140px] short:h-[86px] tiny:h-[54px] mt-2" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id="gl" x1="0" x2="1"><stop offset="0" stopColor="#3b82f6" /><stop offset="1" stopColor="#a855f7" /></linearGradient>
-        <linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#8b5cf6" stopOpacity=".45" /><stop offset="1" stopColor="#8b5cf6" stopOpacity="0" /></linearGradient>
-      </defs>
-      <path d={`${line} L${lx},${H} L${P},${H} Z`} fill="url(#ga)" />
-      <path d={line} fill="none" stroke="url(#gl)" strokeWidth="3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-      <circle cx={lx} cy={ly} r="5" fill="#fff" stroke="#3b82f6" strokeWidth="3" />
-    </svg>
+    <div ref={box} className="relative w-full h-[150px] short:h-[96px] tiny:h-[62px] mt-1 select-none"
+      onMouseMove={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const i = Math.round(((e.clientX - r.left - L) / (W - L - R)) * Math.max(1, data.length - 1));
+        setHover(Math.min(data.length - 1, Math.max(0, i)));
+      }} onMouseLeave={() => setHover(null)}>
+      <svg width={W} height={H} className="absolute inset-0 overflow-visible">
+        <defs>
+          <linearGradient id="gl" x1="0" x2="1"><stop offset="0" stopColor="#3b82f6" /><stop offset="1" stopColor="#a855f7" /></linearGradient>
+          <linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#8b5cf6" stopOpacity=".45" /><stop offset="1" stopColor="#8b5cf6" stopOpacity="0" /></linearGradient>
+        </defs>
+        {ticks.map((v) => (
+          <g key={v}>
+            <text x={L - 14} y={y(v) + 5} textAnchor="end" className="fill-current text-muted" fontSize="14">{v.toFixed(2)}x</text>
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="currentColor" className="text-line" strokeDasharray="2 6" />
+          </g>
+        ))}
+        <path d={`${line} L${lx},${H - B} L${pts[0][0]},${H - B} Z`} fill="url(#ga)" />
+        <path d={line} fill="none" stroke="url(#gl)" strokeWidth="3" strokeLinecap="round" />
+        {g.map((v, i) => (     // one dot per day
+          <circle key={i} cx={x(i)} cy={y(v)} r={hv === i ? 5 : data[i].count ? 2.6 : 1.6} fill={data[i].count ? "#c4b5fd" : "#6d5fa8"} />
+        ))}
+        {hv != null && <line x1={x(hv)} x2={x(hv)} y1={T - 6} y2={H - B} stroke="#a78bfa" strokeOpacity=".5" />}
+        <circle cx={lx} cy={ly} r="6" fill="#fff" stroke="#3b82f6" strokeWidth="3" style={{ filter: "drop-shadow(0 0 6px #a855f7)" }} />
+        <text x={lx} y={Math.max(16, ly - 14)} textAnchor="end" className="fill-current" fontSize="22" fontWeight="700">{today.toFixed(2)}x</text>
+      </svg>
+      {hv != null && (
+        <div className="absolute pointer-events-none glass !bg-panel-strong px-3 py-2 text-xs whitespace-nowrap z-10"
+          style={{ left: Math.min(Math.max(x(hv) - 70, 0), W - 150), top: Math.max(0, y(g[hv]) - 74) }}>
+          <div className="font-semibold">{fmtDay(data[hv].date)}{hv === data.length - 1 ? " · today" : ""}</div>
+          <div className="text-muted">{data[hv].count} action{data[hv].count === 1 ? "" : "s"} that day</div>
+          <div className="grad-text font-bold text-sm">{g[hv].toFixed(2)}x growth</div>
+        </div>
+      )}
+    </div>
   );
 }
 
