@@ -201,6 +201,8 @@ def polish(segments: list[dict], progress=None, cancelled=None) -> tuple[list[di
             v = workload.vram()
             # the 12B model needs about 7.5 GB of GPU memory plus ~0.4 GB per parallel slot; else run it on the CPU
             on_gpu = runtime_id != "llama-cpu" and (v is None or v["free_mb"] >= 7700 + 400 * parallel)
+            if on_gpu and v and parallel >= 4 and v["free_mb"] >= 7700 + 400 * 8:
+                parallel = 8  # a 12 GB card with room to spare answers 8 at once (~20% faster than 4)
             if not on_gpu and runtime_id != "llama-cpu":
                 log.warning("Not enough free GPU memory for the caption AI; using the CPU (slower)")
                 parallel = 2
