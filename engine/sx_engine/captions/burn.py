@@ -234,11 +234,18 @@ def preview(src: Path, info: dict, text: str | None, st: CaptionStyle, t: float,
 
 def _overlay_list(cues: list[dict], st: CaptionStyle, W: int, H: int, duration: float, work: Path,
                   on_progress: Callable[[float], None] | None, fps: float = 30.0) -> tuple[Path, int]:
+    """One full-frame transparent PNG per caption state, listed with its duration for ffmpeg's concat.
+    Drawn on several CPU threads at once (the drawing and PNG packing let go of Python's lock)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sx_engine.gpu import workload
+
     work.mkdir(parents=True, exist_ok=True)
     blank = work / "blank.png"
     Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(blank, compress_level=1)
     lines = ["ffconcat version 1.0"]
-    t, missing = 0.0, 0
+    todo: list[tuple[str, str, dict, bool]] = []
+    t = 0.0
     for i, c in enumerate(cues):
         if c["start"] >= duration:
             break
@@ -249,24 +256,33 @@ def _overlay_list(cues: list[dict], st: CaptionStyle, W: int, H: int, duration: 
             s0 = max(s0, t)
             if s1 - s0 < 1e-4:
                 continue
-            img, pos = render_cue(c["text"], st, W, H, **kw)
-            missing += pos["notdef"] if si == 0 else 0
-            full = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-            px, py = pos["x"], pos["y"]
-            if px < 0 or py < 0:  # a popped caption wider than the frame: crop instead of moving it
-                img = img.crop((max(0, -px), max(0, -py), img.width, img.height))
-                px, py = max(0, px), max(0, py)
-            full.alpha_composite(img, (px, py))
             name = f"c{i:05d}_{si:03d}.png"
-            full.save(work / name, compress_level=1)
+            todo.append((name, c["text"], kw, si == 0))
             lines += [f"file {name}", f"duration {s1 - s0:.3f}"]
             t = s1
         t = max(t, end)
-        if on_progress:
-            on_progress((i + 1) / len(cues))
     if duration > t:
         lines += ["file blank.png", f"duration {duration - t:.3f}"]
     lines.append("file blank.png")  # concat quirk: the last file's duration needs a following entry
+
+    def draw(job: tuple[str, str, dict, bool]) -> int:
+        name, text, kw, first = job
+        img, pos = render_cue(text, st, W, H, **kw)
+        full = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        px, py = pos["x"], pos["y"]
+        if px < 0 or py < 0:  # a popped caption wider than the frame: crop instead of moving it
+            img = img.crop((max(0, -px), max(0, -py), img.width, img.height))
+            px, py = max(0, px), max(0, py)
+        full.alpha_composite(img, (px, py))
+        full.save(work / name, compress_level=1)
+        return pos["notdef"] if first else 0
+
+    missing = 0
+    with ThreadPoolExecutor(max(1, min(8, workload.profile()["threads"]))) as ex:
+        for n, m in enumerate(ex.map(draw, todo)):
+            missing += m
+            if on_progress and (n % 4 == 0 or n + 1 == len(todo)):
+                on_progress((n + 1) / max(len(todo), 1))
     lst = work / "captions.ffconcat"
     lst.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return lst, missing

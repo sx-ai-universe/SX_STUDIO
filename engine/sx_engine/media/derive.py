@@ -37,14 +37,37 @@ def thumbnail(src: Path, info: dict, out: Path) -> Path | None:
 
 
 def filmstrip(src: Path, info: dict, out: Path, frames: int = 10) -> Path | None:
-    """One image with N evenly spaced frames, for hover-scrubbing in the library."""
+    """One image with N evenly spaced frames, for hover-scrubbing in the library. Each frame is reached by
+    jumping straight to its time (decoding the whole video for 10 pictures took half a minute)."""
+    import io
+    from concurrent.futures import ThreadPoolExecutor
+
     dur = info.get("duration") or 0
     if info["kind"] != "video" or dur < 1:
         return None
     out.parent.mkdir(parents=True, exist_ok=True)
-    ff.run(["-i", str(src), "-vf", f"fps={frames}/{dur:.3f},scale=192:-2,tile={frames}x1", "-frames:v", "1",
-            "-q:v", "5", str(out)], timeout=600)
-    return out if out.exists() else None
+
+    def grab(i: int) -> Image.Image | None:
+        t = dur * (i + 0.5) / frames
+        try:
+            jpg = ff.run(["-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1", "-vf", "scale=192:-2", "-q:v", "5",
+                          "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"], capture=True, timeout=60)
+            return Image.open(io.BytesIO(jpg)).convert("RGB") if jpg else None
+        except Exception as e:
+            log.debug("filmstrip frame %d of %s: %s", i, src, e)
+            return None
+
+    with ThreadPoolExecutor(4) as ex:
+        shots = list(ex.map(grab, range(frames)))
+    first = next((x for x in shots if x is not None), None)
+    if first is None:
+        return None
+    strip = Image.new("RGB", (first.width * frames, first.height))
+    for i, x in enumerate(shots):
+        if x is not None:
+            strip.paste(x.resize(first.size), (i * first.width, 0))
+    strip.save(out, "JPEG", quality=80)
+    return out
 
 
 def waveform(src: Path, info: dict, out: Path, buckets: int = 2000) -> dict | None:

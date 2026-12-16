@@ -5,6 +5,7 @@ low marks (উ-কার, ঊ-কার, র-ফলা) are never clipped.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import math
 from dataclasses import dataclass, field
@@ -175,8 +176,24 @@ def _ink_box(mask: np.ndarray) -> list[int] | None:
     return None if len(xs) == 0 else [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
 
 
+_DILATED: dict[tuple, np.ndarray] = {}
+
+
 def _dilate(mask: np.ndarray, r: float) -> np.ndarray:
-    """Round outline: max of the mask shifted over a disc of radius r."""
+    """Round outline: max of the mask shifted over a disc of radius r. Remembered for the last few masks:
+    every animation step of a caption line (only the word colours change) has the same outline."""
+    key = (mask.shape, round(r, 3), hashlib.blake2b(mask.tobytes(), digest_size=16).digest())
+    hit = _DILATED.get(key)
+    if hit is not None:
+        return hit.copy()
+    out = _dilate_now(mask, r)
+    if len(_DILATED) >= 32:
+        _DILATED.clear()
+    _DILATED[key] = out
+    return out.copy()
+
+
+def _dilate_now(mask: np.ndarray, r: float) -> np.ndarray:
     ri = math.ceil(r)
     out = mask.copy()
     h, w = mask.shape
@@ -184,9 +201,9 @@ def _dilate(mask: np.ndarray, r: float) -> np.ndarray:
         for dx in range(-ri, ri + 1):
             if dx * dx + dy * dy > r * r + 0.5:
                 continue
-            shifted = np.zeros_like(mask)
-            shifted[max(dy, 0):h + min(dy, 0), max(dx, 0):w + min(dx, 0)] = mask[max(-dy, 0):h - max(dy, 0), max(-dx, 0):w - max(dx, 0)]
-            np.maximum(out, shifted, out=out)
+            # in place on the overlapping part (a fresh full-size array per offset made 4K captions slow)
+            dst = out[max(dy, 0):h + min(dy, 0), max(dx, 0):w + min(dx, 0)]
+            np.maximum(dst, mask[max(-dy, 0):h - max(dy, 0), max(-dx, 0):w - max(dx, 0)], out=dst)
     return out
 
 

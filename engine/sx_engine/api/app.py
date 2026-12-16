@@ -156,6 +156,10 @@ class CaptionAuto(BaseModel):
     max_chars: int = Field(42, ge=10, le=120)
 
 
+class CaptionAiFix(BaseModel):
+    lines: dict[int, list[str]] = Field(max_length=2000)   # line index -> its doubtful words
+
+
 class CaptionImport(BaseModel):
     asset_id: str = Field(max_length=36)
     text: str = Field(min_length=5, max_length=2_000_000)
@@ -600,6 +604,15 @@ def create_app() -> FastAPI:
     def captions_auto(body: CaptionAuto) -> dict:
         return _cap_errors(lambda: captions.start_auto(body.asset_id, _recommendation(), body.language, body.model_id,
                                                        body.max_chars).to_dict())
+
+    @app.get("/captions-ai", dependencies=auth)
+    def captions_ai_status() -> dict:
+        from sx_engine.captions import aifix
+        return {"available": bool(aifix.available())}
+
+    @app.post("/captions/{track_id}/ai-fix", dependencies=auth)
+    def captions_ai_fix(track_id: str, body: CaptionAiFix) -> dict:
+        return _cap_errors(lambda: captions.start_ai_fix(track_id, _recommendation(), body.lines).to_dict())
 
     @app.post("/captions/import", dependencies=auth)
     def captions_import(body: CaptionImport) -> dict:

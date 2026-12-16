@@ -276,6 +276,7 @@ export async function streamStats(onData: (s: SystemStats) => void, onClose: () 
   return () => { ws.onclose = null; ws.close(); };
 }
 
+export type AiSuggestion = { id?: string; index: number; old: string; new: string };
 export type FontInfo = {
   id: string; file: string; source: "bundled" | "user"; category: string; family: string; style: string;
   weight: number; is_variable: boolean; axes: Record<string, [number, number, number]>; glyph_count: number;
@@ -318,9 +319,15 @@ export type Storage = {
   effective: Record<"output_dir" | "models_dir" | "cache_dir" | "data_dir", string>;
 };
 
+/** Fonts this large (some Bangla fonts are 20 MB+) freeze the whole window for seconds the first time the
+ * browser lays out text with them. They are shown as pictures drawn by the engine instead (FontSampleImage). */
+export const BIG_FONT_KB = 6000;
+export const tooBigForWindow = (f?: FontInfo | null) => !!f && f.size_kb > BIG_FONT_KB;
+
 /** Loads an internal font into the page so the browser can draw it too (for side-by-side comparison). */
 const loadedFaces = new Map<string, Promise<string>>();
 export function loadFontFace(f: FontInfo): Promise<string> {
+  if (tooBigForWindow(f)) return Promise.reject(new EngineError("Font too large to draw in the window", 413));
   if (!loadedFaces.has(f.id)) {
     loadedFaces.set(f.id, (async () => {
       if (!conn) await connect();
@@ -379,6 +386,10 @@ export const Engine = {
     api<SilenceResult>(`/assets/${id}/silence`, { method: "POST", body: JSON.stringify({ noise_db, min_silence }) }),
   captionTracks: (assetId?: string) => api<CaptionTrack[]>(`/captions${assetId ? `?asset_id=${assetId}` : ""}`),
   captionTrack: (id: string) => api<CaptionTrack>(`/captions/${id}`),
+  captionAi: () => api<{ available: boolean }>("/captions-ai"),
+  /** Lines (index -> its doubtful words) for the AI to check; the job's result is { suggestions: AiSuggestion[] }. */
+  aiFixCaptions: (id: string, lines: Record<number, string[]>) =>
+    api<JobInfo>(`/captions/${id}/ai-fix`, { method: "POST", body: JSON.stringify({ lines }) }),
   autoCaptions: (assetId: string, language: "auto" | "bn" | "en", modelId: string | null, maxChars: number) =>
     api<JobInfo>("/captions/auto", { method: "POST", body: JSON.stringify({ asset_id: assetId, language, model_id: modelId, max_chars: maxChars }) }),
   importCaptions: (assetId: string, text: string, name: string) =>

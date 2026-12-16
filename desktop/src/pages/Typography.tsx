@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ErrorNote, Panel } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { useRenderedText } from "../hooks/useRenderedText";
-import { Engine, loadFontFace, type CheckResult, type FontInfo, type RenderStyle } from "../services/engine";
+import { Engine, loadFontFace, tooBigForWindow, type CheckResult, type FontInfo, type RenderStyle } from "../services/engine";
 import { useApp } from "../stores/app";
 
 export function Typography() {
@@ -141,7 +141,7 @@ function TestRow({ label, text, font, family, check, dark }: { label: string; te
     <div className="grid grid-cols-[150px_minmax(0,1fr)_minmax(0,1fr)_90px] items-center gap-3 rounded-xl bg-chip px-3 py-2">
       <span className="text-sm text-muted">{label}</span>
       <div className="overflow-hidden">{url ? <img src={url} alt={text} className="max-w-full h-auto" style={{ maxHeight: 54 }} /> : <span className="text-xs text-faint">…</span>}</div>
-      <div className="overflow-hidden whitespace-nowrap text-ellipsis" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 22 }}>{family ? text : <span className="text-xs text-faint">loading font…</span>}</div>
+      <div className="overflow-hidden whitespace-nowrap text-ellipsis" style={{ fontFamily: family ? `"${family}"` : undefined, fontSize: 22 }}>{family ? text : <span className="text-xs text-faint">{tooBigForWindow(font) ? `This font is very large (${Math.round(font.size_kb / 1024)} MB): the app window does not draw it, so it stays fast. Only the engine render on the left is used for export.` : "loading font…"}</span>}</div>
       <span className={`text-xs text-right ${!check ? "text-faint" : check.notdef ? "text-red-400" : "text-ok"}`}>
         {!check ? "…" : check.notdef ? `${check.notdef} missing` : check.fallback ? `OK (fallback)` : "OK"}
       </span>

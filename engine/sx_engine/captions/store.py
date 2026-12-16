@@ -182,6 +182,25 @@ def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str |
     return jobs.submit("captions", f"Captions for {p.name}", run, target=f"captions:{asset_id}")
 
 
+def start_ai_fix(track_id: str, rec: dict, lines: dict[int, list[str]]) -> Job:
+    """AI suggestions for the given lines ({line index: its doubtful words}); see aifix.py. Nothing is changed here:
+    the editor shows the suggestions and the user accepts them."""
+    from sx_engine.captions import aifix
+
+    if not aifix.available():
+        raise RuntimeError("The caption AI (Gemma 3 12B) is not installed. Install it in the AI Model Manager.")
+    tr = get(track_id)
+    p, info, _ = _source(tr["asset_id"])
+    if not info.get("has_audio"):
+        raise ValueError("This file has no audio to listen to.")
+    existing = jobs.active_for(f"aifix:{track_id}")
+    if existing:
+        return existing
+    cues = tr["cues"]
+    return jobs.submit("captions-aifix", f"AI fix for {len(lines)} caption line(s)",
+                       lambda job: aifix.run(job, p, cues, sorted(lines), rec, lines), target=f"aifix:{track_id}")
+
+
 def fix_spelling(track_id: str, apply: bool) -> dict:
     """What the spelling fixes would change in a track (and, with apply, change it)."""
     t = get(track_id)

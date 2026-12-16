@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AIPanel } from "./components/AIPanel";
@@ -93,11 +93,11 @@ export default function App() {
         )}
         <div className={`flex-1 min-h-0 flex gap-5 pb-5 pt-2 ${full ? "px-4" : "px-6"}`}>
           <main className={`flex-1 min-w-0 scroll-thin ${full ? "overflow-y-auto xl:overflow-hidden" : "overflow-y-auto pr-1"}`}>
-            <AnimatePresence mode="wait">
-              <motion.div key={page} className={full ? "xl:h-full" : page === "dashboard" ? "min-h-full flex flex-col fit:h-full" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
-                <Page />
-              </motion.div>
-            </AnimatePresence>
+            {/* fade in only: an exit animation kept the old page alive while the new one was built inside it too,
+                so every switch built the next page twice and a quick second click could land on the wrong page */}
+            <motion.div key={page} className={full ? "xl:h-full" : page === "dashboard" ? "min-h-full flex flex-col fit:h-full" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.15 }}>
+              <Page />
+            </motion.div>
           </main>
           {aiPanelOpen && !full && <div className="w-[340px] shrink-0 hidden lg:block"><AIPanel /></div>}
         </div>

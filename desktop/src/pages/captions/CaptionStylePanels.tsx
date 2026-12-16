@@ -1,6 +1,7 @@
 import { Check, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { loadFontFace, type CaptionAnimation, type CaptionStyle, type FontInfo } from "../../services/engine";
+import { FontSampleImage } from "../../components/FontSampleImage";
+import { loadFontFace, tooBigForWindow, type CaptionAnimation, type CaptionStyle, type FontInfo } from "../../services/engine";
 
 /* ---------------- looks ---------------- */
 /** Every look sets the whole appearance (not just a few fields), so switching looks never leaves leftovers. */
@@ -72,8 +73,18 @@ function Slider({ style, set, label, k, min, max, step, fmt = String }: { style:
 const H = ({ children }: { children: React.ReactNode }) => <div className="text-[11px] uppercase tracking-wider text-faint pt-1">{children}</div>;
 
 /** How a look appears, drawn by the browser with the chosen font (the export itself is drawn by SX Engine). */
-export function Sample({ st, family, text = "আজকে আমরা শিখব", px = 26 }: { st: Partial<CaptionStyle>; family?: string | null; text?: string; px?: number }) {
+export function Sample({ st, family, font, text = "আজকে আমরা শিখব", px = 26 }: { st: Partial<CaptionStyle>; family?: string | null; font?: FontInfo; text?: string; px?: number }) {
   const k = px / Math.max(24, Number(st.size ?? 64));
+  if (font && tooBigForWindow(font)) {
+    const bg = st.background_color && (st.background_opacity ?? 0) > 0;
+    return <FontSampleImage fontId={font.id} text={text} px={px} style={{
+      color: st.color ?? "#FFFFFF", stroke_width: (st.stroke_width ?? 0) * k * 2, stroke_color: st.stroke_color ?? "#000000",
+      shadow_color: st.shadow_color ?? "#000000", shadow_opacity: st.shadow_opacity ?? 0, shadow_blur: (st.shadow_blur ?? 0) * k * 2,
+      shadow_dx: (st.shadow_dx ?? 0) * k * 2, shadow_dy: (st.shadow_dy ?? 0) * k * 2,
+      background_color: bg ? st.background_color : null, background_opacity: st.background_opacity ?? 0.6,
+      background_padding: (st.background_padding ?? 18) * k * 2, background_radius: (st.background_radius ?? 0) * k * 2,
+    }} />;
+  }
   const words = text.split(" ");
   const hl = st.animation && st.animation !== "none" && st.animation !== "fade";
   const shadow = (st.shadow_opacity ?? 0) > 0
@@ -142,7 +153,7 @@ function FontCard({ f, st, on, sample, onPick }: { f: FontInfo; st: CaptionStyle
   return (
     <button onClick={onPick} title={`${f.family} ${f.style}`}
       className={`relative text-left rounded-xl p-3 h-[104px] flex flex-col justify-between overflow-hidden transition ${on ? "ring-2 ring-violet-400 bg-violet-500/15" : "bg-gradient-to-br from-zinc-800/80 to-black/70 hover:ring-1 ring-violet-400/60"}`}>
-      <div className="truncate"><Sample st={{ ...st, size: 64, background_color: null, animation: "none" }} family={fam} text={sample} px={24} /></div>
+      <div className="truncate"><Sample st={{ ...st, size: 64, background_color: null, animation: "none" }} family={fam} font={f} text={sample} px={24} /></div>
       <div className="flex items-center gap-1.5 text-[11px]">
         <span className="truncate text-muted">{f.family} <span className="text-faint">{f.style}</span></span>
         {f.source === "user" && <span className="ml-auto px-1.5 rounded bg-fuchsia-500/20 text-fuchsia-200 shrink-0">yours</span>}
@@ -188,7 +199,7 @@ export function StylePanel({ style, set, bangla, other, withText, onSave, sample
                 <button key={l.name} onClick={() => set(ls)} title={`Use “${l.name}” (keeps your font)`}
                   className={`w-full rounded-2xl overflow-hidden text-left transition ${on ? "ring-2 ring-violet-400" : "hover:ring-1 ring-violet-400/60"}`}>
                   <div className="h-[92px] grid place-items-center px-3" style={{ background: "radial-gradient(120% 140% at 30% 20%, #3b3350 0%, #15121d 55%, #0b0a10 100%)" }}>
-                    <Sample st={ls} family={fam} text={sample} px={30} />
+                    <Sample st={ls} family={fam} font={font} text={sample} px={30} />
                   </div>
                   <div className="flex items-center gap-2 px-3 py-1.5 bg-chip text-xs"><b className="font-medium">{l.name}</b><span className="text-faint truncate">{l.note}</span>{on && <Check size={13} className="ml-auto text-violet-300" />}</div>
                 </button>
@@ -276,7 +287,7 @@ export function StylePanel({ style, set, bangla, other, withText, onSave, sample
               <button key={v} onClick={() => set({ animation: v })}
                 className={`w-full rounded-2xl overflow-hidden text-left ${anim === v ? "ring-2 ring-violet-400" : "hover:ring-1 ring-violet-400/60"}`}>
                 <div className="h-16 grid place-items-center" style={{ background: "linear-gradient(135deg,#221d30,#0c0b12)" }}>
-                  <Sample st={{ ...style, animation: v }} family={fam} text={sample} px={22} />
+                  <Sample st={{ ...style, animation: v }} family={fam} font={font} text={sample} px={22} />
                 </div>
                 <div className="px-3 py-1.5 bg-chip text-xs flex gap-2"><b className="font-medium">{l}</b><span className="text-faint">{d}</span></div>
               </button>

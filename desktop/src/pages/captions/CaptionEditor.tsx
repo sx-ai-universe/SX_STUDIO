@@ -1,4 +1,4 @@
-import { ArrowDownToLine, BookCheck, Combine, Download, Eye, FileJson, FileText, Film, Flame, FolderOpen, Layers, Maximize, Pause, Play, Plus, Redo2, Scissors, SkipBack, SkipForward, SpellCheck, Square, Subtitles, Trash2, Undo2 } from "lucide-react";
+import { ArrowDownToLine, BookCheck, Combine, Download, Eye, FileJson, FileText, Film, Flame, FolderOpen, Layers, Maximize, Pause, Play, Plus, Redo2, Scissors, SkipBack, SkipForward, Sparkles, SpellCheck, Square, Subtitles, Trash2, Undo2 } from "lucide-react";
 import { CaptionTimeline } from "./CaptionTimeline";
 import { StylePanel, TextPanel } from "./CaptionStylePanels";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -6,7 +6,7 @@ import { Dialog, GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
 import { isActive, useJob } from "../../hooks/useJob";
 import { readPendingTemplate } from "../MotionGraphics";
-import { Engine, captionPreview, mediaUrl, renderCue, type Asset, type CaptionAnimation, type CaptionStyle, type CaptionTrack, type Cue, type CuePos, type CueWord, type SpellingChange } from "../../services/engine";
+import { Engine, captionPreview, mediaUrl, renderCue, type Asset, type CaptionAnimation, type CaptionStyle, type CaptionTrack, type AiSuggestion, type Cue, type CuePos, type CueWord, type SpellingChange } from "../../services/engine";
 import { useApp } from "../../stores/app";
 import { JobBar } from "../AIModels";
 
@@ -312,8 +312,48 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
       notify(`${r.count} word(s) fixed — Ctrl+Z undoes it`, "success");
     } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
   };
-  const rowsRef = useRef({ seek, setCue, setTime_, split, merge, remove });
-  rowsRef.current = { seek, setCue, setTime_, split, merge, remove };
+  /* ---- AI fix: lines with doubtful words are listened to again and an AI writes them right (as suggestions) ---- */
+  const [sugs, setSugs] = useState<Record<string, string>>({});
+  const { data: aiInfo } = useEngineData(Engine.captionAi, []);
+  const [aiJob, setAiJob] = useJob((j) => {
+    if (j.status === "done") {
+      const list = ((j.result as { suggestions: AiSuggestion[] }).suggestions ?? []);
+      const now = cuesRef.current, found: Record<string, string> = {};
+      // only lines still as they were when the AI read them
+      list.forEach((x) => { const c = now.find((q) => q.id === x.id); if (c && c.text.trim() === x.old) found[c.id] = x.new; });
+      setSugs((s) => ({ ...s, ...found }));
+      const n = Object.keys(found).length;
+      notify(n ? `AI suggests ${n} correction(s) — they are shown under the lines` : "AI checked the lines and found nothing to change", n ? "success" : "info");
+    } else if (j.status === "failed") notify(`AI fix failed: ${j.error}`, "error");
+  });
+  const cuesRef = useRef(cues);
+  cuesRef.current = cues;
+  const aiFix = async (only?: number) => {
+    const lines: Record<number, string[]> = {};
+    cues.forEach((c, i) => { const d = c.words.filter(isDoubt).map((w) => w.word); if ((only === undefined && d.length) || only === i) lines[i] = d; });
+    if (!Object.keys(lines).length) { notify("No doubtful lines to check", "info"); return; }
+    try {
+      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style });
+      setAiJob(await Engine.aiFixCaptions(track.id, lines));
+    } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+  };
+  const applySug = (i: number) => {
+    const c = cues[i], t = c && sugs[c.id];
+    if (!t) return;
+    setCue(i, { text: t, words: retime(c, t) });
+    setSugs((s) => { const n = { ...s }; delete n[c.id]; return n; });
+  };
+  const useAllSugs = () => {
+    let n = 0;
+    commit(cues.map((c) => { const t = sugs[c.id]; if (!t) return c; n++; return { ...c, text: t, words: retime(c, t) }; }));
+    setSugs({});
+    notify(`${n} line(s) corrected — Ctrl+Z undoes it`, "success");
+  };
+  const aiRunning = isActive(aiJob);
+  const sugCount = Object.keys(sugs).length;
+
+  const rowsRef = useRef({ seek, setCue, setTime_, split, merge, remove, applySug, aiFix });
+  rowsRef.current = { seek, setCue, setTime_, split, merge, remove, applySug, aiFix };
   // The line list is only rebuilt when the lines or the active line change, not 20 times a second while playing
   // One set of actions for every row, so a row only redraws when its own line changes (typing in one line of 500+
   // used to redraw all of them on every key press).
@@ -327,10 +367,13 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     split: (i, caret) => rowsRef.current.split(i, caret),
     merge: (i) => rowsRef.current.merge(i),
     remove: (i) => rowsRef.current.remove(i),
+    applySug: (i) => rowsRef.current.applySug(i),
+    dropSug: (id) => setSugs((s) => { const n = { ...s }; delete n[id]; return n; }),
+    aiFix: (i) => rowsRef.current.aiFix(i),
   };
   const rows = useMemo(() => cues.map((c, i) => (
-    <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1} act={act} />
-  )), [cues, activeIdx]);
+    <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1} act={act} sug={sugs[c.id]} ai={!!aiInfo?.available && !aiRunning} />
+  )), [cues, activeIdx, sugs, aiInfo, aiRunning]);
   const remember = async (from: string, to: string) => {
     try { setFixList((await Engine.addSpellingFix(from, to)).fixes); notify(`From now on “${from}” is written “${to}” in new captions`, "success"); }
     catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
@@ -387,6 +430,14 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
         <GhostButton onClick={async () => { try { setFixList((await Engine.spellingFixes()).fixes); } catch (e) { notify(String(e), "error"); } }}><BookCheck size={15} /> My word fixes</GhostButton>
         {doubtful > 0 && <button onClick={nextDoubt} className="px-3 h-9 rounded-full bg-amber-500/15 text-amber-300 text-xs" title="Words the speech recognition was not sure of — listen and check them">
           Check {doubtful} doubtful →</button>}
+        {doubtful > 0 && aiInfo?.available && !aiRunning && <button onClick={() => aiFix()} className="px-3 h-9 rounded-full bg-violet-500/20 text-violet-200 text-xs flex items-center gap-1.5"
+          title="Listen to the doubtful lines again and let the AI write them right (Bangla in Bangla, English in English). You see each suggestion before it is used.">
+          <Sparkles size={13} /> AI fix doubtful lines</button>}
+        {aiRunning && aiJob && <span className="px-3 h-9 rounded-full bg-violet-500/15 text-violet-200 text-xs flex items-center gap-2">
+          <Sparkles size={13} /> {aiJob.message || "AI…"} {Math.round((aiJob.progress ?? 0) * 100)}%
+          <button className="underline text-faint" onClick={() => Engine.cancelJob(aiJob.id)}>Cancel</button></span>}
+        {sugCount > 0 && !aiRunning && <button onClick={useAllSugs} className="px-3 h-9 rounded-full bg-emerald-500/15 text-emerald-300 text-xs">
+          Use all {sugCount} AI fixes</button>}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <GhostButton onClick={async () => { try { setExact(await captionPreview(track.id, time, style, 1280)); } catch (e) { notify(String(e), "error"); } }}><Eye size={15} /> Exact frame</GhostButton>
           <PrimaryButton disabled={burning || !cues.length} onClick={() => setExportOpen(true)}><Download size={15} /> Export</PrimaryButton>
@@ -585,10 +636,11 @@ type RowActions = {
   play: (c: Cue) => void; text: (i: number, c: Cue, t: string) => void; remember: (from: string, to: string) => void;
   time: (i: number, f: "start" | "end", v: string) => void; fromPlayhead: (i: number, f: "start" | "end") => void;
   split: (i: number, caret: number) => void; merge: (i: number) => void; remove: (i: number) => void;
+  applySug: (i: number) => void; dropSug: (id: string) => void; aiFix: (i: number) => void;
 };
 
-const CueRow = memo(function CueRow({ c, i, active, last, act }: {
-  c: Cue; i: number; active: boolean; last: boolean; act: React.RefObject<RowActions>;
+const CueRow = memo(function CueRow({ c, i, active, last, act, sug, ai }: {
+  c: Cue; i: number; active: boolean; last: boolean; act: React.RefObject<RowActions>; sug?: string; ai: boolean;
 }) {
   const a = () => act.current!;
   const onPlay = () => a().play(c), onText = (t: string) => a().text(i, c, t), onRemember = (x: string, y: string) => a().remember(x, y);
@@ -618,7 +670,17 @@ const CueRow = memo(function CueRow({ c, i, active, last, act }: {
       <textarea ref={ta} value={c.text} onChange={(e) => { if (before.current === null) before.current = c.text; onText(e.target.value); }} rows={Math.min(3, Math.max(1, Math.ceil(c.text.length / 48)))}
         onBlur={() => { if (before.current !== null) setOffer(wordFixes(before.current, c.text)); before.current = null; }}
         className="mt-2 w-full bg-transparent outline-none resize-none text-[17px] leading-relaxed" lang="bn" />
-      {doubt.length > 0 && <div className="text-[11px] text-amber-300/90" lang="bn">Not sure: {doubt.join(", ")}</div>}
+      {doubt.length > 0 && <div className="text-[11px] text-amber-300/90 flex items-center gap-2" lang="bn">Not sure: {doubt.join(", ")}
+        {ai && !sug && <button onClick={() => a().aiFix(i)} className="ml-auto px-2 h-6 rounded-full bg-violet-500/20 text-violet-200 flex items-center gap-1" title="Listen to this line again and let the AI write it right">
+          <Sparkles size={11} /> AI fix</button>}</div>}
+      {sug && (
+        <div className="mt-1.5 rounded-lg bg-violet-500/10 border border-violet-400/30 px-2.5 py-1.5 flex items-center gap-2" lang="bn">
+          <Sparkles size={12} className="text-violet-300 shrink-0" />
+          <span className="flex-1 text-[15px]">{sug}</span>
+          <button onClick={() => a().applySug(i)} className="px-2 h-6 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] shrink-0">Use</button>
+          <button onClick={() => a().dropSug(c.id)} className="text-faint text-[11px] shrink-0" title="Keep the line as it is">✕</button>
+        </div>
+      )}
       {offer.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px]" lang="bn">
           {offer.map((x) => (

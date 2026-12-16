@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { useRenderedText } from "../hooks/useRenderedText";
-import { Engine, loadFontFace, type FontInfo } from "../services/engine";
+import { FontSampleImage } from "../components/FontSampleImage";
+import { Engine, loadFontFace, tooBigForWindow, type FontInfo } from "../services/engine";
 import { useApp } from "../stores/app";
 
 const CATS = ["all", "favorites", "bengali", "english", "display", "user"] as const;
@@ -247,7 +248,7 @@ function MyFontCard({ f }: { f: FontInfo }) {
   return (
     <div className={`rounded-2xl p-3 flex flex-col gap-2 ${f.supports_bengali ? "bg-gradient-to-br from-zinc-800/80 to-black/70" : "bg-chip opacity-70"}`}>
       <div className="h-12 flex items-center overflow-hidden text-[26px] leading-tight whitespace-nowrap" lang="bn" style={{ fontFamily: fam ? `"${fam}"` : undefined }}>
-        {f.supports_bengali ? "আমার সোনার বাংলা" : f.family}
+        {tooBigForWindow(f) ? <FontSampleImage fontId={f.id} text={f.supports_bengali ? "আমার সোনার বাংলা" : f.family} px={26} /> : f.supports_bengali ? "আমার সোনার বাংলা" : f.family}
       </div>
       <div className="flex items-center gap-2 text-xs">
         <span className="truncate flex-1">{f.family} <span className="text-faint">{f.style}</span></span>
