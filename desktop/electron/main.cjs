@@ -17,21 +17,31 @@ const ROOT = path.resolve(__dirname, "..", "..");
 // ---------------- Where SX Studio keeps its files ----------------
 // The user picks ONE folder (any drive). Everything goes there: database, fonts, cache, AI models, exports,
 // temp files and Electron's own files. The choice is stored next to the app (not on C:) in sx-storage.json.
-// Next to the app; if the app folder is read-only (e.g. Program Files), a few bytes in AppData instead.
-function pointerPath() {
-  const nearApp = path.join(isDev ? ROOT : path.dirname(process.execPath), "sx-storage.json");
-  if (isDev || fs.existsSync(nearApp)) return nearApp;
-  try { fs.accessSync(path.dirname(nearApp), fs.constants.W_OK); return nearApp; }
-  catch { return path.join(app.getPath("appData"), "SX Studio", "sx-storage.json"); }
+// Stored next to the app AND as a few bytes in AppData: uninstalling deletes the app folder, but the AppData copy
+// stays, so a reinstalled SX Studio finds your files again by itself.
+const APP_DIR = isDev ? ROOT : path.dirname(process.execPath);
+const POINTER = path.join(APP_DIR, "sx-storage.json");
+const POINTER_KEEP = path.join(app.getPath("appData"), "SX Studio", "sx-storage.json");
+function writePointer(dir) {
+  const json = JSON.stringify({ data_dir: dir }, null, 2);
+  for (const p of isDev ? [POINTER] : [POINTER, POINTER_KEEP]) {
+    try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, json); } catch { /* the other copy is enough */ }
+  }
 }
-const POINTER = pointerPath();
+const inside = (child, parent) => { const r = path.relative(parent, child); return !r.startsWith("..") && !path.isAbsolute(r); };
 const OLD_ROAMING = path.join(app.getPath("appData"), "SX Studio");
 const OLD_LOCAL = path.join(process.env.LOCALAPPDATA || path.join(app.getPath("home"), "AppData", "Local"), "SX Studio");
 function readDataDir() {
-  try {
-    const d = JSON.parse(fs.readFileSync(POINTER, "utf8")).data_dir;
-    if (typeof d === "string" && path.isAbsolute(d)) { fs.mkdirSync(d, { recursive: true }); return d; }
-  } catch { /* not chosen yet */ }
+  for (const p of isDev ? [POINTER] : [POINTER, POINTER_KEEP]) {
+    try {
+      const d = JSON.parse(fs.readFileSync(p, "utf8")).data_dir;
+      if (typeof d === "string" && path.isAbsolute(d) && (isDev || !inside(d, APP_DIR))) {
+        fs.mkdirSync(d, { recursive: true });
+        if (p !== POINTER) writePointer(d); // reinstalled: remember it next to the app again
+        return d;
+      }
+    } catch { /* not chosen yet */ }
+  }
   return null;
 }
 const DATA_DIR = readDataDir();
@@ -48,7 +58,8 @@ async function moveItem(src, dst) {
   await fs.promises.mkdir(path.dirname(dst), { recursive: true });
   try { await fs.promises.rename(src, dst); return; } catch { /* other drive: copy, then delete */ }
   await fs.promises.cp(src, dst, { recursive: true, force: false, errorOnExist: false });
-  await fs.promises.rm(src, { recursive: true, force: true });
+  // copied safely; if a file on the old drive is still in use, leave the old copy rather than fail the whole move
+  try { await fs.promises.rm(src, { recursive: true, force: true }); } catch (e) { console.warn("left old copy", src, e.message); }
 }
 
 /** Ask for a folder, move the existing SX Studio data there, remember it and restart. */
@@ -58,7 +69,10 @@ async function chooseDataFolder(parent) {
     properties: ["openDirectory", "createDirectory"],
   });
   if (r.canceled || !r.filePaths[0]) return { changed: false };
-  const target = path.basename(r.filePaths[0]).toLowerCase().startsWith("sx studio") ? r.filePaths[0] : path.join(r.filePaths[0], "SX Studio");
+  // Your files get their own "SX Studio Data" folder, never the app's install folder (an uninstall deletes that one)
+  const picked = r.filePaths[0];
+  let target = path.basename(picked).toLowerCase() === "sx studio data" ? picked : path.join(picked, "SX Studio Data");
+  if (!isDev && (inside(target, APP_DIR) || inside(APP_DIR, target))) target = path.join(path.dirname(APP_DIR), "SX Studio Data");
   if (DATA_DIR && path.resolve(target) === path.resolve(DATA_DIR)) return { changed: false };
   if (onC(target)) {
     const c = await dialog.showMessageBox(parent, { type: "warning", buttons: ["Choose another drive", "Use C: anyway"], defaultId: 0, cancelId: 0,
@@ -80,7 +94,7 @@ async function chooseDataFolder(parent) {
     await moveItem(oldModels, path.join(target, "models"));
     // UI preferences (language, theme, last page) live in Chromium's Local Storage
     await moveItem(path.join(app.getPath("userData"), "Local Storage"), path.join(target, "app", "Local Storage"));
-    fs.writeFileSync(POINTER, JSON.stringify({ data_dir: target }, null, 2));
+    writePointer(target);
   } catch (e) {
     progress.destroy();
     await dialog.showMessageBox(parent, { type: "error", message: "Could not move the files.", detail: String(e && e.message || e) });
