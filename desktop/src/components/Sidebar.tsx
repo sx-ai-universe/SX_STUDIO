@@ -1,5 +1,5 @@
 import { useT } from "../i18n";
-import { ArrowRight, Crown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ArrowRight, BadgeCheck, Code2, Crown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { MODULES } from "../modules/registry";
 import { useApp } from "../stores/app";
 import { SxMark } from "./SxLogo";
@@ -57,6 +57,18 @@ export function Sidebar() {
             className="mt-3 w-full flex items-center justify-between rounded-full px-4 py-2 text-sm font-medium bg-white/80 text-violet-700 opacity-60 cursor-not-allowed">
             Upgrade to Pro <ArrowRight size={16} />
           </button>
+        </div>
+      )}
+
+      {!collapsed && (
+        <div className="mx-3 mb-2 flex items-center gap-3 px-2 py-1">
+          <Code2 size={30} strokeWidth={2.2} className="text-fg/90 shrink-0" />
+          <div className="min-w-0 leading-tight">
+            <div className="text-xs text-muted">Created by</div>
+            <div className="flex items-center gap-1.5 font-bold tracking-wide text-[15px]">
+              NAJMUS SAKIB <BadgeCheck size={16} className="text-violet-400 shrink-0" />
+            </div>
+          </div>
         </div>
       )}
 

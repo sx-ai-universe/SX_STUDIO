@@ -1,8 +1,8 @@
 import { Bell, ChevronDown, Home, Moon, RotateCw, Search, Sun } from "lucide-react";
+import profilePhoto from "../assets/profile.png";
 import { useT } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../stores/app";
-import { Avatar } from "./ui";
 
 function useClickAway(onAway: () => void) {
   const ref = useRef<HTMLDivElement>(null);
@@ -100,7 +100,9 @@ export function TopBar() {
 
         <div ref={profileRef} className="relative">
           <button onClick={() => setProfileOpen((v) => !v)} className="flex items-center gap-3 pl-1 pr-2 h-12 rounded-full hover:bg-chip">
-            <Avatar name={userName} />
+            <span className="rounded-full p-[2px] shrink-0" style={{ background: "linear-gradient(135deg,#8b5cf6,#d946ef)" }}>
+              <img src={profilePhoto} alt={userName} draggable={false} className="block w-10 h-10 rounded-full object-cover object-center" />
+            </span>
             <span className="font-semibold text-[16px] uppercase tracking-wide">{userName}</span>
             <ChevronDown size={18} />
           </button>
