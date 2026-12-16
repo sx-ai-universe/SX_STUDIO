@@ -75,9 +75,10 @@ export function TextAnimation() {
   return (
     <div className="space-y-5">
       <Panel title={<span className="flex items-center gap-2"><Type size={18} className="text-violet-400" /> Text Animation</span>}>
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="grid gap-5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start">
           <div>
-            <div className="relative w-full rounded-xl overflow-hidden" style={{ aspectRatio: `${W}/${H}`, background: "linear-gradient(135deg,#1e1b4b,#3b0764 55%,#0f172a)" }}>
+            {/* never taller than the screen allows: the page fits without scrolling */}
+            <div className="relative rounded-xl overflow-hidden mx-auto" style={{ aspectRatio: `${W}/${H}`, width: `min(100%, calc((100vh - 300px) * ${W / H}))`, background: "linear-gradient(135deg,#1e1b4b,#3b0764 55%,#0f172a)" }}>
               {fr && <img src={fr.url} alt="" className="absolute" style={{ left: `${(fr.pos.x / W) * 100}%`, top: `${(fr.pos.y / H) * 100}%`, width: `${(fr.pos.w / W) * 100}%` }} />}
               {progress != null && <div className="absolute bottom-2 left-2 text-xs bg-black/60 rounded px-2 py-1">Drawing frames… {Math.round(progress * 100)}%</div>}
             </div>
