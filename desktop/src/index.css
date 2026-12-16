@@ -59,6 +59,15 @@
 }
 
 html, body, #root { height: 100%; }
+
+/* Dropdown lists (<select>) open in a window drawn by Windows: without this it is white, and the app's light text
+   on it can't be read. Give it the app's colours in both themes, in every tool. */
+:root { color-scheme: light; }
+.dark { color-scheme: dark; }
+select option, select optgroup { background-color: #ffffff; color: #17153a; }
+.dark select option, .dark select optgroup { background-color: #1c1840; color: #f4f3ff; }
+select option:checked { background-color: #8b5cf6; color: #ffffff; }
+select option:disabled { color: #8e8cab; }
 body {
   margin: 0;
   background:
