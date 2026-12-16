@@ -40,14 +40,24 @@ log = logging.getLogger(__name__)
 
 EASES = ("linear", "in", "out", "in_out", "hold", "bezier")
 TRANSFORM = {"x": 960.0, "y": 540.0, "scale_x": 1.0, "scale_y": 1.0, "rotation": 0.0, "opacity": 1.0,
-             "anchor_x": 0.5, "anchor_y": 0.5, "skew_x": 0.0, "blur": 0.0, "reveal": 1.0}
-ANIMATABLE = set(TRANSFORM) - {"anchor_x", "anchor_y"} | {"w", "h", "color", "sweep", "count"}
+             "anchor_x": 0.5, "anchor_y": 0.5, "skew_x": 0.0, "blur": 0.0, "reveal": 1.0,
+             "rotate_x": 0.0, "rotate_y": 0.0, "perspective": 1500.0}
+ANIMATABLE = set(TRANSFORM) - {"anchor_x", "anchor_y", "perspective"} | {"w", "h", "color", "sweep", "count"}
 TEXT = {"text": "Text", "font_id": None, "size": 96.0, "color": "#FFFFFF", "stroke_width": 0.0, "stroke_color": "#000000",
         "shadow_opacity": 0.0, "shadow_blur": 8.0, "shadow_dx": 0.0, "shadow_dy": 4.0, "letter_spacing": 0.0,
         "line_spacing": 1.2, "align": "center", "max_width": 0.0}
 SHAPE = {"kind": "rect", "w": 400.0, "h": 120.0, "radius": 0.0, "color": "#7C3AED", "stroke_width": 0.0,
          "stroke_color": "#FFFFFF", "start_angle": -90.0, "sweep": 360.0}
 SHAPES = ("rect", "ellipse", "triangle", "arc")
+# Particles: every particle's path comes from (seed, particle number), so a frame is always drawn the same
+# (the preview in the app uses the very same maths). 0 emit_time = all at once (a burst).
+PARTICLES = {"count": 120, "emit_time": 0.0, "prewarm": False, "emitter_w": 0.0, "emitter_h": 0.0, "direction": -90.0,
+             "spread": 360.0, "speed": 400.0, "speed_var": 0.5, "gravity": 0.0, "wind": 0.0, "life": 1.5, "life_var": 0.3,
+             "size": 16.0, "size_var": 0.5, "size_end": 1.0, "shape": "circle", "colors": ["#FFFFFF"], "spin": 0.0,
+             "fade_in": 0.1, "fade_out": 0.4, "seed": 1}
+PARTICLE_SHAPES = ("circle", "square", "star", "confetti")
+EFFECTS = {"glow": {"on": False, "color": "", "radius": 20.0, "strength": 1.0},
+           "shadow": {"on": False, "color": "#000000", "opacity": 0.6, "blur": 12.0, "dx": 0.0, "dy": 10.0}}
 COUNTER = {"value": 100.0, "decimals": 0, "prefix": "", "suffix": "", "bengali": False, "group": True}
 BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
 BUILTIN_IMAGES = {"builtin:sx-logo": "sx-logo.png"}
@@ -183,12 +193,13 @@ def _color(v, default: str) -> str:
 PROP_RANGE = {"x": (-20000, 20000), "y": (-20000, 20000), "scale_x": (-20, 20), "scale_y": (-20, 20),
               "rotation": (-36000, 36000), "opacity": (0, 1), "anchor_x": (-40, 40), "anchor_y": (-40, 40),
               "skew_x": (-80, 80), "blur": (0, 400), "reveal": (0, 1), "w": (0, 8192), "h": (0, 8192),
-              "sweep": (-360, 360), "count": (-1e12, 1e12)}
+              "sweep": (-360, 360), "count": (-1e12, 1e12), "rotate_x": (-36000, 36000), "rotate_y": (-36000, 36000),
+              "perspective": (0, 20000)}
 
 
 def _clean_layer(d: dict, comp_dur: float) -> dict:
     kind = d.get("type")
-    if kind not in ("text", "shape", "image", "video", "audio"):
+    if kind not in ("text", "shape", "image", "video", "audio", "particles"):
         raise ValueError(f"Unknown layer type: {kind}")
     lay = {"id": str(d.get("id") or uuid.uuid4().hex[:10])[:40], "name": str(d.get("name") or kind.title())[:80],
            "type": kind, "hidden": bool(d.get("hidden", False)),
@@ -199,6 +210,13 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
     lay["transform"] = {k: _num(tf.get(k), v, *PROP_RANGE[k]) for k, v in TRANSFORM.items()}
     lay["reveal_dir"] = d.get("reveal_dir") if d.get("reveal_dir") in REVEALS else "left"
     lay["clip"] = bool(d.get("clip", False))  # shown only where the layer below it is (a clipping mask)
+    fx = d.get("effects") or {}
+    g, sh = {**EFFECTS["glow"], **(fx.get("glow") or {})}, {**EFFECTS["shadow"], **(fx.get("shadow") or {})}
+    lay["effects"] = {
+        "glow": {"on": bool(g["on"]), "color": _color(g["color"], "#FFFFFF") if g["color"] else "",
+                 "radius": _num(g["radius"], 20, 0, 300), "strength": _num(g["strength"], 1, 0, 4)},
+        "shadow": {"on": bool(sh["on"]), "color": _color(sh["color"], "#000000"), "opacity": _num(sh["opacity"], 0.6, 0, 1),
+                   "blur": _num(sh["blur"], 12, 0, 300), "dx": _num(sh["dx"], 0, -500, 500), "dy": _num(sh["dy"], 10, -500, 500)}}
     if kind == "text":
         src = {**TEXT, **(d.get("text") or {})}
         t = {"text": str(src["text"])[:600], "font_id": src.get("font_id") or None,
@@ -225,6 +243,21 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
                         "color": _color(src["color"], "#7C3AED"), "stroke_width": _num(src["stroke_width"], 0, 0, 400),
                         "stroke_color": _color(src["stroke_color"], "#FFFFFF"), "fill": bool(src.get("fill", True)),
                         "start_angle": _num(src["start_angle"], -90, -3600, 3600), "sweep": _num(src["sweep"], 360, -360, 360)}
+    elif kind == "particles":
+        src = {**PARTICLES, **(d.get("particles") or {})}
+        cols = [_color(c, "#FFFFFF") for c in (src.get("colors") or [])[:8] if isinstance(c, str)] or ["#FFFFFF"]
+        lay["particles"] = {
+            "count": int(_num(src["count"], 120, 1, 2000)), "emit_time": _num(src["emit_time"], 0, 0, 120),
+            "prewarm": bool(src["prewarm"]), "emitter_w": _num(src["emitter_w"], 0, 0, 8192),
+            "emitter_h": _num(src["emitter_h"], 0, 0, 8192), "direction": _num(src["direction"], -90, -3600, 3600),
+            "spread": _num(src["spread"], 360, 0, 360), "speed": _num(src["speed"], 400, 0, 10000),
+            "speed_var": _num(src["speed_var"], 0.5, 0, 1), "gravity": _num(src["gravity"], 0, -10000, 10000),
+            "wind": _num(src["wind"], 0, -10000, 10000), "life": _num(src["life"], 1.5, 0.05, 120),
+            "life_var": _num(src["life_var"], 0.3, 0, 0.95), "size": _num(src["size"], 16, 0.5, 1000),
+            "size_var": _num(src["size_var"], 0.5, 0, 1), "size_end": _num(src["size_end"], 1, 0, 10),
+            "shape": src["shape"] if src["shape"] in PARTICLE_SHAPES else "circle", "colors": cols,
+            "spin": _num(src["spin"], 0, -7200, 7200), "fade_in": _num(src["fade_in"], 0.1, 0, 1),
+            "fade_out": _num(src["fade_out"], 0.4, 0, 1), "seed": int(_num(src["seed"], 1, 0, 2**31 - 1))}
     elif kind == "image":
         lay["image"] = {"asset_id": str((d.get("image") or {}).get("asset_id") or "")[:40]}
     elif kind == "video":
@@ -244,7 +277,7 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
             continue
         if prop == "count" and not (kind == "text" and lay["text"]["counter"]):
             continue
-        if prop == "color" and kind in ("image", "video", "audio"):
+        if prop == "color" and kind in ("image", "video", "audio", "particles"):
             continue
         if kind == "audio":
             continue
@@ -457,6 +490,84 @@ def video_size(info: dict) -> tuple[float, float]:
     return float(info.get("width") or 1920), float(info.get("height") or 1080)
 
 
+_M32 = 0xFFFFFFFF
+
+
+def prand(seed: int, i: int, k: int) -> float:
+    """A repeatable random number in [0, 1) for (seed, particle, slot). The app's preview uses the same integer maths."""
+    x = (seed * 374761393 + i * 668265263 + k * 2246822519) & _M32
+    x = ((x ^ (x >> 13)) * 1274126177) & _M32
+    x ^= x >> 16
+    return x / 4294967296
+
+
+def particle(p: dict, i: int, age_t: float):
+    """Particle i at layer time age_t: (x, y, size, alpha, rotation°, colour, flip) or None when it is not alive."""
+    r = lambda k: prand(p["seed"], i, k)  # noqa: E731
+    life = p["life"]
+    span = p["emit_time"] + (life if p["prewarm"] else 0.0)
+    born = (-life if p["prewarm"] else 0.0) + r(0) * span
+    L = life * (1 - p["life_var"] * r(1))
+    age = age_t - born
+    if age < 0 or age >= L:
+        return None
+    ang = math.radians(p["direction"] + (r(4) - 0.5) * p["spread"])
+    v = p["speed"] * (1 - p["speed_var"] * r(5))
+    x = (r(2) - 0.5) * p["emitter_w"] + math.cos(ang) * v * age + 0.5 * p["wind"] * age * age
+    y = (r(3) - 0.5) * p["emitter_h"] + math.sin(ang) * v * age + 0.5 * p["gravity"] * age * age
+    u = age / L
+    size = p["size"] * (1 - p["size_var"] * r(6)) * (1 + (p["size_end"] - 1) * u)
+    a = 1.0
+    if p["fade_in"] > 0:
+        a *= min(1.0, u / p["fade_in"])
+    if p["fade_out"] > 0:
+        a *= min(1.0, (1 - u) / p["fade_out"])
+    rot = r(7) * 360 + p["spin"] * (2 * r(8) - 1) * age
+    cols = p["colors"]
+    col = cols[min(len(cols) - 1, int(r(9) * len(cols)))]
+    flip = math.cos(r(10) * 2 * math.pi + age * abs(p["spin"]) * math.pi / 180 * 1.7) if p["shape"] == "confetti" else 1.0
+    return x, y, size, a, rot, col, flip
+
+
+def particle_outline(shape: str, size: float) -> list[tuple[float, float]]:
+    """The particle's outline around (0, 0) before turning (same points as the preview)."""
+    h = size / 2
+    if shape == "square":
+        return [(-h, -h), (h, -h), (h, h), (-h, h)]
+    if shape == "confetti":
+        return [(-h, -h * 0.5), (h, -h * 0.5), (h, h * 0.5), (-h, h * 0.5)]
+    if shape == "star":
+        return [((h if j % 2 == 0 else h * 0.4) * math.sin(j * math.pi / 5), -(h if j % 2 == 0 else h * 0.4) * math.cos(j * math.pi / 5))
+                for j in range(10)]
+    return [(h * math.cos(j * math.pi / 16), h * math.sin(j * math.pi / 16)) for j in range(32)]
+
+
+def homography(lay: dict, t: float, w: float, h: float, k: float, sx: float, sy: float, scale: float) -> np.ndarray | None:
+    """3x3 matrix: layer picture pixel (px, py, 1) -> canvas pixel (homogeneous), with 3D turns and perspective.
+    canvas = T · perspective · Rx · Ry · R · Skew · S · (p - anchor). The preview builds the same matrix."""
+    tf = lay["transform"]
+    x, y = value_at(lay, "x", t) * scale, value_at(lay, "y", t) * scale
+    rot = math.radians(value_at(lay, "rotation", t))
+    skew = math.tan(math.radians(value_at(lay, "skew_x", t)))
+    rx, ry = math.radians(value_at(lay, "rotate_x", t)), math.radians(value_at(lay, "rotate_y", t))
+    a, b = sx * scale / k, sy * scale / k
+    c, s = math.cos(rot), math.sin(rot)
+    m00, m01, m10, m11 = c * a, (c * skew - s) * b, s * a, (s * skew + c) * b
+    ax, ay = tf["anchor_x"] * w, tf["anchor_y"] * h
+    X = np.array([m00, m01, -(m00 * ax + m01 * ay)])
+    Y = np.array([m10, m11, -(m10 * ax + m11 * ay)])
+    cX, sX, cY, sY = math.cos(rx), math.sin(rx), math.cos(ry), math.sin(ry)
+    A0 = cY * X
+    A1 = cX * Y + sY * sX * X
+    A2 = sX * Y - sY * cX * X
+    d = tf["perspective"] * scale
+    e3 = np.array([0.0, 0.0, 1.0])
+    if d > 0:
+        r2 = A2 + d * e3
+        return np.array([d * A0 + x * r2, d * A1 + y * r2, r2])
+    return np.array([A0 + x * e3, A1 + y * e3, e3])
+
+
 class Compositor:
     """Draws frames of one composition. Layer pictures are kept between frames."""
 
@@ -539,7 +650,10 @@ class Compositor:
                 op = value_at(lay, "opacity", t)
                 sx, sy = value_at(lay, "scale_x", t), value_at(lay, "scale_y", t)
                 rv = value_at(lay, "reveal", t)
-                if op > 0.001 and abs(sx) >= 1e-4 and abs(sy) >= 1e-4 and rv > 0:
+                if lay["type"] == "particles":
+                    if op > 0.001 and abs(sx) >= 1e-4 and abs(sy) >= 1e-4:
+                        placed = self._particles(canvas, lay, t, sx, sy, op, scale)
+                elif op > 0.001 and abs(sx) >= 1e-4 and abs(sy) >= 1e-4 and rv > 0:
                     pic, k = self.layer_picture(lay, t)
                     if pic is not None:  # (a video before its start or after its end has no picture)
                         pic = _reveal(pic, rv, lay["reveal_dir"])
@@ -562,6 +676,8 @@ class Compositor:
                op: float, scale: float):
         """The layer moved/turned/scaled onto the canvas grid: (picture, (x0, y0)), or None when it is off screen."""
         tf = lay["transform"]
+        if abs(value_at(lay, "rotate_x", t)) > 1e-6 or abs(value_at(lay, "rotate_y", t)) > 1e-6:
+            return self._place3d(canvas, pic, k, lay, t, sx, sy, op, scale)
         x, y = value_at(lay, "x", t) * scale, value_at(lay, "y", t) * scale
         rot = math.radians(value_at(lay, "rotation", t))
         skew = math.tan(math.radians(value_at(lay, "skew_x", t)))
@@ -596,8 +712,130 @@ class Compositor:
             rx, ry = src.width / w, src.height / h
             data = (data[0] * rx, data[1] * rx, data[2] * rx, data[3] * ry, data[4] * ry, data[5] * ry)
         out = src.transform((x1 - x0, y1 - y0), Image.AFFINE, data, resample=Image.BICUBIC).convert("RGBA")
+        return self._finish(canvas, out, x0, y0, lay, t, op, scale)
+
+    def _place3d(self, canvas: Image.Image, pic: Image.Image, k: float, lay: dict, t: float, sx: float, sy: float,
+                 op: float, scale: float):
+        """A layer turned in 3D (rotate X / Y with perspective): an exact projective transform of its picture."""
+        w, h = pic.size
+        Hm = homography(lay, t, w, h, k, sx, sy, scale)
+        corners = [Hm @ np.array([px, py, 1.0]) for px, py in ((0, 0), (w, 0), (0, h), (w, h))]
+        if min(c[2] for c in corners) <= 1e-3 * max(1e-9, abs(Hm[2, 2])) or Hm[2, 2] <= 0:
+            return None  # (part of) the layer is behind the viewer
+        pts = [(c[0] / c[2], c[1] / c[2]) for c in corners]
+        blur = value_at(lay, "blur", t) * scale
+        pad = math.ceil(blur * 3) + 2
+        x0 = max(0, math.floor(min(p[0] for p in pts)) - pad)
+        y0 = max(0, math.floor(min(p[1] for p in pts)) - pad)
+        x1 = min(canvas.width, math.ceil(max(p[0] for p in pts)) + pad)
+        y1 = min(canvas.height, math.ceil(max(p[1] for p in pts)) + pad)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        try:
+            inv = np.linalg.inv(Hm) @ np.array([[1.0, 0, x0], [0, 1.0, y0], [0, 0, 1.0]])
+        except np.linalg.LinAlgError:
+            return None
+        if abs(inv[2, 2]) < 1e-12:
+            return None
+        inv = inv / inv[2, 2]
+        data = tuple(inv.flatten()[:8])
+        out = pic.convert("RGBa").transform((x1 - x0, y1 - y0), Image.PERSPECTIVE, data, resample=Image.BICUBIC).convert("RGBA")
+        return self._finish(canvas, out, x0, y0, lay, t, op, scale)
+
+    def _particles(self, canvas: Image.Image, lay: dict, t: float, sx: float, sy: float, op: float, scale: float):
+        """All living particles of the layer, drawn (anti-aliased) in the layer's place."""
+        p = lay["particles"]
+        x, y = value_at(lay, "x", t) * scale, value_at(lay, "y", t) * scale
+        rot = math.radians(value_at(lay, "rotation", t))
+        skew = math.tan(math.radians(value_at(lay, "skew_x", t)))
+        c, s = math.cos(rot), math.sin(rot)
+        a, b = sx * scale, sy * scale
+        m00, m01, m10, m11 = c * a, (c * skew - s) * b, s * a, (s * skew + c) * b
+        W, H = canvas.size
+        out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        age_t = t - lay["start"]
+        SS = 4  # drawn 4x larger, then shrunk: smooth edges
+        for i in range(p["count"]):
+            st = particle(p, i, age_t)
+            if st is None:
+                continue
+            px, py, size, alpha, prot, col, flip = st
+            if size <= 0.05 or alpha <= 0.002:
+                continue
+            cr, sr = math.cos(math.radians(prot)), math.sin(math.radians(prot))
+            pts = []
+            for qx, qy in particle_outline(p["shape"], size):
+                qy *= flip
+                lx, ly = px + cr * qx - sr * qy, py + sr * qx + cr * qy
+                pts.append((m00 * lx + m01 * ly + x, m10 * lx + m11 * ly + y))
+            bx0, by0 = math.floor(min(q[0] for q in pts)) - 1, math.floor(min(q[1] for q in pts)) - 1
+            bx1, by1 = math.ceil(max(q[0] for q in pts)) + 1, math.ceil(max(q[1] for q in pts)) + 1
+            if bx1 <= 0 or by1 <= 0 or bx0 >= W or by0 >= H:
+                continue
+            pw, ph = bx1 - bx0, by1 - by0
+            if pw * ph > W * H * 4:
+                continue
+            m = Image.new("L", (pw * SS, ph * SS), 0)
+            ImageDraw.Draw(m).polygon([((q[0] - bx0) * SS, (q[1] - by0) * SS) for q in pts], fill=255)
+            m = m.resize((pw, ph), Image.BOX)
+            if alpha < 0.999:
+                m = m.point(lambda v, al=alpha: round(v * al))
+            patch = Image.new("RGBA", (pw, ph), tr._rgba(col)[:3] + (0,))
+            patch.putalpha(m)
+            cx0, cy0 = max(0, bx0), max(0, by0)
+            crop = patch.crop((cx0 - bx0, cy0 - by0, min(W, bx1) - bx0, min(H, by1) - by0))
+            out.alpha_composite(crop, (cx0, cy0))
+        box = out.getbbox()
+        if box is None:
+            return None
+        blur = value_at(lay, "blur", t) * scale
+        pad = math.ceil(blur * 3) + 2
+        x0, y0 = max(0, box[0] - pad), max(0, box[1] - pad)
+        out = out.crop((x0, y0, min(W, box[2] + pad), min(H, box[3] + pad)))
+        return self._finish(canvas, out, x0, y0, lay, t, op, scale)
+
+    def _finish(self, canvas: Image.Image, out: Image.Image, x0: int, y0: int, lay: dict, t: float, op: float, scale: float):
+        """Blur, then the layer effects (drop shadow, glow), then opacity. Same order as the preview."""
+        blur = value_at(lay, "blur", t) * scale
         if blur > 0.05:
             out = out.filter(ImageFilter.GaussianBlur(blur))
+        fx = lay.get("effects") or {}
+        sh, gl = fx.get("shadow") or {}, fx.get("glow") or {}
+        if sh.get("on") or gl.get("on"):
+            m = 2
+            if sh.get("on"):
+                m = max(m, math.ceil(sh["blur"] * scale * 3 + max(abs(sh["dx"]), abs(sh["dy"])) * scale) + 2)
+            if gl.get("on"):
+                m = max(m, math.ceil(gl["radius"] * scale * 3) + 2)
+            W, H = canvas.size
+            nx0, ny0 = max(0, x0 - m), max(0, y0 - m)
+            nx1, ny1 = min(W, x0 + out.width + m), min(H, y0 + out.height + m)
+            big = Image.new("RGBA", (nx1 - nx0, ny1 - ny0), (0, 0, 0, 0))
+            big.paste(out, (x0 - nx0, y0 - ny0))
+            res = Image.new("RGBA", big.size, (0, 0, 0, 0))
+            A = big.getchannel("A")
+            if sh.get("on") and sh["opacity"] > 0:
+                sa = A.filter(ImageFilter.GaussianBlur(sh["blur"] * scale)) if sh["blur"] > 0 else A
+                sa = sa.point(lambda v: round(v * sh["opacity"]))
+                layer = Image.new("RGBA", big.size, tr._rgba(sh["color"])[:3] + (0,))
+                layer.putalpha(sa)
+                res.paste(layer, (round(sh["dx"] * scale), round(sh["dy"] * scale)))  # the shadow, moved
+            if gl.get("on") and gl["strength"] > 0:
+                r = gl["radius"] * scale
+                if gl["color"]:
+                    ga = A.filter(ImageFilter.GaussianBlur(r)) if r > 0 else A
+                    g = Image.new("RGBA", big.size, tr._rgba(gl["color"])[:3] + (0,))
+                    g.putalpha(ga)
+                else:
+                    g = big.convert("RGBa").filter(ImageFilter.GaussianBlur(r)).convert("RGBA") if r > 0 else big
+                n = math.ceil(gl["strength"])
+                each = gl["strength"] / n
+                ge = g.copy()
+                ge.putalpha(g.getchannel("A").point(lambda v: round(v * each)))
+                for _ in range(n):  # several soft copies on top of each other: a stronger glow (as the preview)
+                    res.alpha_composite(ge)
+            res.alpha_composite(big)
+            out, x0, y0 = res, nx0, ny0
         if op < 0.999:
             out.putalpha(out.getchannel("A").point(lambda v: round(v * op)))
         return out, (x0, y0)

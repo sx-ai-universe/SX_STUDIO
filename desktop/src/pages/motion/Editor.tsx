@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronDown, ChevronUp, Circle, CircleDashed, Copy, Crosshair, Film, Hash, Music, Diamond, Download, Eye, EyeOff, Image as ImageIcon, Pause, Play,
-  Redo2, Repeat, Save, ScanEye, SkipBack, SkipForward, Square, StepBack, StepForward, Trash2, Triangle, Type, Undo2, X } from "lucide-react";
+  Redo2, Repeat, Save, ScanEye, SkipBack, SkipForward, Sparkles, Square, StepBack, StepForward, Trash2, Triangle, Type, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
@@ -149,7 +149,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
 
   // ---------------- layers ----------------
   const addLayer = (type: MgLayer["type"], kind?: MgShape["kind"], counter = false) => {
-    const base: MgLayer = { id: newId(), name: counter ? "Counter" : type === "text" ? "Text" : type === "image" ? "Image" : kind === "ellipse" ? "Circle" : kind === "triangle" ? "Triangle" : kind === "arc" ? "Ring" : "Box",
+    const base: MgLayer = { id: newId(), name: counter ? "Counter" : type === "text" ? "Text" : type === "image" ? "Image" : type === "particles" ? "Particles" : kind === "ellipse" ? "Circle" : kind === "triangle" ? "Triangle" : kind === "arc" ? "Ring" : "Box",
       type, start: 0, end: comp.duration, hidden: false, reveal_dir: "left", keys: {},
       transform: { x: comp.width / 2, y: comp.height / 2, scale_x: 1, scale_y: 1, rotation: 0, opacity: 1, anchor_x: 0.5, anchor_y: 0.5, skew_x: 0, blur: 0, reveal: 1 } };
     const font = comp.layers.find((x) => x.text?.font_id)?.text?.font_id ?? fonts.find((f) => f.family === "Noto Sans Bengali" && f.style === "Regular")?.id ?? fonts[0]?.id ?? null;
@@ -175,6 +175,9 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
       base.name = a.name; base.audio = { asset_id: a.id, offset: 0, volume: 1, fade_in: 0, fade_out: 0.5 };
       base.end = Math.min(comp.duration, (a.duration ?? comp.duration));
     }
+    if (type === "particles") base.particles = { count: 150, emit_time: 0, prewarm: false, emitter_w: 0, emitter_h: 0, direction: -90, spread: 360,
+      speed: 500, speed_var: 0.6, gravity: 600, wind: 0, life: 1.6, life_var: 0.4, size: 14, size_var: 0.5, size_end: 0.6, shape: "circle",
+      colors: ["#FFFFFF", "#A78BFA", "#F0ABFC"], spin: 0, fade_in: 0.05, fade_out: 0.4, seed: Math.floor(Math.random() * 100000) };
     change({ ...comp, layers: [...comp.layers, base] }); setSel(base.id);
   };
   const moveLayer = (lid: string, dir: 1 | -1) => {
@@ -252,7 +255,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
             {([["Text", () => addLayer("text"), Type], ["Counting number", () => addLayer("text", undefined, true), Hash], ["Box", () => addLayer("shape", "rect"), Square],
               ["Circle", () => addLayer("shape", "ellipse"), Circle], ["Ring / arc / pie", () => addLayer("shape", "arc"), CircleDashed],
               ["Triangle / arrow head", () => addLayer("shape", "triangle"), Triangle], ["Image or logo", () => addLayer("image"), ImageIcon],
-              ["Video", () => addLayer("video"), Film], ["Music or sound", () => addLayer("audio"), Music]] as const).map(([label, fn, Icon]) => (
+              ["Video", () => addLayer("video"), Film], ["Music or sound", () => addLayer("audio"), Music], ["Particles", () => addLayer("particles"), Sparkles]] as const).map(([label, fn, Icon]) => (
               <button key={label} title={`Add ${label.toLowerCase()}`} onClick={fn} className="h-9 rounded-lg bg-chip hover:brightness-125 grid place-items-center"><Icon size={16} /></button>
             ))}
           </div>
@@ -436,7 +439,7 @@ function Props({ l, t, fonts, images, videos, sounds, dur, set }: { l: MgLayer; 
   const tx = l.text, sh = l.shape;
   const st = <K extends keyof NonNullable<MgLayer["text"]>>(k: K, v: NonNullable<MgLayer["text"]>[K]) => set((x) => ({ ...x, text: { ...x.text!, [k]: v } }), `t-${String(k)}`);
   const ss = <K extends keyof NonNullable<MgLayer["shape"]>>(k: K, v: NonNullable<MgLayer["shape"]>[K]) => set((x) => ({ ...x, shape: { ...x.shape!, [k]: v } }), `s-${String(k)}`);
-  const bez = (["opacity", "x", "y", "scale_x", "scale_y", "rotation", "reveal", "blur", "skew_x", "w", "h", "sweep", "count"] as Prop[]).map((p) => [p, keyAt(l, p, t)] as const).find(([, k]) => k?.ease === "bezier");
+  const bez = (["opacity", "x", "y", "scale_x", "scale_y", "rotation", "rotate_x", "rotate_y", "reveal", "blur", "skew_x", "w", "h", "sweep", "count"] as Prop[]).map((p) => [p, keyAt(l, p, t)] as const).find(([, k]) => k?.ease === "bezier");
   const ct = tx?.counter;
   const sc = <K extends keyof NonNullable<NonNullable<MgLayer["text"]>["counter"]>>(k: K, v: NonNullable<NonNullable<MgLayer["text"]>["counter"]>[K]) =>
     set((x) => ({ ...x, text: { ...x.text!, counter: { ...x.text!.counter!, [k]: v } } }), `c-${String(k)}`);
@@ -536,6 +539,7 @@ function Props({ l, t, fonts, images, videos, sounds, dur, set }: { l: MgLayer; 
           <p className="text-[11px] text-faint">Heard in ProRes, WebM and MP4 exports (GIF and PNG have no sound).</p>
         </Section>
       )}
+      {l.particles && <ParticlesSection l={l} set={set} />}
       {!l.audio && <>
       <Section title="Transform">
         <Row l={l} p="x" t={t} label="Position X" set={set} />
@@ -551,6 +555,15 @@ function Props({ l, t, fonts, images, videos, sounds, dur, set }: { l: MgLayer; 
           <input type="number" step={0.05} value={l.transform.anchor_y} onChange={(e) => set((x) => ({ ...x, transform: { ...x.transform, anchor_y: +e.target.value } }), "ay")} className={`${inp} w-16`} />
           <span className="text-[10px] text-faint">0–1 of the layer</span></div>
       </Section>
+      {l.type !== "particles" && (
+        <Section title="3D">
+          <Row l={l} p="rotate_x" t={t} label="Turn X °" set={set} />
+          <Row l={l} p="rotate_y" t={t} label="Turn Y °" set={set} />
+          {numIn("Perspective", l.transform.perspective ?? 1500, (n) => set((x) => ({ ...x, transform: { ...x.transform, perspective: Math.max(0, n) } }), "persp"), 50)}
+          <p className="text-[11px] text-faint">Turn X tips the layer forward/back, Turn Y swings it left/right. Smaller perspective = stronger depth (0 = flat).</p>
+        </Section>
+      )}
+      <EffectsSection l={l} set={set} />
       <Section title="Clipping mask">
         <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={!!l.clip} onChange={(e) => set((x) => ({ ...x, clip: e.target.checked }))} className="accent-violet-500" />
           Show only on the layer below (e.g. a shine over a logo, colour inside text)</label>
@@ -573,5 +586,76 @@ function Props({ l, t, fonts, images, videos, sounds, dur, set }: { l: MgLayer; 
           <input type="number" step={0.1} min={0} max={dur} value={+l.end.toFixed(2)} onChange={(e) => set((x) => ({ ...x, end: Math.min(dur, Math.max(+e.target.value, x.start + 0.1)) }), "en")} className={`${inp} w-16`} /></div>
       </Section>
     </div>
+  );
+}
+
+const FX_DEFAULT: NonNullable<MgLayer["effects"]> = { glow: { on: false, color: "", radius: 20, strength: 1 },
+  shadow: { on: false, color: "#000000", opacity: 0.6, blur: 12, dx: 0, dy: 10 } };
+
+function EffectsSection({ l, set }: { l: MgLayer; set: (fn: (l: MgLayer) => MgLayer, merge?: string) => void }) {
+  const fx = l.effects ?? FX_DEFAULT;
+  const g = <K extends keyof typeof fx.glow>(k: K, v: (typeof fx.glow)[K]) => set((x) => { const e = x.effects ?? FX_DEFAULT; return { ...x, effects: { ...e, glow: { ...e.glow, [k]: v } } }; }, `g-${String(k)}`);
+  const d = <K extends keyof typeof fx.shadow>(k: K, v: (typeof fx.shadow)[K]) => set((x) => { const e = x.effects ?? FX_DEFAULT; return { ...x, effects: { ...e, shadow: { ...e.shadow, [k]: v } } }; }, `d-${String(k)}`);
+  const n = (label: string, v: number, on: (n: number) => void, step = 1, min = 0) => (
+    <label className="flex items-center gap-1 text-xs text-muted">{label}<input type="number" step={step} min={min} value={+v.toFixed(2)}
+      onChange={(e) => Number.isFinite(+e.target.value) && on(Math.max(min, +e.target.value))} className={`${inp} w-14`} /></label>);
+  return (
+    <Section title="Effects">
+      <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={fx.glow.on} onChange={(e) => g("on", e.target.checked)} className="accent-violet-500" /> Glow</label>
+      {fx.glow.on && <div className="flex flex-wrap items-center gap-2 pl-5">
+        {n("Size", fx.glow.radius, (v) => g("radius", v))}
+        {n("Strength", fx.glow.strength, (v) => g("strength", Math.min(4, v)), 0.1)}
+        <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={!fx.glow.color} onChange={(e) => g("color", e.target.checked ? "" : "#FF4FD8")} className="accent-violet-500" /> own colours</label>
+        {fx.glow.color && <input type="color" value={fx.glow.color} onChange={(e) => g("color", e.target.value.toUpperCase())} className="w-10 h-7 bg-transparent" />}
+      </div>}
+      <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={fx.shadow.on} onChange={(e) => d("on", e.target.checked)} className="accent-violet-500" /> Drop shadow</label>
+      {fx.shadow.on && <div className="flex flex-wrap items-center gap-2 pl-5">
+        {n("Softness", fx.shadow.blur, (v) => d("blur", v))}
+        {n("Opacity %", fx.shadow.opacity * 100, (v) => d("opacity", Math.min(100, v) / 100), 5)}
+        {n("X", fx.shadow.dx, (v) => d("dx", v), 1, -500)}
+        {n("Y", fx.shadow.dy, (v) => d("dy", v), 1, -500)}
+        <input type="color" value={fx.shadow.color} onChange={(e) => d("color", e.target.value.toUpperCase())} className="w-10 h-7 bg-transparent" />
+      </div>}
+    </Section>
+  );
+}
+
+function ParticlesSection({ l, set }: { l: MgLayer; set: (fn: (l: MgLayer) => MgLayer, merge?: string) => void }) {
+  const p = l.particles!;
+  const sp = <K extends keyof typeof p>(k: K, v: (typeof p)[K]) => set((x) => ({ ...x, particles: { ...x.particles!, [k]: v } }), `p-${String(k)}`);
+  const n = (label: string, k: "count" | "emit_time" | "emitter_w" | "emitter_h" | "direction" | "spread" | "speed" | "speed_var" | "gravity" | "wind" | "life" | "life_var" | "size" | "size_var" | "size_end" | "spin" | "fade_in" | "fade_out" | "seed",
+    step = 1, min = -100000, max = 100000) => (
+    <label className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">{label}</span>
+      <input type="number" step={step} min={min} max={max} value={+(+p[k]).toFixed(3)} onChange={(e) => Number.isFinite(+e.target.value) && sp(k, Math.min(max, Math.max(min, +e.target.value)))} className={`${inp} flex-1 w-0`} /></label>);
+  return (
+    <Section title="Particles">
+      <div className="flex gap-1">{(["circle", "square", "star", "confetti"] as const).map((k) => (
+        <button key={k} onClick={() => sp("shape", k)} className={`flex-1 h-7 rounded-lg text-xs ${p.shape === k ? "grad-accent text-white" : "bg-chip"}`}>{k}</button>))}</div>
+      <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Colours</span>
+        {p.colors.map((c, i) => <input key={i} type="color" value={c} onChange={(e) => sp("colors", p.colors.map((x, j) => (j === i ? e.target.value.toUpperCase() : x)))} className="w-8 h-7 bg-transparent" />)}
+        {p.colors.length < 8 && <button onClick={() => sp("colors", [...p.colors, "#FFFFFF"])} className="text-xs px-2 h-7 rounded-lg bg-chip">+</button>}
+        {p.colors.length > 1 && <button onClick={() => sp("colors", p.colors.slice(0, -1))} className="text-xs px-2 h-7 rounded-lg bg-chip">−</button>}</div>
+      {n("How many", "count", 10, 1, 2000)}
+      {n("Emit for (s)", "emit_time", 0.1, 0, 120)}
+      <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={p.prewarm} onChange={(e) => sp("prewarm", e.target.checked)} className="accent-violet-500" /> Already flowing at the start (snow, rain, backgrounds)</label>
+      {n("Area width", "emitter_w", 10, 0, 8192)}
+      {n("Area height", "emitter_h", 10, 0, 8192)}
+      {n("Direction °", "direction", 5)}
+      {n("Spread °", "spread", 5, 0, 360)}
+      {n("Speed", "speed", 10, 0, 10000)}
+      {n("Speed vary", "speed_var", 0.05, 0, 1)}
+      {n("Gravity", "gravity", 10)}
+      {n("Wind", "wind", 10)}
+      {n("Life (s)", "life", 0.1, 0.05, 120)}
+      {n("Life vary", "life_var", 0.05, 0, 0.95)}
+      {n("Size", "size", 1, 0.5, 1000)}
+      {n("Size vary", "size_var", 0.05, 0, 1)}
+      {n("Size at end ×", "size_end", 0.1, 0, 10)}
+      {n("Spin °/s", "spin", 10)}
+      {n("Fade in", "fade_in", 0.05, 0, 1)}
+      {n("Fade out", "fade_out", 0.05, 0, 1)}
+      {n("Random seed", "seed", 1, 0, 2147483647)}
+      <p className="text-[11px] text-faint">Direction −90° = up, 90° = down. "Emit for 0" = all at once (a burst). Same seed = the same particles every time, in the preview and the export.</p>
+    </Section>
   );
 }

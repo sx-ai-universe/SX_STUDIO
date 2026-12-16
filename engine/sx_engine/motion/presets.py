@@ -16,8 +16,8 @@ from sx_engine.motion import comp as C
 CATEGORIES = [
     ("titles", "Animated Titles", 1), ("lower_thirds", "Lower Thirds", 1), ("callouts", "Callouts & Annotations", 1),
     ("social", "Social Media Graphics", 1), ("infographics", "Infographics", 1), ("logo", "Logo Animation", 1),
-    ("shapes", "Shape Animation", 1), ("3d", "3D Motion Graphics", 3), ("transitions", "Motion Transitions", 1),
-    ("backgrounds", "Animated Backgrounds", 1), ("particles", "Particle Effects", 3), ("text", "Text Animation", 1),
+    ("shapes", "Shape Animation", 1), ("3d", "3D Motion Graphics", 1), ("transitions", "Motion Transitions", 1),
+    ("backgrounds", "Animated Backgrounds", 1), ("particles", "Particle Effects", 1), ("text", "Text Animation", 1),
 ]
 CATEGORY_IDS = {c[0] for c in CATEGORIES} | {"custom"}
 
@@ -509,6 +509,116 @@ def text_rise(line1="নতুন ভিডিও", line2="প্রতি শ�
     return _with_reveal(c, {"Line 1": "up", "Line 2": "up"})
 
 
+# ---------------- 3D Motion Graphics ----------------
+def glow(color: str = "", radius: float = 20, strength: float = 1.0) -> dict:
+    return {"glow": {"on": True, "color": color, "radius": radius, "strength": strength}}
+
+
+def drop(dy: float = 24, blur: float = 28, opacity: float = 0.55) -> dict:
+    return {"shadow": {"on": True, "color": "#000000", "opacity": opacity, "blur": blur, "dx": 0, "dy": dy}}
+
+
+def particles(name: str, x: float, y: float, *, start: float = 0, end: float | None = None, effects: dict | None = None,
+              keys: dict | None = None, **p) -> dict:
+    return {"name": name, "type": "particles", "start": start, "end": end, "particles": p, "effects": effects or {},
+            "transform": {"x": x, "y": y}, "keys": keys or {}}
+
+
+def d3_flip_title(title="নতুন অধ্যায়", sub="SX STUDIO · 3D", accent="#A78BFA", dur=4.5):
+    t = text("Title", title, 960, 500, 150, "#FFFFFF", keys={"rotate_y": [k(0.2, -95, "bezier", BACK), k(1.2, 0)],
+                                                                "opacity": [k(0.2, 0), k(0.35, 1), k(dur - 0.4, 1, "in"), k(dur, 0)]})
+    t["effects"] = glow(accent, 22, 1.2)
+    t["transform"]["perspective"] = 1200
+    s = text("Sub", sub, 960, 650, 44, accent, letter_spacing=12, keys={"rotate_x": [k(0.8, 90, "bezier", SMOOTH), k(1.6, 0)],
+                                                                         "opacity": [k(0.8, 0), k(1.0, 1), k(dur - 0.4, 1, "in"), k(dur, 0)]})
+    return comp("3D Flip Title", [t, s], dur=dur)
+
+
+def d3_card_spin(tag="SX STUDIO", accent="#7C3AED", dur=4.0):
+    card = shape("Card", "rect", 960, 470, 440, 440, accent, radius=60,
+                 keys={"rotate_y": [k(0.0, -180, "bezier", SMOOTH), k(1.6, 0), k(dur, 20, "in_out")],
+                       "opacity": [k(0, 0), k(0.25, 1), k(dur - 0.3, 1, "in"), k(dur, 0)]})
+    card["effects"] = drop(40, 40, 0.6)
+    logo = image("Logo", LOGO, 960, 470, 0.7, keys={"rotate_y": [k(0.0, -180, "bezier", SMOOTH), k(1.6, 0), k(dur, 20, "in_out")],
+                                                    "opacity": [k(0, 0), k(0.25, 1), k(dur - 0.3, 1, "in"), k(dur, 0)]})
+    name = text("Name", tag, 960, 820, 64, "#FFFFFF", letter_spacing=14,
+                keys={"rotate_x": [k(1.2, -90, "bezier", BACK), k(2.0, 0)], "opacity": [k(1.2, 0), k(1.4, 1), k(dur - 0.3, 1, "in"), k(dur, 0)]})
+    return comp("3D Card Spin", [card, logo, name], dur=dur, bg="#0B0B1E")
+
+
+def d3_tilt_lower(name="নাজমুস সাকিব", role="ক্রিয়েটর · SX Studio", accent="#22D3EE", dur=5.0):
+    tilt = {"rotate_x": [k(0.2, -90, "bezier", BACK), k(1.0, 0), k(dur - 0.8, 0, "in"), k(dur - 0.1, 90)]}
+    bar = shape("Bar", "rect", 160, 840, 760, 150, "#111827", ax=0, ay=0.5, radius=18, keys=dict(tilt))
+    bar["effects"] = drop(18, 24, 0.5)
+    acc = shape("Accent", "rect", 160, 840, 14, 150, accent, ax=0, ay=0.5, radius=7, keys=dict(tilt))
+    n = text("Name", name, 210, 815, 62, "#FFFFFF", ax=0, keys=dict(tilt))
+    r = text("Role", role, 210, 878, 34, accent, ax=0, keys=dict(tilt))
+    for lay in (bar, acc, n, r):
+        lay["transform"]["anchor_y"] = 0.5
+    return comp("3D Tilt Lower Third", [bar, acc, n, r], dur=dur)
+
+
+def d3_swing(title="দোল খাওয়া লেখা", accent="#F472B6", dur=4.0):
+    sw = [k(0, -35, "in_out"), k(1.0, 35, "in_out"), k(2.0, -35, "in_out"), k(3.0, 35, "in_out"), k(4.0, -35, "in_out")]
+    t = text("Title", title, 960, 540, 140, "#FFFFFF", keys={"rotate_y": sw[: int(dur) + 1],
+                                                                "opacity": [k(0, 0), k(0.3, 1), k(dur - 0.3, 1, "in"), k(dur, 0)]})
+    t["transform"]["perspective"] = 1000
+    t["effects"] = {**glow(accent, 18, 1.0), **drop(30, 30, 0.5)}
+    return comp("3D Swing Text", [t], dur=dur)
+
+
+# ---------------- Particle Effects ----------------
+def pt_confetti(title="অভিনন্দন!", colors=("#F472B6", "#A78BFA", "#22D3EE", "#FACC15", "#34D399"), dur=4.0):
+    conf = dict(count=260, emit_time=0.25, direction=-90, spread=70, speed=1500, speed_var=0.45, gravity=1500, life=3.2,
+                life_var=0.3, size=26, size_var=0.45, shape="confetti", colors=list(colors), spin=540, fade_in=0.02, fade_out=0.2)
+    left = particles("Confetti left", 200, 1150, start=0.2, seed=11, **{**conf, "direction": -65})
+    right = particles("Confetti right", 1720, 1150, start=0.2, seed=29, **{**conf, "direction": -115})
+    t = text("Title", title, 960, 520, 150, "#FFFFFF", keys={"scale_x": [k(0.3, 0, "bezier", BACK), k(0.9, 1)],
+                                                                "scale_y": [k(0.3, 0, "bezier", BACK), k(0.9, 1)],
+                                                                "opacity": [k(0.3, 1), k(dur - 0.4, 1, "in"), k(dur, 0)]})
+    t["effects"] = drop(10, 20, 0.45)
+    return comp("Confetti Celebration", [t, left, right], dur=dur)
+
+
+def pt_sparkle(title="জাদুকরী মুহূর্ত", accent="#FDE68A", dur=4.0):
+    sp = particles("Sparkles", 960, 520, count=140, emit_time=dur - 1.2, emitter_w=1000, emitter_h=260, direction=-90, spread=360,
+                   speed=40, speed_var=0.8, gravity=-20, life=1.2, life_var=0.5, size=30, size_var=0.6, size_end=0.0, shape="star",
+                   colors=["#FFFFFF", accent, "#F0ABFC"], spin=120, fade_in=0.3, fade_out=0.5, seed=5, effects=glow("", 10, 1.5))
+    t = text("Title", title, 960, 520, 130, "#FFFFFF", keys={"opacity": [k(0.2, 0), k(0.8, 1), k(dur - 0.5, 1, "in"), k(dur, 0)],
+                                                                "blur": [k(0.2, 18), k(0.9, 0)]})
+    t["effects"] = glow(accent, 26, 1.0)
+    return comp("Sparkle Title", [t, sp], dur=dur, bg="#0B0B1E")
+
+
+def pt_snow(dur=8.0):
+    back = particles("Snow far", 960, -40, count=260, emit_time=dur, prewarm=True, emitter_w=2300, direction=90, spread=20,
+                     speed=70, speed_var=0.4, gravity=0, wind=8, life=14, life_var=0.2, size=7, size_var=0.5, shape="circle",
+                     colors=["#FFFFFF"], fade_in=0.02, fade_out=0.05, seed=3, keys={"blur": [k(0, 1.5)], "opacity": [k(0, 0.6)]})
+    front = particles("Snow near", 960, -60, count=140, emit_time=dur, prewarm=True, emitter_w=2300, direction=90, spread=25,
+                      speed=150, speed_var=0.4, gravity=0, wind=15, life=8, life_var=0.2, size=16, size_var=0.5, shape="circle",
+                      colors=["#FFFFFF", "#E0F2FE"], fade_in=0.02, fade_out=0.05, seed=9)
+    return comp("Snowfall (loop)", [back, front], dur=dur, bg="#0F172A")
+
+
+def pt_embers(dur=8.0):
+    e = particles("Embers", 960, 1120, count=220, emit_time=dur, prewarm=True, emitter_w=2000, direction=-90, spread=30,
+                  speed=170, speed_var=0.6, gravity=-30, wind=20, life=6, life_var=0.4, size=10, size_var=0.6, size_end=0.2,
+                  shape="circle", colors=["#F97316", "#FACC15", "#EF4444"], fade_in=0.1, fade_out=0.5, seed=17,
+                  effects=glow("", 12, 2.0))
+    return comp("Rising Embers (loop)", [e], dur=dur, bg="#120806")
+
+
+def pt_fireworks(colors=("#F472B6", "#22D3EE", "#FACC15", "#A78BFA"), dur=5.0):
+    lays = []
+    spots = [(560, 380, 0.3), (1360, 320, 1.0), (960, 460, 1.8), (700, 300, 2.6), (1250, 420, 3.2)]
+    for i, (x, y, t0) in enumerate(spots):
+        lays.append(particles(f"Burst {i + 1}", x, y, start=t0, end=min(dur, t0 + 2.2), count=130, emit_time=0, direction=0,
+                              spread=360, speed=420, speed_var=0.35, gravity=220, life=1.6, life_var=0.3, size=9, size_var=0.4,
+                              size_end=0.3, shape="circle", colors=[colors[i % len(colors)], "#FFFFFF"], fade_in=0.0, fade_out=0.6,
+                              seed=100 + i, effects=glow("", 10, 1.5)))
+    return comp("Fireworks", lays, dur=dur, bg="#05050F")
+
+
 BUILTIN = [
     ("titles", "title-cinematic", title_cinematic), ("titles", "title-pop", title_pop),
     ("titles", "title-split", title_split), ("titles", "title-minimal", title_minimal),
@@ -523,6 +633,10 @@ BUILTIN = [
     ("transitions", "tr-wipe", trans_wipe), ("transitions", "tr-circle", trans_circle), ("transitions", "tr-stripes", trans_stripes),
     ("backgrounds", "bg-glow", bg_glow), ("backgrounds", "bg-shapes", bg_shapes), ("backgrounds", "bg-bokeh", bg_bokeh),
     ("text", "tx-typewriter", text_typewriter), ("text", "tx-words", text_words), ("text", "tx-rise", text_rise),
+    ("3d", "3d-flip-title", d3_flip_title), ("3d", "3d-card-spin", d3_card_spin), ("3d", "3d-tilt-lower", d3_tilt_lower),
+    ("3d", "3d-swing", d3_swing),
+    ("particles", "pt-confetti", pt_confetti), ("particles", "pt-sparkle", pt_sparkle), ("particles", "pt-snow", pt_snow),
+    ("particles", "pt-embers", pt_embers), ("particles", "pt-fireworks", pt_fireworks),
 ]
 
 

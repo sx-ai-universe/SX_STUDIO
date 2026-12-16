@@ -252,6 +252,10 @@ class MgComp(BaseModel):
     comp: dict
 
 
+class MgGenerate(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+
+
 class MgPreset(BaseModel):
     name: str = Field(max_length=120)
     category: str = Field("custom", max_length=30)
@@ -846,6 +850,17 @@ def create_app() -> FastAPI:
     def mg_catalog() -> dict:
         return _cap_errors(lambda: {"categories": [{"id": c, "name": n, "phase": ph} for c, n, ph in mg_presets.CATEGORIES],
                                     "presets": mg_presets.builtin() + mg_presets.custom()})
+
+    @app.post("/mg/generate", dependencies=auth)
+    def mg_generate(body: MgGenerate) -> dict:
+        """A sentence -> a ready composition (the local AI picks a preset and writes its texts)."""
+        from sx_engine.motion import generate as mg_generate_mod
+        try:
+            return mg_generate_mod.generate(body.prompt)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
 
     @app.post("/mg/presets", dependencies=auth)
     def mg_save_preset(body: MgPreset) -> dict:

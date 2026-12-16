@@ -225,7 +225,16 @@ async function postBlob(path: string, body: unknown): Promise<Response> {
 export type MgEase = "linear" | "in" | "out" | "in_out" | "hold" | "bezier";
 export type MgKey = { t: number; v: number | string; ease: MgEase; bez?: [number, number, number, number] };
 export type MgTransform = { x: number; y: number; scale_x: number; scale_y: number; rotation: number; opacity: number;
-  anchor_x: number; anchor_y: number; skew_x: number; blur: number; reveal: number };
+  anchor_x: number; anchor_y: number; skew_x: number; blur: number; reveal: number;
+  /** 3D: turn around the horizontal / vertical axis (degrees), seen with this perspective distance (px, 0 = flat) */
+  rotate_x?: number; rotate_y?: number; perspective?: number };
+/** Particles: every particle's path comes from (seed, particle number), the same in the engine and the preview. */
+export type MgParticles = { count: number; emit_time: number; prewarm: boolean; emitter_w: number; emitter_h: number; direction: number;
+  spread: number; speed: number; speed_var: number; gravity: number; wind: number; life: number; life_var: number; size: number;
+  size_var: number; size_end: number; shape: "circle" | "square" | "star" | "confetti"; colors: string[]; spin: number;
+  fade_in: number; fade_out: number; seed: number };
+export type MgEffects = { glow: { on: boolean; color: string; radius: number; strength: number };
+  shadow: { on: boolean; color: string; opacity: number; blur: number; dx: number; dy: number } };
 export type MgText = { text: string; font_id: string | null; size: number; color: string; stroke_width: number; stroke_color: string;
   shadow_opacity: number; shadow_blur: number; shadow_dx: number; shadow_dy: number; letter_spacing: number; line_spacing: number;
   align: "left" | "center" | "right"; max_width: number; counter?: MgCounter | null };
@@ -233,7 +242,8 @@ export type MgText = { text: string; font_id: string | null; size: number; color
 export type MgCounter = { value: number; decimals: number; prefix: string; suffix: string; bengali: boolean; group: boolean };
 export type MgShape = { kind: "rect" | "ellipse" | "triangle" | "arc"; w: number; h: number; radius: number; color: string; fill: boolean;
   stroke_width: number; stroke_color: string; start_angle?: number; sweep?: number };
-export type MgLayer = { id: string; name: string; type: "text" | "shape" | "image" | "video" | "audio"; start: number; end: number; hidden: boolean; clip?: boolean;
+export type MgLayer = { id: string; name: string; type: "text" | "shape" | "image" | "video" | "audio" | "particles"; start: number; end: number; hidden: boolean; clip?: boolean;
+  particles?: MgParticles; effects?: MgEffects;
   text?: MgText; shape?: MgShape; image?: { asset_id: string }; transform: MgTransform;
   /** offset = where in the file the layer starts playing (seconds) */
   video?: { asset_id: string; offset: number; volume: number; muted: boolean };
@@ -475,6 +485,9 @@ export const Engine = {
   mgSaveComp: (comp: MgComp, id?: string | null) =>
     api<{ id: string; comp: MgComp }>(id ? `/mg/comps/${id}` : "/mg/comps", { method: id ? "PUT" : "POST", body: JSON.stringify({ comp }) }),
   mgDeleteComp: (id: string) => api<{ ok: boolean }>(`/mg/comps/${id}`, { method: "DELETE" }),
+  /** A sentence -> a ready composition (the local AI picks a preset and writes its texts). 409 = the AI is not running. */
+  mgGenerate: (prompt: string) => api<{ comp: MgComp; preset: string; preset_name: string; category: string; why: string; model: string }>(
+    "/mg/generate", { method: "POST", body: JSON.stringify({ prompt }) }),
   mgClean: (comp: unknown) => api<MgComp>("/mg/clean", { method: "POST", body: JSON.stringify({ comp }) }),
   mgExport: (comp: MgComp, format: MgFormat, assetId?: string | null, at = 0) =>
     api<JobInfo>("/mg/export", { method: "POST", body: JSON.stringify({ comp, format, asset_id: assetId ?? null, at }) }),

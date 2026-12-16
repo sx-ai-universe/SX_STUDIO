@@ -1,4 +1,4 @@
-import { Clock, Copy, FileJson, FolderOpen, PenLine, Plus, Search, Star, Trash2, Upload, X } from "lucide-react";
+import { Clock, Copy, FileJson, FolderOpen, Loader2, PenLine, Play, Plus, Search, Sparkles, Star, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
@@ -25,6 +25,7 @@ export function Library({ onOpen }: { onOpen: (comp: MgComp, id: string | null, 
   const [q, setQ] = useState("");
   const [fav, setFav] = useState(() => readList(FAV));
   const [filling, setFilling] = useState<MgPreset | null>(null);
+  const [generating, setGenerating] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const [, setJob] = useJob((j) => {
     if (j.status === "done") { const out = (j.result as { output: string }).output; notify(`Saved: ${out}`, "success"); window.sx?.showInFolder(out); }
@@ -95,6 +96,7 @@ export function Library({ onOpen }: { onOpen: (comp: MgComp, id: string | null, 
           </div>
           <GhostButton onClick={() => file.current?.click()}><Upload size={15} /> Import JSON</GhostButton>
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ""; }} />
+          <GhostButton onClick={() => setGenerating(true)}><Sparkles size={15} /> Generate with AI</GhostButton>
           <PrimaryButton onClick={() => onOpen({ ...BLANK }, null)}><Plus size={16} /> New blank</PrimaryButton>
         </div>
 
@@ -148,6 +150,7 @@ export function Library({ onOpen }: { onOpen: (comp: MgComp, id: string | null, 
         </div>
         <p className="text-[11px] text-faint mt-2 flex items-center gap-1"><FolderOpen size={12} /> Hover a card to play it. Every preset opens as editable layers and keyframes.</p>
       </section>
+      {generating && <Generate onClose={() => setGenerating(false)} onOpen={(c, pid) => { markRecent(pid); onOpen(c, null, pid); }} />}
       {filling && <FillIn p={filling} onClose={() => setFilling(null)} onOpen={(c) => { markRecent(filling.id); onOpen(c, null, filling.id); }} />}
     </div>
   );
@@ -178,6 +181,63 @@ function FillIn({ p, onClose, onOpen }: { p: MgPreset; onClose: () => void; onOp
         <div className="flex justify-end gap-2">
           <GhostButton onClick={onClose}>Cancel</GhostButton>
           <PrimaryButton onClick={() => onOpen(build(vals))}>Open in the editor</PrimaryButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const IDEAS = ["আমার ট্রাভেল ভ্লগের জন্য 3D টাইটেল, নাম 'পাহাড়ের ডাক', নীল রঙে",
+  "Birthday confetti saying Happy Birthday Rafi", "ইউটিউব সাবস্ক্রাইব বাটন অ্যানিমেশন", "লোয়ার থার্ড: নাজমুস সাকিব, ভিডিও এডিটর, সবুজ"];
+
+/** "Generate with AI": a sentence -> the local AI picks a preset, writes its texts and colour -> preview -> editor. */
+function Generate({ onClose, onOpen }: { onClose: () => void; onOpen: (c: MgComp, presetId: string) => void }) {
+  const { notify } = useApp();
+  const { data: ai, reload } = useEngineData(Engine.aiStatus, [], 4000);
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false), [starting, setStarting] = useState(false);
+  const [res, setRes] = useState<Awaited<ReturnType<typeof Engine.mgGenerate>> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const online = !!ai?.online;
+  const go = async () => {
+    if (!prompt.trim() || busy) return;
+    setBusy(true); setError(null);
+    try { setRes(await Engine.mgGenerate(prompt.trim())); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+  const start = async () => {
+    setStarting(true);
+    try { await Engine.llmStart(); } catch (e) { notify(`Could not start AI: ${e instanceof Error ? e.message : e}`, "error"); }
+    finally { setStarting(false); reload(); }
+  };
+  return (
+    <div className="fixed inset-0 z-40 bg-black/60 grid place-items-center p-6" onClick={onClose}>
+      <div className="glass !bg-panel-strong w-full max-w-3xl p-5 space-y-3 text-sm" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center"><span className="text-lg font-semibold flex-1 flex items-center gap-2"><Sparkles size={18} className="text-violet-400" /> Generate with AI</span>
+          <button onClick={onClose} className="p-1 rounded-full hover:bg-chip"><X size={18} /></button></div>
+        <p className="text-xs text-muted">Describe the graphic in Bangla or English. The AI on this PC picks the best style, writes the texts and picks a colour; you get normal layers and keyframes you can edit.</p>
+        <textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="যেমন: আমার রান্নার ভিডিওর জন্য একটা টাইটেল, নাম 'মায়ের হাতের রান্না', কমলা রঙে"
+          onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) go(); }}
+          className="w-full bg-black/25 border border-line rounded-lg p-2 outline-none text-[15px]" maxLength={2000} />
+        {!res && <div className="flex flex-wrap gap-1.5">{IDEAS.map((i) => (
+          <button key={i} onClick={() => setPrompt(i)} className="text-xs px-2.5 py-1 rounded-full bg-chip border border-line hover:brightness-125">{i}</button>))}</div>}
+        {ai && !online && (
+          <div className="text-xs rounded-lg border border-dashed border-line px-3 py-2 flex items-center gap-3">
+            <span className="flex-1 text-muted">{ai.reason}</span>
+            {ai.can_start && <button onClick={start} disabled={starting} className="flex items-center gap-1.5 text-violet-300 hover:text-violet-200 disabled:opacity-60">
+              {starting ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} {starting ? "Starting…" : "Start AI"}</button>}
+          </div>)}
+        {error && <div className="text-xs text-red-300">{error}</div>}
+        {res && (
+          <div className="space-y-2">
+            <Preview comp={res.comp} play className="rounded-xl" />
+            <div className="text-xs text-muted">Style: <b className="text-white">{res.preset_name}</b>{res.why ? ` — ${res.why}` : ""}</div>
+          </div>)}
+        <div className="flex justify-end gap-2">
+          <GhostButton onClick={onClose}>Cancel</GhostButton>
+          <GhostButton onClick={go} disabled={!online || busy || !prompt.trim()}>
+            {busy ? <><Loader2 size={15} className="animate-spin" /> Generating…</> : <><Sparkles size={15} /> {res ? "Try again" : "Generate"}</>}</GhostButton>
+          {res && <PrimaryButton onClick={() => onOpen(res.comp, res.preset)}>Open in the editor</PrimaryButton>}
         </div>
       </div>
     </div>

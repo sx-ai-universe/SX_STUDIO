@@ -25,7 +25,7 @@ export function usePictures(comp: MgComp | null, delay = 120) {
     let stop = false;
     const want: [string, string, string | undefined, string | undefined][] = [];
     for (const l of comp.layers) {
-      if (l.type === "shape" || l.type === "video" || l.type === "audio" || (l.type === "image" && !l.image?.asset_id)) continue;
+      if (l.type === "shape" || l.type === "particles" || l.type === "video" || l.type === "audio" || (l.type === "image" && !l.image?.asset_id)) continue;
       const colors = l.type === "text" ? pictureColors(l) : [undefined];
       const texts = l.text?.counter ? counterTexts(l, comp.fps) : [undefined];   // a counter: one picture per number shown
       for (const c of colors) for (const tx of texts) {

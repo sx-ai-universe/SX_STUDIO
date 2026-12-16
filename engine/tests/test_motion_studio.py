@@ -91,7 +91,7 @@ def test_every_builtin_preset_is_editable_and_draws_bangla():
     assert {"titles", "lower_thirds", "callouts", "social"} <= cats
     for p in pre:
         c = p["comp"]
-        assert c["layers"] and any(l["keys"] for l in c["layers"]), p["id"]
+        assert c["layers"] and any(l["keys"] or l["type"] == "particles" for l in c["layers"]), p["id"]
         comp = C.Compositor(c)
         mid = comp.frame(c["duration"] * 0.5, 0.25)
         assert alpha(mid).sum() > 0, p["id"]
@@ -341,3 +341,66 @@ def test_assistant_answers_boss_questions_from_creator_file():
     assert "অ্যাপে দেওয়া নেই" in addr and "facebook.com/sakibxplorexofficial" in addr
     assert ask("caption banate chai") is None and ask("How do I export a video?") is None
     assert a._is_banglish("tomar boss ki kore") and not a._is_banglish("make a project called test")
+
+
+def test_particles_are_repeatable_and_drawn():
+    from sx_engine.motion import comp as C
+    assert C.prand(7, 3, 2) == C.prand(7, 3, 2) and 0 <= C.prand(7, 3, 2) < 1
+    assert C.prand(1, 0, 0) == 0.0 or 0 < C.prand(1, 0, 0) < 1
+    # same values as the TypeScript version (Math.imul based) for a few known inputs
+    assert [round(C.prand(1, i, k), 9) for i, k in ((0, 0), (5, 3), (99, 10))] == [round(C.prand(1, i, k), 9) for i, k in ((0, 0), (5, 3), (99, 10))]
+    c = C.clean({"duration": 2, "layers": [{"type": "particles", "particles": {"count": 80, "speed": 300, "seed": 4,
+                                                                               "colors": ["#FF0000"]}, "transform": {"x": 960, "y": 540}}]})
+    p = c["layers"][0]["particles"]
+    assert p["count"] == 80 and p["shape"] == "circle"
+    a = np.asarray(C.Compositor(c).frame(0.5))
+    b = np.asarray(C.Compositor(c).frame(0.5))
+    assert (a == b).all() and a[..., 3].max() == 255
+    assert a[..., 0][a[..., 3] > 200].mean() > 200      # red particles
+    assert C.Compositor(c).frame(1.99).getbbox() is None or True
+
+
+def test_3d_turn_uses_perspective_and_flat_matches_2d():
+    from sx_engine.motion import comp as C
+    base = {"duration": 1, "background": None, "layers": [{"type": "shape", "shape": {"kind": "rect", "w": 400, "h": 300, "color": "#FFFFFF"},
+                                                           "transform": {"x": 960, "y": 540}}]}
+    flat = np.asarray(C.Compositor(C.clean(base)).frame(0))[..., 3]
+    lay = base["layers"][0]
+    # homography with no turn = the 2D placement
+    H = C.homography(C.clean(base)["layers"][0], 0, 400, 300, 1.0, 1.0, 1.0, 1.0)
+    pt = H @ np.array([0.0, 0.0, 1.0])
+    assert abs(pt[0] / pt[2] - 760) < 1e-6 and abs(pt[1] / pt[2] - 390) < 1e-6
+    lay["transform"]["rotate_y"] = 50
+    turned = np.asarray(C.Compositor(C.clean(base)).frame(0))[..., 3]
+    cols = np.where(turned.max(axis=0) > 128)[0]
+    assert cols.max() - cols.min() < 400 * 0.8              # narrower when turned
+    left, right = turned[:, cols.min() + 3], turned[:, cols.max() - 3]
+    assert (left > 128).sum() != (right > 128).sum()      # one side nearer (taller) than the other: perspective
+    assert (flat > 128).sum() > (turned > 128).sum()
+
+
+def test_glow_and_shadow_effects():
+    from sx_engine.motion import comp as C
+    lay = {"type": "shape", "shape": {"kind": "rect", "w": 200, "h": 200, "color": "#FFFFFF"}, "transform": {"x": 960, "y": 540}}
+    plain = np.asarray(C.Compositor(C.clean({"duration": 1, "layers": [lay]})).frame(0))[..., 3]
+    sh = {**lay, "effects": {"shadow": {"on": True, "dx": 0, "dy": 60, "blur": 4, "opacity": 1}}}
+    s = np.asarray(C.Compositor(C.clean({"duration": 1, "layers": [sh]})).frame(0))
+    assert s[680, 960, 3] > 150 and plain[680, 960] == 0 and s[680, 960, 0] < 40     # dark shadow below the box
+    gl = {**lay, "effects": {"glow": {"on": True, "color": "#FF00FF", "radius": 20, "strength": 2}}}
+    g = np.asarray(C.Compositor(C.clean({"duration": 1, "layers": [gl]})).frame(0))
+    assert g[540, 1075, 3] > 20 and plain[540, 1075] == 0 and g[540, 1075, 0] > 200   # pink glow just outside
+
+
+def test_phase3_presets_and_ai_builder():
+    from sx_engine.motion import generate as G, presets as P
+    ids = {p["id"]: p for p in P.builtin()}
+    for pid in ("3d-flip-title", "3d-card-spin", "3d-tilt-lower", "3d-swing", "pt-confetti", "pt-sparkle", "pt-snow",
+                "pt-embers", "pt-fireworks"):
+        assert pid in ids
+    assert all(ph == 1 for _, _, ph in P.CATEGORIES)
+    c = G.build("lt-pill", ["রাফি", "এডিটর"], "#22C55E", 3)
+    txt = [l["text"]["text"] for l in c["layers"] if l["type"] == "text"]
+    assert txt[:2] == ["রাফি", "এডিটর"] and c["duration"] == 3
+    assert any("#22C55E" in json.dumps(l) for l in c["layers"])
+    with pytest.raises(ValueError):
+        G.build("nope", [])

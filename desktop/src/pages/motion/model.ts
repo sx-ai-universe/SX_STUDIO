@@ -1,11 +1,11 @@
 /* Motion Graphics Studio maths for the live preview. Mirrors engine/sx_engine/motion/comp.py line for line
    (easing, keyframes, render scale, layer placement), so the preview is what the export draws. Text and images are
    drawn by the engine (HarfBuzz shaping for Bangla) and only placed here. */
-import type { MgComp, MgCounter, MgEase, MgKey, MgLayer } from "../../services/engine";
+import type { MgComp, MgCounter, MgEase, MgKey, MgLayer, MgParticles } from "../../services/engine";
 
 export const EASES: [MgEase, string][] = [["linear", "Linear"], ["in", "Ease in"], ["out", "Ease out"], ["in_out", "Ease in-out"],
   ["hold", "Hold"], ["bezier", "Cubic Bezier"]];
-export const TRANSFORM_PROPS = ["x", "y", "scale_x", "scale_y", "rotation", "opacity", "skew_x", "blur", "reveal"] as const;
+export const TRANSFORM_PROPS = ["x", "y", "scale_x", "scale_y", "rotation", "opacity", "skew_x", "blur", "reveal", "rotate_x", "rotate_y"] as const;
 export type Prop = (typeof TRANSFORM_PROPS)[number] | "w" | "h" | "color" | "sweep" | "count";
 export const BUILTIN_IMAGES: [string, string][] = [["builtin:sx-logo", "SX logo (sample)"]];
 
@@ -53,7 +53,7 @@ export function baseValue(l: MgLayer, p: Prop): number | string {
   if (p === "color") return (l.shape ?? l.text)!.color;
   if (p === "sweep") return l.shape!.sweep ?? 360;
   if (p === "count") return l.text!.counter!.value;
-  return l.transform[p];
+  return l.transform[p] ?? 0;   // (rotate_x / rotate_y are missing in graphics saved before 3D existed)
 }
 
 export function valueAt(l: MgLayer, p: Prop, t: number): number | string {
@@ -135,6 +135,101 @@ function revealClip(ctx: CanvasRenderingContext2D, r: number, dir: MgLayer["reve
 }
 
 let blendCanvas: HTMLCanvasElement | null = null, baseCanvas: HTMLCanvasElement | null = null, clipCanvas: HTMLCanvasElement | null = null;
+const fx: Record<string, HTMLCanvasElement> = {};
+/** A reusable off-screen canvas of the given size, cleared. */
+function scratch(name: string, W: number, H: number): HTMLCanvasElement {
+  const o = (fx[name] ??= document.createElement("canvas"));
+  if (o.width !== W || o.height !== H) { o.width = W; o.height = H; }
+  const x = o.getContext("2d")!; x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.filter = "none";
+  x.globalCompositeOperation = "source-over"; x.clearRect(0, 0, W, H);
+  return o;
+}
+
+/* ---------- particles (same integer maths as comp.prand / comp.particle) ---------- */
+export function prand(seed: number, i: number, k: number): number {
+  let x = (Math.imul(seed, 374761393) + Math.imul(i, 668265263) + Math.imul(k, 2246822519 | 0)) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0;
+  x = (x ^ (x >>> 16)) >>> 0;
+  return x / 4294967296;
+}
+export function particle(p: MgParticles, i: number, ageT: number) {
+  const r = (k: number) => prand(p.seed, i, k);
+  const life = p.life, span = p.emit_time + (p.prewarm ? life : 0);
+  const born = (p.prewarm ? -life : 0) + r(0) * span, L = life * (1 - p.life_var * r(1)), age = ageT - born;
+  if (age < 0 || age >= L) return null;
+  const ang = ((p.direction + (r(4) - 0.5) * p.spread) * Math.PI) / 180, v = p.speed * (1 - p.speed_var * r(5));
+  const x = (r(2) - 0.5) * p.emitter_w + Math.cos(ang) * v * age + 0.5 * p.wind * age * age;
+  const y = (r(3) - 0.5) * p.emitter_h + Math.sin(ang) * v * age + 0.5 * p.gravity * age * age;
+  const u = age / L, size = p.size * (1 - p.size_var * r(6)) * (1 + (p.size_end - 1) * u);
+  let a = 1;
+  if (p.fade_in > 0) a *= Math.min(1, u / p.fade_in);
+  if (p.fade_out > 0) a *= Math.min(1, (1 - u) / p.fade_out);
+  const rot = r(7) * 360 + p.spin * (2 * r(8) - 1) * age, n = p.colors.length;
+  const col = p.colors[Math.min(n - 1, Math.floor(r(9) * n))];
+  const flip = p.shape === "confetti" ? Math.cos(r(10) * 2 * Math.PI + age * Math.abs(p.spin) * Math.PI / 180 * 1.7) : 1;
+  return { x, y, size, a, rot, col, flip };
+}
+function particleOutline(shape: MgParticles["shape"], size: number): [number, number][] {
+  const h = size / 2;
+  if (shape === "square") return [[-h, -h], [h, -h], [h, h], [-h, h]];
+  if (shape === "confetti") return [[-h, -h * 0.5], [h, -h * 0.5], [h, h * 0.5], [-h, h * 0.5]];
+  if (shape === "star") return Array.from({ length: 10 }, (_, j) => { const r = j % 2 === 0 ? h : h * 0.4; return [r * Math.sin((j * Math.PI) / 5), -r * Math.cos((j * Math.PI) / 5)] as [number, number]; });
+  return Array.from({ length: 32 }, (_, j) => [h * Math.cos((j * Math.PI) / 16), h * Math.sin((j * Math.PI) / 16)] as [number, number]);
+}
+/** The 2x2 part of T·R·Skew·S for a layer at time t (canvas pixels per layer pixel, before 3D). */
+function linear(l: MgLayer, t: number, a: number, b: number) {
+  const rot = (num(l, "rotation", t) * Math.PI) / 180, skew = Math.tan((num(l, "skew_x", t) * Math.PI) / 180);
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return [c * a, (c * skew - s) * b, s * a, (s * skew + c) * b];
+}
+/** 3x3 (row-major) picture pixel -> canvas pixel with 3D turns and perspective; the same matrix as comp.homography. */
+export function homography(l: MgLayer, t: number, w: number, h: number, k: number, scale: number): number[] {
+  const [m00, m01, m10, m11] = linear(l, t, (num(l, "scale_x", t) * scale) / k, (num(l, "scale_y", t) * scale) / k);
+  const x = num(l, "x", t) * scale, y = num(l, "y", t) * scale;
+  const ax = l.transform.anchor_x * w, ay = l.transform.anchor_y * h;
+  const X = [m00, m01, -(m00 * ax + m01 * ay)], Y = [m10, m11, -(m10 * ax + m11 * ay)];
+  const rx = (num(l, "rotate_x", t) * Math.PI) / 180, ry = (num(l, "rotate_y", t) * Math.PI) / 180;
+  const cX = Math.cos(rx), sX = Math.sin(rx), cY = Math.cos(ry), sY = Math.sin(ry);
+  const A0 = X.map((v) => cY * v), A1 = Y.map((v, i) => cX * v + sY * sX * X[i]), A2 = Y.map((v, i) => sX * v - sY * cX * X[i]);
+  const d = (l.transform.perspective ?? 1500) * scale;
+  if (d > 0) {
+    const r2 = [A2[0], A2[1], A2[2] + d];
+    return [...A0.map((v, i) => d * v + x * r2[i]), ...A1.map((v, i) => d * v + y * r2[i]), ...r2];
+  }
+  return [A0[0], A0[1], A0[2] + x, A1[0], A1[1], A1[2] + y, 0, 0, 1];
+}
+const is3d = (l: MgLayer, t: number) => Math.abs(num(l, "rotate_x", t)) > 1e-6 || Math.abs(num(l, "rotate_y", t)) > 1e-6;
+
+/** The picture drawn through a projective matrix as a mesh of small triangles (canvas 2D has no perspective). */
+function drawMesh(c: CanvasRenderingContext2D, img: CanvasImageSource, W: number, H: number, M: number[]) {
+  const N = 16;
+  const P = (u: number, v: number): [number, number] => {
+    const z = M[6] * u + M[7] * v + M[8];
+    return [(M[0] * u + M[1] * v + M[2]) / z, (M[3] * u + M[4] * v + M[5]) / z];
+  };
+  const tri = (s: [number, number][], d: [number, number][]) => {
+    const [s0, s1, s2] = s, [d0, d1, d2] = d;
+    const den = (s1[0] - s0[0]) * (s2[1] - s0[1]) - (s2[0] - s0[0]) * (s1[1] - s0[1]);
+    if (Math.abs(den) < 1e-12) return;
+    const a = ((d1[0] - d0[0]) * (s2[1] - s0[1]) - (d2[0] - d0[0]) * (s1[1] - s0[1])) / den;
+    const cc = ((d2[0] - d0[0]) * (s1[0] - s0[0]) - (d1[0] - d0[0]) * (s2[0] - s0[0])) / den;
+    const b = ((d1[1] - d0[1]) * (s2[1] - s0[1]) - (d2[1] - d0[1]) * (s1[1] - s0[1])) / den;
+    const dd = ((d2[1] - d0[1]) * (s1[0] - s0[0]) - (d1[1] - d0[1]) * (s2[0] - s0[0])) / den;
+    const e = d0[0] - a * s0[0] - cc * s0[1], f = d0[1] - b * s0[0] - dd * s0[1];
+    const gx = (d0[0] + d1[0] + d2[0]) / 3, gy = (d0[1] + d1[1] + d2[1]) / 3;
+    const grow = (p: [number, number]) => { const vx = p[0] - gx, vy = p[1] - gy, n = Math.hypot(vx, vy) || 1; return [p[0] + (vx / n) * 0.7, p[1] + (vy / n) * 0.7]; };
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    c.beginPath(); const [p0, p1, p2] = [grow(d0), grow(d1), grow(d2)];
+    c.moveTo(p0[0], p0[1]); c.lineTo(p1[0], p1[1]); c.lineTo(p2[0], p2[1]); c.closePath(); c.clip();   // (grown a little: no seams)
+    c.setTransform(a, b, cc, dd, e, f); c.drawImage(img, 0, 0, W, H); c.restore();
+  };
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const u0 = (W * i) / N, u1 = (W * (i + 1)) / N, v0 = (H * j) / N, v1 = (H * (j + 1)) / N;
+    const q00 = P(u0, v0), q10 = P(u1, v0), q01 = P(u0, v1), q11 = P(u1, v1);
+    tri([[u0, v0], [u1, v0], [u0, v1]], [q00, q10, q01]);
+    tri([[u1, v0], [u1, v1], [u0, v1]], [q10, q11, q01]);
+  }
+}
 const lastCounter = new Map<string, Pic>();
 
 /** Draws frame t of the composition; `scale` = canvas pixels per composition pixel. Returns layers still loading. */
@@ -180,9 +275,10 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
   function drawLayer(ctx: CanvasRenderingContext2D, l: MgLayer): "drawn" | "none" | "wait" {
     if (l.hidden || !(l.start <= t && t < l.end)) return "none";
     const op = num(l, "opacity", t), sx = num(l, "scale_x", t), sy = num(l, "scale_y", t), rv = num(l, "reveal", t);
-    if (op <= 0.001 || Math.abs(sx) < 1e-4 || Math.abs(sy) < 1e-4 || rv <= 0) return "none";
+    if (op <= 0.001 || Math.abs(sx) < 1e-4 || Math.abs(sy) < 1e-4 || (rv <= 0 && l.type !== "particles")) return "none";
     let W: number, H: number, k = 1, pic: CanvasImageSource | null = null;
-    if (l.type === "shape") { W = Math.max(1, Math.ceil(num(l, "w", t))); H = Math.max(1, Math.ceil(num(l, "h", t))); }
+    if (l.type === "particles") { W = 0; H = 0; }
+    else if (l.type === "shape") { W = Math.max(1, Math.ceil(num(l, "w", t))); H = Math.max(1, Math.ceil(num(l, "h", t))); }
     else {
       let p: Pic | undefined;
       const ks = l.type === "text" ? l.keys.color : undefined;
@@ -206,6 +302,8 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
       if (txt !== undefined) lastCounter.set(l.id, p);
       pic = p.img; W = p.w; H = p.h; k = p.scale;
     }
+    const ef = l.effects, special = l.type === "particles" || is3d(l, t) || !!(ef?.glow.on || ef?.shadow.on);
+    if (special) return drawSpecial(ctx, l, W!, H!, k, pic, op, sx, sy, rv);
     const rot = (num(l, "rotation", t) * Math.PI) / 180, skew = Math.tan((num(l, "skew_x", t) * Math.PI) / 180);
     const blur = num(l, "blur", t) * scale;
     ctx.save();
@@ -220,7 +318,13 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
     ctx.filter = blur > 0.05 ? `blur(${blur}px)` : "none";
     ctx.imageSmoothingQuality = "high";
     if (pic) ctx.drawImage(pic, 0, 0, W, H);
-    else if (l.shape!.kind === "arc") {
+    else drawShape(ctx, l, W, H);
+    ctx.restore();
+    return "drawn";
+  }
+
+  function drawShape(ctx: CanvasRenderingContext2D, l: MgLayer, W: number, H: number) {
+    if (l.shape!.kind === "arc") {
       const s = l.shape!, sw = s.stroke_width, [a0, a1] = arcAngles(l, t), full = Math.abs(a1 - a0) >= Math.PI * 2 - 1e-4;
       if (Math.abs(a1 - a0) > 0.0008) {
         if (s.fill) {
@@ -239,7 +343,73 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
       if (s.fill) { ctx.fillStyle = valueAt(l, "color", t) as string; ctx.fill(); }
       if (s.stroke_width > 0) { ctx.lineWidth = s.stroke_width; ctx.strokeStyle = s.stroke_color; ctx.lineJoin = "round"; ctx.stroke(); }
     }
-    ctx.restore();
+  }
+
+  /** Particles, 3D turns and layer effects: the layer is drawn on its own first, then blurred, given its
+   *  drop shadow and glow, and laid on with its opacity (the order comp.Compositor._finish uses). */
+  function drawSpecial(ctx: CanvasRenderingContext2D, l: MgLayer, W: number, H: number, k: number, pic: CanvasImageSource | null,
+    op: number, sx: number, sy: number, rv: number): "drawn" | "none" {
+    const A = scratch("a", Wc, Hc), a = A.getContext("2d")!;
+    if (l.type === "particles") {
+      const p = l.particles!, [m00, m01, m10, m11] = linear(l, t, sx * scale, sy * scale);
+      const x = num(l, "x", t) * scale, y = num(l, "y", t) * scale, age = t - l.start;
+      for (let i = 0; i < p.count; i++) {
+        const q = particle(p, i, age);
+        if (!q || q.size <= 0.05 || q.a <= 0.002) continue;
+        const cr = Math.cos((q.rot * Math.PI) / 180), sr = Math.sin((q.rot * Math.PI) / 180);
+        a.beginPath();
+        particleOutline(p.shape, q.size).forEach(([qx, qy0], j) => {
+          const qy = qy0 * q.flip, lx = q.x + cr * qx - sr * qy, ly = q.y + sr * qx + cr * qy;
+          const X = m00 * lx + m01 * ly + x, Y = m10 * lx + m11 * ly + y;
+          if (j) a.lineTo(X, Y); else a.moveTo(X, Y);
+        });
+        a.closePath(); a.globalAlpha = q.a; a.fillStyle = q.col; a.fill();
+      }
+      a.globalAlpha = 1;
+    } else {
+      // the layer's own picture (shapes drawn into one), with its mask reveal
+      const P = scratch("pic", Math.max(1, Math.ceil(W)), Math.max(1, Math.ceil(H))), pc = P.getContext("2d")!;
+      pc.save(); revealClip(pc, rv, l.reveal_dir, W, H);
+      if (pic) pc.drawImage(pic, 0, 0, W, H); else drawShape(pc, l, W, H);
+      pc.restore();
+      if (is3d(l, t)) {
+        const M = homography(l, t, W, H, k, scale);
+        const zs = [[0, 0], [W, 0], [0, H], [W, H]].map(([u, v]) => M[6] * u + M[7] * v + M[8]);
+        if (Math.min(...zs) <= 1e-3 * Math.max(1e-9, Math.abs(M[8])) || M[8] <= 0) return "none";   // behind the viewer
+        a.imageSmoothingQuality = "high";
+        drawMesh(a, P, W, H, M);
+      } else {
+        const [m00, m01, m10, m11] = linear(l, t, (sx * scale) / k, (sy * scale) / k);
+        const ax = l.transform.anchor_x * W, ay = l.transform.anchor_y * H, x = num(l, "x", t) * scale, y = num(l, "y", t) * scale;
+        a.setTransform(m00, m10, m01, m11, x - (m00 * ax + m01 * ay), y - (m10 * ax + m11 * ay));
+        a.imageSmoothingQuality = "high";
+        a.drawImage(P, 0, 0, W, H);
+        a.setTransform(1, 0, 0, 1, 0, 0);
+      }
+    }
+    let src = A;
+    const blur = num(l, "blur", t) * scale;
+    if (blur > 0.05) { const B = scratch("b", Wc, Hc), b = B.getContext("2d")!; b.filter = `blur(${blur}px)`; b.drawImage(A, 0, 0); b.filter = "none"; src = B; }
+    const C = scratch("c", Wc, Hc), c = C.getContext("2d")!;
+    const tint = (color: string) => {   // the layer's shape filled with one colour
+      const S = scratch("s", Wc, Hc), s2 = S.getContext("2d")!;
+      s2.drawImage(src, 0, 0); s2.globalCompositeOperation = "source-in"; s2.fillStyle = color; s2.fillRect(0, 0, Wc, Hc);
+      s2.globalCompositeOperation = "source-over"; return S;
+    };
+    const sh = l.effects?.shadow, gl = l.effects?.glow;
+    if (sh?.on && sh.opacity > 0) {
+      c.globalAlpha = sh.opacity; c.filter = sh.blur > 0 ? `blur(${sh.blur * scale}px)` : "none";
+      c.drawImage(tint(sh.color), Math.round(sh.dx * scale), Math.round(sh.dy * scale));
+      c.globalAlpha = 1; c.filter = "none";
+    }
+    if (gl?.on && gl.strength > 0) {
+      const g = gl.color ? tint(gl.color) : src, n = Math.ceil(gl.strength);
+      c.filter = gl.radius > 0 ? `blur(${gl.radius * scale}px)` : "none"; c.globalAlpha = gl.strength / n;
+      for (let i = 0; i < n; i++) c.drawImage(g, 0, 0);   // several soft copies: a stronger glow (as the engine)
+      c.globalAlpha = 1; c.filter = "none";
+    }
+    c.drawImage(src, 0, 0);
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = op; ctx.drawImage(C, 0, 0); ctx.restore();
     return "drawn";
   }
 }
@@ -247,12 +417,23 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
 /** The layer's corners on the composition (for hit-testing and the selection box). */
 export function layerCorners(l: MgLayer, t: number, pics: Pics): [number, number][] | null {
   let W: number, H: number, k = 1;
+  if (l.type === "particles") {   // a handle around the emitter, so it can be picked and moved
+    const x = num(l, "x", t), y = num(l, "y", t), hw = Math.max(40, l.particles!.emitter_w / 2), hh = Math.max(40, l.particles!.emitter_h / 2);
+    return [[x - hw, y - hh], [x + hw, y - hh], [x + hw, y + hh], [x - hw, y + hh]];
+  }
   if (l.type === "shape") { W = num(l, "w", t); H = num(l, "h", t); }
   else {
     const p = pics.get(pictureKey(l, l.type === "text" ? (l.keys.color?.[0]?.v as string | undefined) : undefined,
       l.text?.counter ? textAt(l, t) : undefined)) ?? (l.text?.counter ? lastCounter.get(l.id) : undefined);
     if (!p) return null;
     W = p.w; H = p.h; k = p.scale;
+  }
+  if (is3d(l, t)) {
+    const M = homography(l, t, W, H, k, 1);
+    return ([[0, 0], [W, 0], [W, H], [0, H]] as const).map(([u, v]) => {
+      const z = M[6] * u + M[7] * v + M[8];
+      return [(M[0] * u + M[1] * v + M[2]) / z, (M[3] * u + M[4] * v + M[5]) / z] as [number, number];
+    });
   }
   const rot = (num(l, "rotation", t) * Math.PI) / 180, skew = Math.tan((num(l, "skew_x", t) * Math.PI) / 180);
   const a = num(l, "scale_x", t) / k, b = num(l, "scale_y", t) / k, c = Math.cos(rot), s = Math.sin(rot);
