@@ -1,0 +1,10 @@
+"""Second listen: speech the fast pass skipped is found (also behind a stretched word) and put back."""
+from sx_engine.ai.asr import find_holes
+
+
+def test_holes_between_words_and_inside_stretched_words():
+    speech = [(0.0, 10.0)]
+    words = [(0.0, 0.5), (0.5, 1.0), (1.0, 4.0), (4.0, 4.5), (6.0, 6.5)]   # 1.0-4.0 is one "word" of 3 s
+    assert find_holes(speech, words) == [(1.4, 3.6), (4.5, 6.0), (6.5, 10.0)]
+    assert find_holes([(0.0, 1.0)], [(0.0, 0.5), (0.6, 1.0)]) == []          # short pauses are not holes
+

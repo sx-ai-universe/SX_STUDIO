@@ -61,3 +61,4 @@ sx-storage.json
 
 # personal backup (private repo only): the database copy is wanted here
 !personal-backup/**/*.db
+/desktop/dist-perf/

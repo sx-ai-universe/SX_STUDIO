@@ -4,13 +4,43 @@
     {
       "name": "sx-engine",
       "runtimeExecutable": "powershell",
-      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/development/run-engine-dev.ps1"],
+      "runtimeArgs": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts/development/run-engine-dev.ps1"
+      ],
       "port": 8765
     },
     {
       "name": "sx-ui",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "desktop", "run", "dev:web"],
+      "runtimeArgs": [
+        "--prefix",
+        "desktop",
+        "run",
+        "dev:web"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "sx-ui-built",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "desktop",
+        "exec",
+        "--",
+        "vite",
+        "preview",
+        "desktop",
+        "--outDir",
+        "dist-perf",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
       "port": 5173
     }
   ]

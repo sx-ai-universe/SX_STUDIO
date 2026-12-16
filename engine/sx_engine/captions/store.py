@@ -133,21 +133,39 @@ def transcriber(asset_id: str, rec: dict, language: str = "auto", model_id: str 
     return p, info, a, mid, get
 
 
+class _Part:
+    """A job seen through a window of its progress bar (0..1 inside maps to lo..hi)."""
+
+    def __init__(self, job: Job, lo: float, hi: float):
+        self._job, self._lo, self._hi = job, lo, hi
+        self._cancel = job._cancel
+
+    def update(self, progress, message=None):
+        p = None if progress is None else self._lo + (self._hi - self._lo) * progress
+        return self._job.update(p, message)
+
+    def __getattr__(self, name):
+        return getattr(self._job, name)
+
+
 def start_auto(asset_id: str, rec: dict, language: str = "auto", model_id: str | None = None,
                max_chars: int = 42) -> Job:
     """Background job: Whisper transcription (word timings) → readable caption lines → saved track."""
     p, info, a, mid, get = transcriber(asset_id, rec, language, model_id)
 
     def run(job: Job) -> dict:
-        r = get(job)
+        ai = polish.available() and language in ("bn", "auto")
+        # one bar from 0 to 100% for the whole job: listening, then the AI, then the lines
+        r = get(_Part(job, 0.0, 0.6 if ai else 0.97))
         segments, polished = r["segments"], 0
         if r["language"] == "bn" and polish.available():
             # English words back to English, misspellings fixed — read by a local AI before any line is made
             from sx_engine.ai import asr
             asr.unload()  # free the GPU for the language model
-            job.update(0.0, "AI is reading the transcript… (English words to English, spelling)")
-            segments, report = polish.polish(segments, progress=lambda f: job.update(f, f"AI is reading the transcript… {f:.0%}"),
-                                             cancelled=job._cancel.is_set)
+            job.update(0.6, "Starting the AI that writes English words in English… (about a minute)")
+            segments, report = polish.polish(
+                segments, progress=lambda f: job.update(0.65 + 0.32 * f, f"AI: English words to English… {f:.0%}"),
+                cancelled=job._cancel.is_set)
             polished = sum(len(x["changes"]) for x in report)
         job.update(0.99, "Splitting into caption lines…")
         cues = C.build(segments, max_chars=max_chars)

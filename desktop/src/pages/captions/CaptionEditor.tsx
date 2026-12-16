@@ -1,7 +1,7 @@
 import { ArrowDownToLine, BookCheck, Combine, Download, Eye, FileJson, FileText, Film, Flame, FolderOpen, Layers, Maximize, Pause, Play, Plus, Redo2, Scissors, SkipBack, SkipForward, SpellCheck, Square, Subtitles, Trash2, Undo2 } from "lucide-react";
 import { CaptionTimeline } from "./CaptionTimeline";
 import { StylePanel, TextPanel } from "./CaptionStylePanels";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
 import { isActive, useJob } from "../../hooks/useJob";
@@ -315,12 +315,21 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const rowsRef = useRef({ seek, setCue, setTime_, split, merge, remove });
   rowsRef.current = { seek, setCue, setTime_, split, merge, remove };
   // The line list is only rebuilt when the lines or the active line change, not 20 times a second while playing
+  // One set of actions for every row, so a row only redraws when its own line changes (typing in one line of 500+
+  // used to redraw all of them on every key press).
+  const act = useRef<RowActions>(null!);
+  act.current = {
+    play: (c) => rowsRef.current.seek(c.start + 0.001, true),
+    text: (i, c, t) => rowsRef.current.setCue(i, { text: t, words: retime(c, t) }, `text:${c.id}`),
+    remember: (a, b) => rememberRef.current(a, b),
+    time: (i, f, v) => rowsRef.current.setTime_(i, f, v),
+    fromPlayhead: (i, f) => rowsRef.current.setTime_(i, f, String(video.current?.currentTime ?? 0)),
+    split: (i, caret) => rowsRef.current.split(i, caret),
+    merge: (i) => rowsRef.current.merge(i),
+    remove: (i) => rowsRef.current.remove(i),
+  };
   const rows = useMemo(() => cues.map((c, i) => (
-    <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1}
-      onPlay={() => rowsRef.current.seek(c.start + 0.001, true)} onText={(t) => rowsRef.current.setCue(i, { text: t, words: retime(c, t) }, `text:${c.id}`)} onRemember={(a, b) => rememberRef.current(a, b)}
-      onTime={(f, v) => rowsRef.current.setTime_(i, f, v)} onSetFromPlayhead={(f) => rowsRef.current.setTime_(i, f, String(video.current?.currentTime ?? 0))}
-      onSplit={(caret) => rowsRef.current.split(i, caret)} onMerge={() => rowsRef.current.merge(i)} onRemove={() => rowsRef.current.remove(i)} />
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    <CueRow key={c.id} c={c} i={i} active={i === activeIdx} last={i === cues.length - 1} act={act} />
   )), [cues, activeIdx]);
   const remember = async (from: string, to: string) => {
     try { setFixList((await Engine.addSpellingFix(from, to)).fixes); notify(`From now on “${from}” is written “${to}” in new captions`, "success"); }
@@ -572,11 +581,19 @@ function FixList({ fixes, onChange }: { fixes: Record<string, string>; onChange:
   );
 }
 
-function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead, onSplit, onMerge, onRemove, onRemember }: {
-  c: Cue; i: number; active: boolean; last: boolean; onPlay: () => void; onText: (t: string) => void; onRemember: (from: string, to: string) => void;
-  onTime: (f: "start" | "end", v: string) => void; onSetFromPlayhead: (f: "start" | "end") => void;
-  onSplit: (caret: number) => void; onMerge: () => void; onRemove: () => void;
+type RowActions = {
+  play: (c: Cue) => void; text: (i: number, c: Cue, t: string) => void; remember: (from: string, to: string) => void;
+  time: (i: number, f: "start" | "end", v: string) => void; fromPlayhead: (i: number, f: "start" | "end") => void;
+  split: (i: number, caret: number) => void; merge: (i: number) => void; remove: (i: number) => void;
+};
+
+const CueRow = memo(function CueRow({ c, i, active, last, act }: {
+  c: Cue; i: number; active: boolean; last: boolean; act: React.RefObject<RowActions>;
 }) {
+  const a = () => act.current!;
+  const onPlay = () => a().play(c), onText = (t: string) => a().text(i, c, t), onRemember = (x: string, y: string) => a().remember(x, y);
+  const onTime = (f: "start" | "end", v: string) => a().time(i, f, v), onSetFromPlayhead = (f: "start" | "end") => a().fromPlayhead(i, f);
+  const onSplit = (caret: number) => a().split(i, caret), onMerge = () => a().merge(i), onRemove = () => a().remove(i);
   const ta = useRef<HTMLTextAreaElement>(null);
   const before = useRef<string | null>(null);  // the line's text before this round of typing
   const [offer, setOffer] = useState<{ from: string; to: string }[]>([]);
@@ -613,7 +630,7 @@ function CueRow({ c, i, active, last, onPlay, onText, onTime, onSetFromPlayhead,
       )}
     </div>
   );
-}
+});
 
 
 /** True while the window is at least `px` wide (a 5120×1440 monitor gets an extra panel). */

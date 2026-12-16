@@ -41,7 +41,12 @@ _lock = threading.Lock()  # one model in memory at a time (VRAM)
 _loaded: dict = {"key": None, "model": None}
 
 
-PIPELINE = 3         # bump when transcription changes, so cached transcripts are made again
+PIPELINE = 5  # bump when transcription output changes: old cached transcripts are not reused
+SR = 16000
+LEAD = 1           # seconds of silence put before the audio
+HOLE_MIN = 0.6     # speech this long with no words gets a second listen
+LONG_WORD = 1.2    # a "word" longer than this is the model jumping over speech
+LONG_EDGE = 0.4    # of such a word only this much at each end is taken as real
 MAX_LENGTH = 880   # CTranslate2 >= 4.9 lets Whisper write max_length/2 tokens: 440 + a 3-token prompt < 448 positions
 CLIP_SECONDS = 10.0
 CHUNK_SECONDS = 15   # batched decoding: 15 s pieces cut at pauses. 30 s pieces made Bangla repeat itself at the end
@@ -147,6 +152,10 @@ def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: 
         job.update(0.0, "Finding speech…")
         audio = decode_audio(str(path), sampling_rate=16000)
         from faster_whisper import BatchedInferencePipeline
+        import numpy as np
+
+        # One second of silence in front: without it Whisper drops the very first words ("Assalamu alaikum").
+        padded = np.concatenate([np.zeros(LEAD * SR, dtype=audio.dtype), audio])
 
         if (manager.spec(model_id) or {}).get("language") == "bn":
             language = "bn"  # a Bangla-only model: never let it guess another language
@@ -159,7 +168,7 @@ def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: 
         while True:
             try:
                 segments, info = BatchedInferencePipeline(model).transcribe(
-                    audio, language=language, word_timestamps=True, beam_size=5, condition_on_previous_text=False,
+                    padded, language=language, word_timestamps=True, beam_size=5, condition_on_previous_text=False,
                     batch_size=batch, chunk_length=CHUNK_SECONDS)
                 out = _collect(job, segments, info)
                 break
@@ -175,26 +184,121 @@ def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: 
                     model = _load(model_id, device, compute_type)
                     batch = 4
                 job.update(0.0, f"GPU memory was full; continuing with smaller batches ({device.upper()})…")
+        out = _fill_holes(job, model, audio, out, language)
         took = time.time() - t0
+    duration = len(audio) / SR
     return {"file": str(path), "model_id": model_id, "device": device, "compute_type": compute_type,
             "language": info.language, "language_probability": round(float(info.language_probability), 3),
-            "duration": round(float(info.duration), 2), "processing_seconds": round(took, 2),
-            "speed_x": round(info.duration / took, 1) if took else None, "segments": out, "batch_size": batch,
+            "duration": round(duration, 2), "processing_seconds": round(took, 2),
+            "speed_x": round(duration / took, 1) if took else None, "segments": out, "batch_size": batch,
             "text": " ".join(s["text"] for s in out)}
+
+
+def _t(x: float) -> float:
+    return round(max(0.0, float(x) - LEAD), 3)
 
 
 def _collect(job: Job, segments, info) -> list[dict]:
     out = []
+    total = (info.duration or LEAD + 1) - LEAD
     for seg in segments:  # generator: decoding happens while we iterate
         job.check_cancel()
-        workload.thermal.cool_down(job._cancel.is_set,
-                                   lambda m: job.update(seg.end / (info.duration or 1), m))
-        out.append({"start": round(float(seg.start), 3), "end": round(float(seg.end), 3), "text": seg.text.strip(),
-                    "words": [{"start": round(float(w.start), 3), "end": round(float(w.end), 3), "word": w.word,
+        workload.thermal.cool_down(job._cancel.is_set, lambda m: job.update(0.9 * _t(seg.end) / total, m))
+        out.append({"start": _t(seg.start), "end": _t(seg.end), "text": seg.text.strip(),
+                    "words": [{"start": _t(w.start), "end": _t(w.end), "word": w.word,
                                "probability": round(float(w.probability), 3)} for w in (seg.words or [])]})
-        if info.duration:
-            job.update(seg.end / info.duration, f"Transcribing… {seg.end:.0f}s / {info.duration:.0f}s")
+        job.update(0.9 * _t(seg.end) / total, f"Transcribing… {_t(seg.end):.0f}s / {total:.0f}s")
     return out
+
+
+def find_holes(speech: list[tuple[float, float]], words: list[tuple[float, float]], min_len: float = HOLE_MIN) -> list[tuple[float, float]]:
+    """Stretches inside detected speech where no word was written (the model skipped them)."""
+    holes = []
+    # A word stretched over several seconds hides skipped speech (the model jumped over it): only its ends count
+    ws = sorted(x for a, b in words for x in (((a, a + LONG_EDGE), (b - LONG_EDGE, b)) if b - a > LONG_WORD else ((a, b),)))
+    for s, e in speech:
+        cur = s
+        for a, b in ws:
+            if b <= cur or a >= e:
+                continue
+            if a - cur >= min_len:
+                holes.append((round(cur, 2), round(a, 2)))
+            cur = max(cur, b)
+        if e - cur >= min_len:
+            holes.append((round(cur, 2), round(e, 2)))
+    return holes
+
+
+def _fill_holes(job: Job, model, audio, out: list[dict], language: str | None) -> list[dict]:
+    """Second listen: where someone is speaking but the fast pass wrote nothing (or stretched one word over it),
+    listen to that stretch again on its own. A gap inside a line re-transcribes the whole line (the fast pass's
+    timings there are wrong, so patching would scramble the word order); a gap between lines becomes a new line.
+    A new version replaces the old one only when it has more to say, so a second listen never loses words."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    job.update(0.9, "Checking for missed words…")
+    speech = [(r["start"] / SR, r["end"] / SR) for r in
+              get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=300, speech_pad_ms=100))]
+    holes = find_holes(speech, [(w["start"], w["end"]) for s in out for w in s["words"]])
+    redo: dict[int, list[tuple[float, float]]] = {}
+    gaps: list[tuple[float, float]] = []
+    for s, e in holes:
+        k = next((n for n, x in enumerate(out) if x["start"] <= s < x["end"]), None)
+        if k is None:
+            gaps.append((s, e))
+        else:
+            redo.setdefault(k, []).append((s, e))
+    work = [("line", k, out[k]["start"], out[k]["end"]) for k in redo] + [("gap", None, s, e) for s, e in gaps]
+    added, replaced = [], 0
+    for n, (kind, k, s, e) in enumerate(work):
+        job.check_cancel()
+        job.update(0.9 + 0.1 * n / max(len(work), 1), f"Listening again where words were missed… {n + 1}/{len(work)}")
+        if kind == "line":
+            # short pieces: before the gap, the gap, after it (a long piece makes Whisper skip the same words again)
+            cuts = [s] + [t for h in redo[k] for t in h] + [e]
+            words = []
+            for a, b in zip(cuts, cuts[1:]):
+                if b - a >= 0.3:
+                    for w in _listen(model, audio, a, b, language):
+                        if words and w["word"].strip() == words[-1]["word"].strip() and w["start"] - words[-1]["end"] < 0.4:
+                            continue  # the same word heard at the seam of two pieces
+                        if not words or w["start"] >= words[-1]["start"]:
+                            words.append(w)
+        else:
+            words = _listen(model, audio, s, e, language)
+        if not words:
+            continue
+        text = "".join(w["word"] for w in words).strip()
+        if kind == "gap":
+            added.append({"start": words[0]["start"], "end": words[-1]["end"], "text": text, "words": words,
+                          "filled": True})
+        elif len(text) > len(out[k]["text"]) * 1.05:
+            out[k] = {**out[k], "words": words, "text": text, "filled": True}
+            replaced += 1
+    if work:
+        log.info("Second listen: %d lines listened to again (%d improved), %d new lines", len(redo), replaced, len(added))
+    return sorted(out + added, key=lambda x: x["start"])
+
+
+def _listen(model, audio, s: float, e: float, language: str | None) -> list[dict]:
+    """Words heard between s and e, transcribing a second of audio around it for context."""
+    import numpy as np
+
+    cs, ce = max(0.0, s - 1.0), min(len(audio) / SR, e + 1.0)
+    pad = np.zeros(SR // 2, dtype=audio.dtype)
+    try:
+        segs, _ = model.transcribe(np.concatenate([pad, audio[int(cs * SR):int(ce * SR)]]), language=language,
+                                   beam_size=5, vad_filter=False, condition_on_previous_text=False, word_timestamps=True)
+        words = [{"start": round(w.start - 0.5 + cs, 3), "end": round(w.end - 0.5 + cs, 3), "word": w.word,
+                  "probability": round(float(w.probability), 3)} for x in segs for w in (x.words or [])]
+    except Exception as ex:  # a failed second listen never costs the captions already made
+        log.warning("second listen %.1f-%.1f failed: %s", s, e, ex)
+        return []
+    words = [w for w in words if s - 0.15 <= w["start"] < e and w["probability"] >= 0.2 and w["word"].strip()]
+    if words:
+        words[0]["start"] = max(words[0]["start"], s - 0.15)
+        words[-1]["end"] = min(words[-1]["end"], e + 0.3)
+    return words
 
 
 def start_transcribe(path: str, rec: dict, model_id: str | None = None, language: str = "auto") -> Job:

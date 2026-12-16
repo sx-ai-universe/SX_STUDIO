@@ -1,5 +1,5 @@
 import { ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Cue, Waveform } from "../../services/engine";
 
 type Drag = { i: number; mode: "move" | "start" | "end"; x0: number; s0: number; e0: number };
@@ -17,6 +17,7 @@ export function CaptionTimeline({ cues, duration, time, active, wave, isDoubt, o
   const [width, setWidth] = useState(800);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [ghost, setGhost] = useState<{ i: number; s: number; e: number } | null>(null);
+  const [view, setView] = useState({ left: 0, width: 2000 });   // the visible part: only that is drawn
   const d = Math.max(duration, 0.1);
   const W = width * zoom, pps = W / d;              // pixels per second
   const x = (t: number) => t * pps;
@@ -24,9 +25,12 @@ export function CaptionTimeline({ cues, duration, time, active, wave, isDoubt, o
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const ro = new ResizeObserver(() => { setWidth(el.clientWidth); setView({ left: el.scrollLeft, width: el.clientWidth }); });
     ro.observe(el); setWidth(el.clientWidth);
-    return () => ro.disconnect();
+    let raf = 0;
+    const onScroll = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setView({ left: el.scrollLeft, width: el.clientWidth })); };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => { ro.disconnect(); el.removeEventListener("scroll", onScroll); cancelAnimationFrame(raf); };
   }, []);
 
   // keep the playhead in view while playing
@@ -84,6 +88,46 @@ export function CaptionTimeline({ cues, duration, time, active, wave, isDoubt, o
     setDrag(null); setGhost(null);
   };
 
+  // Lines and words are drawn once per change, not on every playhead move, and only around the visible part
+  const lo = (view.left - view.width) / pps, hi = (view.left + 2 * view.width) / pps;
+  const layers = useMemo(() => (
+    <>
+          {/* caption lines */}
+          <div className="relative h-11 border-b border-line">
+            {cues.map((c, i) => {
+              if (c.end < lo || c.start > hi) return null;
+              const g = ghost?.i === i ? ghost : null, s = g ? g.s : c.start, e = g ? g.e : c.end;
+              return (
+                <div key={c.id} title={c.text}
+                  className={`absolute top-1.5 bottom-1.5 rounded-md text-[11px] leading-[28px] px-1.5 overflow-hidden whitespace-nowrap cursor-grab active:cursor-grabbing
+                    ${i === active ? "bg-fuchsia-500/80 text-white ring-1 ring-fuchsia-200" : "bg-violet-600/55 text-white/90 hover:bg-violet-500/70"}`}
+                  style={{ left: x(s), width: Math.max(3, x(e) - x(s)) }} lang="bn"
+                  onClick={(ev) => { ev.stopPropagation(); onSelect(i); }}
+                  onPointerDown={(ev) => begin(ev, i, "move")}>
+                  <span onPointerDown={(ev) => begin(ev, i, "start")}
+                    className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-white/30" />
+                  {x(e) - x(s) > 28 ? c.text : ""}
+                  <span onPointerDown={(ev) => begin(ev, i, "end")}
+                    className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-white/30" />
+                </div>
+              );
+            })}
+          </div>
+          {/* words */}
+          <div className="relative h-7">
+            {pps < 12 ? <div className="px-2 text-[10px] leading-7 text-faint">Zoom in to see the words</div> : cues.flatMap((c) => c.end < lo || c.start > hi ? [] : c.words.map((w, k) => (
+              <div key={`${c.id}-${k}`} title={`${w.word}${w.p !== undefined ? ` · ${Math.round(w.p * 100)}% sure` : ""}`}
+                className={`absolute top-1 bottom-1 rounded-sm text-[10px] leading-[20px] px-0.5 overflow-hidden whitespace-nowrap
+                  ${isDoubt(w) ? "bg-amber-500/60 text-white" : "bg-cyan-500/25 text-cyan-100/80"}`}
+                style={{ left: x(w.start), width: Math.max(2, x(w.end) - x(w.start) - 1) }} lang="bn">
+                {x(w.end) - x(w.start) > 22 ? w.word : ""}
+              </div>
+            )))}
+          </div>
+    </>
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ), [cues, pps, active, ghost, Math.floor(lo / 30), isDoubt]);
+
   return (
     <div className="mt-3 rounded-xl bg-black/25 border border-line">
       <div className="flex items-center gap-2 px-2 py-1 text-[11px] text-faint border-b border-line">
@@ -109,37 +153,7 @@ export function CaptionTimeline({ cues, duration, time, active, wave, isDoubt, o
           </div>
           {/* audio */}
           <div className="relative h-14 border-b border-line"><canvas ref={canvas} className="absolute inset-0" /></div>
-          {/* caption lines */}
-          <div className="relative h-11 border-b border-line">
-            {cues.map((c, i) => {
-              const g = ghost?.i === i ? ghost : null, s = g ? g.s : c.start, e = g ? g.e : c.end;
-              return (
-                <div key={c.id} title={c.text}
-                  className={`absolute top-1.5 bottom-1.5 rounded-md text-[11px] leading-[28px] px-1.5 overflow-hidden whitespace-nowrap cursor-grab active:cursor-grabbing
-                    ${i === active ? "bg-fuchsia-500/80 text-white ring-1 ring-fuchsia-200" : "bg-violet-600/55 text-white/90 hover:bg-violet-500/70"}`}
-                  style={{ left: x(s), width: Math.max(3, x(e) - x(s)) }} lang="bn"
-                  onClick={(ev) => { ev.stopPropagation(); onSelect(i); }}
-                  onPointerDown={(ev) => begin(ev, i, "move")}>
-                  <span onPointerDown={(ev) => begin(ev, i, "start")}
-                    className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-white/30" />
-                  {x(e) - x(s) > 28 ? c.text : ""}
-                  <span onPointerDown={(ev) => begin(ev, i, "end")}
-                    className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-white/30" />
-                </div>
-              );
-            })}
-          </div>
-          {/* words */}
-          <div className="relative h-7">
-            {cues.flatMap((c) => c.words.map((w, k) => (
-              <div key={`${c.id}-${k}`} title={`${w.word}${w.p !== undefined ? ` · ${Math.round(w.p * 100)}% sure` : ""}`}
-                className={`absolute top-1 bottom-1 rounded-sm text-[10px] leading-[20px] px-0.5 overflow-hidden whitespace-nowrap
-                  ${isDoubt(w) ? "bg-amber-500/60 text-white" : "bg-cyan-500/25 text-cyan-100/80"}`}
-                style={{ left: x(w.start), width: Math.max(2, x(w.end) - x(w.start) - 1) }} lang="bn">
-                {x(w.end) - x(w.start) > 22 ? w.word : ""}
-              </div>
-            )))}
-          </div>
+          {layers}
           <div className="pointer-events-none absolute top-0 bottom-0 w-px bg-white shadow-[0_0_6px_white]" style={{ left: x(time) }} />
         </div>
       </div>
