@@ -10,6 +10,8 @@ type AppState = {
   sidebarCollapsed: boolean;
   aiPanelOpen: boolean;
   userName: string;
+  lang: "en" | "bn";
+  setLang: (l: "en" | "bn") => void;
   notices: Notice[];
   dataVersion: number; // bump to make panels reload engine data
   newProjectOpen: boolean;
@@ -37,6 +39,8 @@ export const useApp = create<AppState>()(
       sidebarCollapsed: false,
       aiPanelOpen: true,
       userName: "Sakib",
+      lang: "en",
+      setLang: (lang) => set({ lang }),
       notices: [],
       dataVersion: 0,
       newProjectOpen: false,
@@ -61,7 +65,7 @@ export const useApp = create<AppState>()(
     {
       name: "sx-studio-ui",
       // Only preferences are remembered between sessions.
-      partialize: (s) => ({ page: s.page, theme: s.theme, sidebarCollapsed: s.sidebarCollapsed, aiPanelOpen: s.aiPanelOpen, userName: s.userName, favoriteFonts: s.favoriteFonts }),
+      partialize: (s) => ({ page: s.page, theme: s.theme, sidebarCollapsed: s.sidebarCollapsed, aiPanelOpen: s.aiPanelOpen, userName: s.userName, lang: s.lang, favoriteFonts: s.favoriteFonts }),
     },
   ),
 );

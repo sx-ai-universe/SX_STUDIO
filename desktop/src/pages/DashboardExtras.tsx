@@ -1,3 +1,4 @@
+import { useT } from "../i18n";
 import { AudioLines, Baseline, MessageSquareText, PenTool, Scissors, Type } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Panel } from "../components/ui";
@@ -75,9 +76,10 @@ function Wave({ history }: { history: SystemStats[] }) {
 }
 
 export function SystemPulse() {
+  const t = useT();
   const { latest, history, connected } = useLiveStats();
   return (
-    <Panel className="h-full flex flex-col" title="System Pulse" action={
+    <Panel className="h-full flex flex-col" title={t("System Pulse")} action={
       <span className="flex items-center gap-2 text-xs text-muted bg-chip rounded-full px-3 py-1.5">
         <span className={`w-2 h-2 rounded-full ${connected ? "bg-ok animate-pulse" : "bg-faint"}`} />
         {connected ? "Live · every second" : "Connecting…"}
@@ -107,6 +109,7 @@ const FACES: { id: PageId; title: string; grad: string; icon: React.ReactNode; r
 ];
 
 export function StudioCube() {
+  const t = useT();
   const go = useApp((s) => s.go);
   const S = 190; // cube edge in px
   const rot = useRef({ x: -22, y: 32 });
@@ -135,7 +138,7 @@ export function StudioCube() {
   }, [hover]);
 
   return (
-    <Panel className="h-full flex flex-col" title="Studio Cube" action={<span className="text-xs text-muted bg-chip rounded-full px-3 py-1.5">Drag to spin · click a face</span>}>
+    <Panel className="h-full flex flex-col" title={t("Studio Cube")} action={<span className="text-xs text-muted bg-chip rounded-full px-3 py-1.5">Drag to spin · click a face</span>}>
       <div className="relative flex-1 min-h-[220px] select-none overflow-hidden rounded-2xl touch-none cursor-grab active:cursor-grabbing"
         style={{ perspective: "900px", background: "radial-gradient(ellipse at 50% 85%, rgba(168,85,247,.35), transparent 60%)" }}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}

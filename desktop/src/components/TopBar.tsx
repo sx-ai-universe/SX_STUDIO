@@ -1,4 +1,5 @@
-import { Bell, ChevronDown, Home, Moon, Search, Sun } from "lucide-react";
+import { Bell, ChevronDown, Home, Moon, RotateCw, Search, Sun } from "lucide-react";
+import { useT } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { useApp } from "../stores/app";
 import { Avatar } from "./ui";
@@ -14,6 +15,8 @@ function useClickAway(onAway: () => void) {
 }
 
 export function TopBar() {
+  const t = useT();
+  const { lang, setLang } = useApp();
   const { page, go, theme, toggleTheme, userName, notices, markNoticesRead, clearNotices, setSearchOpen } = useApp();
   const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -36,15 +39,15 @@ export function TopBar() {
         <Home size={20} />
       </button>
       <nav className="glass !rounded-full flex items-center p-1">
-        {tab("projects", "Projects")}
-        {tab("templates", "Templates")}
-        {tab("assets", "Assets")}
+        {tab("projects", t("Projects"))}
+        {tab("templates", t("Templates"))}
+        {tab("assets", t("Assets"))}
       </nav>
 
       <button onClick={() => setSearchOpen(true)}
         className="glass !rounded-full flex-1 max-w-[470px] mx-auto flex items-center gap-3 px-5 h-12 text-muted text-[15px] text-left">
         <Search size={19} />
-        <span className="flex-1">Search tools, templates, assets…</span>
+        <span className="flex-1">{t("Search tools, templates, assets...")}</span>
         <kbd className="text-xs rounded-md px-2 py-1 bg-chip text-fg/80">Ctrl</kbd>
         <kbd className="text-xs rounded-md px-2 py-1 bg-chip text-fg/80">K</kbd>
       </button>
@@ -78,6 +81,18 @@ export function TopBar() {
           )}
         </div>
 
+        <div className="glass !rounded-full flex items-center p-1 h-12" title="Language / ভাষা">
+          {([["en", "EN"], ["bn", "বাংলা"]] as const).map(([l, label]) => (
+            <button key={l} onClick={() => setLang(l)}
+              className={`h-10 px-3.5 rounded-full text-sm font-semibold ${lang === l ? "grad-accent text-white" : "text-muted hover:text-fg"}`}>{label}</button>
+          ))}
+        </div>
+
+        <button onClick={() => location.reload()} title={t("Refresh")}
+          className="glass !rounded-full grid place-items-center w-12 h-12 hover:brightness-125">
+          <RotateCw size={19} />
+        </button>
+
         <button onClick={toggleTheme} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
           className="glass !rounded-full grid place-items-center w-12 h-12">
           {theme === "dark" ? <Moon size={20} /> : <Sun size={20} />}
@@ -86,7 +101,7 @@ export function TopBar() {
         <div ref={profileRef} className="relative">
           <button onClick={() => setProfileOpen((v) => !v)} className="flex items-center gap-3 pl-1 pr-2 h-12 rounded-full hover:bg-chip">
             <Avatar name={userName} />
-            <span className="font-semibold text-[16px]">{userName}</span>
+            <span className="font-semibold text-[16px] uppercase tracking-wide">{userName}</span>
             <ChevronDown size={18} />
           </button>
           {profileOpen && (

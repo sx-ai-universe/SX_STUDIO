@@ -1,9 +1,11 @@
+import { useT } from "../i18n";
 import { ArrowRight, Crown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { MODULES } from "../modules/registry";
 import { useApp } from "../stores/app";
 import { SxMark } from "./SxLogo";
 
 export function Sidebar() {
+  const t = useT();
   const { page, go, sidebarCollapsed: collapsed, toggleSidebar } = useApp();
 
   return (
@@ -15,8 +17,8 @@ export function Sidebar() {
         <SxMark />
         {!collapsed && (
           <div className="leading-tight min-w-0">
-            <div className="text-[22px] font-bold">SX Studio</div>
-            <div className="text-sm text-muted">AI Creative Studio</div>
+            <div className="text-[22px] font-bold tracking-wide">SX STUDIO</div>
+            <div className="text-sm text-muted">{t("AI Creative Studio")}</div>
           </div>
         )}
       </div>
@@ -29,15 +31,15 @@ export function Sidebar() {
             <button
               key={m.id}
               onClick={() => go(m.id)}
-              title={collapsed ? m.label : undefined}
+              title={collapsed ? t(m.label, m.id) : undefined}
               className={`w-full flex items-center gap-3 rounded-xl px-3 py-[7px] text-[15px] text-left transition-colors
                 ${collapsed ? "justify-center" : ""}
                 ${active ? "grad-accent text-white shadow-md" : "text-fg/90 hover:bg-chip"}`}
             >
               <Icon size={19} strokeWidth={1.8} className="shrink-0" />
-              {!collapsed && <span className="truncate flex-1">{m.label}</span>}
+              {!collapsed && <span className="truncate flex-1">{t(m.label, m.id)}</span>}
               {!collapsed && m.status === "planned" && !active && (
-                <span className="text-[10px] uppercase tracking-wide text-faint">Soon</span>
+                <span className="text-[10px] uppercase tracking-wide text-faint">{t("Soon")}</span>
               )}
             </button>
           );

@@ -1,3 +1,4 @@
+import { useT } from "../i18n";
 import { ArrowRight, Database, Film, FolderOpen, Layers, Maximize, MoreHorizontal, Pause, Play, Plus, Scissors, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SxHero3D } from "../components/SxHero3D";
@@ -28,15 +29,16 @@ export function Dashboard() {
 
 /* ---------------- Welcome ---------------- */
 function Welcome() {
+  const t = useT();
   const { userName, setNewProjectOpen, go } = useApp();
   return (
     <section className="glass relative overflow-hidden p-8 min-h-[236px] h-full flex items-center">
       <div className="relative z-10 max-w-[56%]">
-        <h1 className="text-[38px] font-extrabold leading-tight">Welcome back,<br /><span className="grad-text">{userName}</span> 👋</h1>
-        <p className="text-lg text-muted mt-2">Your Creative World. Powered by AI.</p>
+        <h1 className="text-[38px] font-extrabold leading-tight">{t("Welcome back,")}<br /><span className="grad-text">{userName}</span> 👋</h1>
+        <p className="text-lg text-muted mt-2">{t("Your Creative World. Powered by AI.")}</p>
         <div className="flex flex-wrap gap-3 mt-6">
-          <PrimaryButton onClick={() => setNewProjectOpen(true)}><Plus size={18} /> Start New Project</PrimaryButton>
-          <GhostButton onClick={() => go("help")}><Play size={16} /> Watch Tutorial</GhostButton>
+          <PrimaryButton onClick={() => setNewProjectOpen(true)}><Plus size={18} /> {t("Start New Project")}</PrimaryButton>
+          <GhostButton onClick={() => go("help")}><Play size={16} /> {t("Watch Tutorial")}</GhostButton>
         </div>
       </div>
       <div className="absolute right-0 top-0 bottom-0 w-[52%] pointer-events-none"><SxHero3D /></div>
@@ -47,13 +49,14 @@ function Welcome() {
 /* ---------------- Creative Growth (real activity) ---------------- */
 type Range = "week" | "month";
 function CreativeGrowth() {
+  const t = useT();
   const [range, setRange] = useState<Range>("month");
   const days = range === "week" ? 7 : new Date().getDate();
   const { data, error } = useEngineData(() => Engine.activity(days), [days]);
   const total = data?.reduce((a, d) => a + d.count, 0) ?? 0;
 
   return (
-    <Panel className="h-full" title="Creative Growth" action={
+    <Panel className="h-full" title={t("Creative Growth")} action={
       <select value={range} onChange={(e) => setRange(e.target.value as Range)}
         className="bg-chip border border-line rounded-full px-3 py-1.5 text-sm outline-none">
         <option value="week">This Week</option>
@@ -156,9 +159,10 @@ const CARDS: { id: PageId; title: string; sub: string; grad: string; edge: strin
 ];
 
 function CreativeModules() {
+  const t = useT();
   const go = useApp((s) => s.go);
   return (
-    <Panel className="h-full" title={<span className="flex items-center gap-2"><span className="text-violet-400">✦</span> Creative Modules</span>}>
+    <Panel className="h-full" title={<span className="flex items-center gap-2"><span className="text-violet-400">✦</span> {t("Creative Modules")}</span>}>
       <div className="grid grid-cols-3 gap-4">
         {CARDS.map((c) => <ModuleCard3D key={c.id} c={c} onOpen={() => go(c.id)} />)}
       </div>
@@ -260,11 +264,12 @@ function VideoPreview() {
 
 /* ---------------- Weekly statistics (real activity) ---------------- */
 function WeeklyStats() {
+  const t = useT();
   const { data, error } = useEngineData(() => Engine.activity(7));
   const max = Math.max(1, ...(data?.map((d) => d.count) ?? [1]));
   const empty = data && data.every((d) => d.count === 0);
   return (
-    <Panel className="h-full flex flex-col" title="Statistics" action={<span className="text-sm text-muted bg-chip rounded-full px-3 py-1.5">Last 7 days</span>}>
+    <Panel className="h-full flex flex-col" title={t("Statistics")} action={<span className="text-sm text-muted bg-chip rounded-full px-3 py-1.5">Last 7 days</span>}>
       {error ? <ErrorNote message={error} /> : (
         <div className="relative flex-1 flex flex-col">
           <div className="flex-1 flex items-end justify-between gap-3 min-h-[90px] h-[150px] min-[2400px]:h-auto px-2">
@@ -288,12 +293,13 @@ function WeeklyStats() {
 
 /* ---------------- Recent projects (from the database) ---------------- */
 function RecentProjects() {
+  const t = useT();
   const { go, setNewProjectOpen } = useApp();
   const { data, error, loading } = useEngineData(() => Engine.projects(3));
   return (
-    <Panel className="h-full" title="Recent Projects" action={
+    <Panel className="h-full" title={t("Recent Projects")} action={
       <button onClick={() => go("projects")} className="text-sm bg-chip rounded-full px-3 py-1.5 flex items-center gap-1 hover:brightness-125">
-        View All <ArrowRight size={14} />
+        {t("View All")} <ArrowRight size={14} />
       </button>}>
       {error ? <ErrorNote message={error} /> : loading ? <p className="text-sm text-muted">Loading…</p> :
         !data?.length ? (
