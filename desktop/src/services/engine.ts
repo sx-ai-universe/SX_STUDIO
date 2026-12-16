@@ -156,6 +156,22 @@ export type SilencePlan = {
   cuts: [number, number][]; silences: [number, number][]; removed_seconds: number; new_duration: number; cut_count: number;
 };
 
+/** One edit of the shared SX Edit Decision List (Silence & Cut and Auto Cut). Only status "remove" is applied. */
+export type CutEdit = {
+  id: string; kind: string; reason: string; source: "audio" | "transcript" | "video";
+  src_start: number; src_end: number; start: number; end: number;
+  confidence: number | null; status: "remove" | "keep" | "review"; text: string; ref?: string; jump?: boolean;
+};
+export type CutMarker = { kind: string; time: number; end?: number; confidence: number; keywords?: string[]; text?: string };
+export type CutEdl = {
+  format: "sx-edl"; module: "silence" | "autocut"; asset_id: string; source: string; duration: number; fps: number | null;
+  created: string; settings: Record<string, unknown>; edits: CutEdit[]; markers: CutMarker[]; speech: [number, number][];
+  transcript?: { start: number; end: number; text: string }[]; wave?: number[];
+  report: { counts: Record<string, number>; speech_seconds?: number; words?: number; words_per_minute?: number; shots?: number;
+    model_id?: string; transcript_reused?: boolean; suggestions?: { text: string; confidence: number }[] };
+};
+export type CutMode = "talking_head" | "interview" | "documentary" | "social" | "vlog";
+
 export type AutoCutPlan = {
   duration: number; words: number; counts: Record<string, number>; removed_seconds: number; new_duration: number; cut_count: number;
   model_id: string; transcript_reused: boolean;
@@ -483,6 +499,13 @@ export const Engine = {
     api<JobInfo>("/audio/render", { method: "POST", body: JSON.stringify({ asset_id: assetId, settings }) }),
   analyzeAutoCut: (body: { asset_id: string; language: string; model_id?: string | null; noise_db: number; min_silence: number; padding: number; pauses: boolean; retakes: boolean; fillers: boolean; stutters: boolean }) =>
     api<JobInfo>("/edit/autocut/analyze", { method: "POST", body: JSON.stringify(body) }),
+  cutAnalyze: (module: "silence" | "autocut", body: { asset_id: string; settings: Record<string, unknown>; mode?: CutMode; language?: string; model_id?: string | null }) =>
+    api<JobInfo>(`/edit/v2/${module}/analyze`, { method: "POST", body: JSON.stringify(body) }),
+  cutEdl: (module: "silence" | "autocut", assetId: string) => api<CutEdl | Record<string, never>>(`/edit/v2/edl/${module}/${assetId}`),
+  cutSaveEdl: (module: "silence" | "autocut", assetId: string, edits: CutEdit[]) =>
+    api<{ saved: number }>(`/edit/v2/edl/${module}/${assetId}`, { method: "PUT", body: JSON.stringify({ edits }) }),
+  cutExport: (body: { asset_id: string; module: "silence" | "autocut"; format: "video" | "xml" | "edl" | "json"; fade_ms: number; crossfade: boolean; jump_zoom: number }) =>
+    api<JobInfo | { output: string; pieces: number; check?: { clips: number; frames: number; ok: boolean } }>("/edit/v2/export", { method: "POST", body: JSON.stringify(body) }),
   autoCutXml: (assetId: string, cuts: [number, number][]) =>
     api<{ output: string; pieces: number }>("/edit/autocut/xml", { method: "POST", body: JSON.stringify({ asset_id: assetId, cuts }) }),
   motionKinds: () => api<{ kinds: Record<MotionKind, string>; default: Graphic }>("/motion/kinds"),

@@ -83,7 +83,8 @@ export const clearFieldHistory = () => { undoStack.length = 0; redoStack.length 
 
 /** The Undo / Redo buttons: send the same keys, so an editor with its own history gets them first. */
 export const sendUndoKey = (redo = false) =>
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: redo ? "y" : "z", ctrlKey: true, cancelable: true, bubbles: true }));
+  // from the page (like a real key press), so tools listening in the capture phase get it first
+  (document.querySelector("main") ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: redo ? "y" : "z", ctrlKey: true, cancelable: true, bubbles: true }));
 
 let installed = false;
 export function installFieldHistory() {

@@ -23,7 +23,7 @@ from sx_engine.ai.llm import runtime as llm
 from sx_engine.core.jobs import jobs
 from sx_engine.captions import cues as cap_cues
 from sx_engine.captions import store as captions
-from sx_engine.edit import audio_clean, auto_cut, silence_cut
+from sx_engine.edit import analysis as cut_analysis, audio_clean, auto_cut, edl, silence_cut
 from sx_engine.motion import graphics as motion_gfx
 from sx_engine.motion import comp as mg_comp_mod
 from sx_engine.motion import presets as mg_presets
@@ -225,6 +225,28 @@ class AutoCutAnalyze(BaseModel):
 class AutoCutXml(BaseModel):
     asset_id: str = Field(max_length=36)
     cuts: list[list[float]] = Field(max_length=5000)
+
+
+class CutAnalyze(BaseModel):
+    asset_id: str = Field(max_length=36)
+    settings: dict = Field(default_factory=dict)
+    mode: Literal["talking_head", "interview", "documentary", "social", "vlog"] = "talking_head"
+    language: Literal["auto", "bn", "en"] = "bn"
+    model_id: str | None = Field(None, max_length=60)
+
+
+class EdlSave(BaseModel):
+    edits: list[dict] = Field(max_length=20000)
+    markers: list[dict] | None = Field(None, max_length=20000)
+
+
+class CutExport(BaseModel):
+    asset_id: str = Field(max_length=36)
+    module: Literal["silence", "autocut"]
+    format: Literal["video", "xml", "edl", "json"]
+    fade_ms: float = Field(10, ge=5, le=500)
+    crossfade: bool = False
+    jump_zoom: float = Field(1.0, ge=1.0, le=1.3)
 
 
 class MotionPreview(BaseModel):
@@ -1020,6 +1042,114 @@ def create_app() -> FastAPI:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(auto_cut.premiere_xml(p, info, keeps, stem), encoding="utf-8")
             return {"output": str(out), "pieces": len(keeps)}
+        return _cap_errors(go)
+
+    # ---------------- Silence & Cut v2 + Auto Cut v2: shared SX Analysis Engine and EDL ----------------
+    def _cut_src(asset_id: str):
+        p, info, a = captions._source(asset_id)
+        if info.get("kind") not in ("video", "audio"):
+            raise ValueError("Only video or audio can be cut.")
+        if not info.get("has_audio"):
+            raise ValueError("This file has no audio.")
+        return p, {**info, "fingerprint": a.fingerprint}, a, cache_of(asset_id) / "analysis"
+
+    @app.post("/edit/v2/silence/analyze", dependencies=auth)
+    def cut_silence_analyze(body: CutAnalyze) -> dict:
+        rec = _recommendation()
+
+        def go():
+            p, info, a, cache = _cut_src(body.asset_id)
+            want_words = bool(body.settings.get("fillers"))
+            get = captions.transcriber(body.asset_id, rec, body.language, body.model_id)[4] if want_words else None
+
+            def run(job):
+                use_vad = bool(body.settings.get("use_vad", True))
+                au = cut_analysis.audio_analysis(p, info, cache, use_vad=use_vad, cancelled=lambda: job.cancelled,
+                                                 progress=lambda f, m: job.update(f * (0.6 if want_words else 0.95), m))
+                words = None
+                if get:
+                    r = get(captions._Part(job, 0.6, 0.95))
+                    words = auto_cut.words_of(r["segments"])
+                job.update(0.97, "Listing the regions…")
+                edits, report = silence_cut.analyze(au, body.settings, words)
+                d = edl.doc("silence", a, info, edits, report.pop("settings"), report=report, speech=au["speech"],
+                            markers=[], wave=cut_analysis.peaks(au["levels"]))
+                return edl.save(cache, d)
+            return jobs.submit("silence-cut", f"Silence & Cut analysis of {p.name}", run,
+                               target=f"cut:{body.asset_id}").to_dict()
+        return _cap_errors(go)
+
+    @app.post("/edit/v2/autocut/analyze", dependencies=auth)
+    def cut_autocut_analyze(body: CutAnalyze) -> dict:
+        rec = _recommendation()
+
+        def go():
+            p, info, a, cache = _cut_src(body.asset_id)
+            _, _, _, mid, get = captions.transcriber(body.asset_id, rec, body.language, body.model_id)
+
+            def run(job):
+                au = cut_analysis.audio_analysis(p, info, cache, cancelled=lambda: job.cancelled,
+                                                 progress=lambda f, m: job.update(0.2 * f, m))
+                vis = cut_analysis.visual(p, info, cache, hw=bool(rec["decoding"]["hardware"]),
+                                          cancelled=lambda: job.cancelled, progress=lambda f, m: job.update(0.2 + 0.2 * f, m))
+                r = get(captions._Part(job, 0.4, 0.95))
+                job.update(0.97, "Reading the transcript for retakes, repeats and mistakes…")
+                edits, markers, report = auto_cut.analyze(r["segments"], au, vis, body.mode, body.settings)
+                d = edl.doc("autocut", a, info, edits, report.pop("settings"), report={**report, "model_id": mid,
+                            "transcript_reused": bool(r.get("reused"))}, speech=au["speech"], markers=markers,
+                            wave=cut_analysis.peaks(au["levels"]),
+                            transcript=[{"start": s["start"], "end": s["end"], "text": s.get("text", "")} for s in r["segments"]])
+                return edl.save(cache, d)
+            return jobs.submit("auto-cut", f"Auto Cut analysis of {p.name}", run, target=f"autocut:{body.asset_id}").to_dict()
+        return _cap_errors(go)
+
+    @app.get("/edit/v2/edl/{module}/{asset_id}", dependencies=auth)
+    def cut_edl_get(module: str, asset_id: str) -> dict:
+        def go():
+            d = edl.load(cache_of(asset_id) / "analysis", module)
+            return d or {}
+        return _cap_errors(go)
+
+    @app.put("/edit/v2/edl/{module}/{asset_id}", dependencies=auth)
+    def cut_edl_put(module: str, asset_id: str, body: EdlSave) -> dict:
+        def go():
+            cache = cache_of(asset_id) / "analysis"
+            d = edl.load(cache, module)
+            if not d:
+                raise ValueError("Analyse the file first.")
+            d["edits"] = edl.clean(body.edits, float(d["duration"]))
+            if body.markers is not None:
+                d["markers"] = body.markers
+            edl.save(cache, d)
+            return {"saved": len(d["edits"])}
+        return _cap_errors(go)
+
+    @app.post("/edit/v2/export", dependencies=auth)
+    def cut_export(body: CutExport) -> dict:
+        rec = _recommendation()
+
+        def go():
+            p, info, a, cache = _cut_src(body.asset_id)
+            d = edl.load(cache, body.module)
+            if not d:
+                raise ValueError("Analyse the file first.")
+            label = "silence cut" if body.module == "silence" else "auto cut"
+            stem = f"{Path(a.name or a.path).stem} - {label}"
+            if body.format != "video":
+                ext = {"xml": ".xml", "edl": ".edl", "json": ".sxedl.json"}[body.format]
+                return edl.export_files(body.format, d, p, info, captions.unique_path(settings.exports_dir, stem, ext))
+            dur = float(info["duration"])
+            kept = edl.keeps(d["edits"], dur)
+            cuts = silence_cut.validate_cuts(edl.removed(d["edits"]), dur)
+            z = edl.zooms(d["edits"], kept, body.jump_zoom) if body.jump_zoom > 1.0 and info["kind"] == "video" else None
+            out = captions.unique_path(settings.exports_dir, stem, ".mp4" if info["kind"] == "video" else ".m4a")
+
+            def run(job):
+                return silence_cut.render(p, info, cuts, out, rec["encoding"], hw_decode=rec["decoding"]["hardware"],
+                                          on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled,
+                                          fade=body.fade_ms / 1000, crossfade=body.crossfade, zooms=z)
+            return jobs.submit("silence-cut" if body.module == "silence" else "auto-cut", f"Render {stem}", run,
+                               target=f"cut:{body.asset_id}").to_dict()
         return _cap_errors(go)
 
     # ---------------- Audio Studio (Phase 7) ----------------
