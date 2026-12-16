@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("sx", {
   showInFolder: (p) => ipcRenderer.invoke("sx:show-in-folder", p),
   dataLocation: () => ipcRenderer.invoke("sx:data-location"),
   changeDataLocation: () => ipcRenderer.invoke("sx:change-data-location"),
+  clearAppCache: () => ipcRenderer.invoke("sx:clear-app-cache"),
   onEngineStatus: (cb) => {
     const handler = (_e, status) => cb(status);
     ipcRenderer.on("sx:engine-status", handler);

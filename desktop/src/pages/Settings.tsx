@@ -2,6 +2,7 @@ import { CheckCircle2, FolderOpen, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DrivesPanel, LiveMonitor } from "../components/system/LiveMonitor";
 import { PerformancePanel } from "../components/system/PerformancePanel";
+import { CleanupPanel } from "../components/system/CleanupPanel";
 import { ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { Engine } from "../services/engine";
@@ -67,6 +68,7 @@ export function Settings() {
         {!info && !error && <p className="text-sm text-muted">Detecting hardware…</p>}
       </Panel>
 
+      <div className="xl:col-span-2"><CleanupPanel /></div>
       <div className="xl:col-span-2"><PerformancePanel /></div>
       <LiveMonitor />
       <DrivesPanel />

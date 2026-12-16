@@ -227,6 +227,11 @@ class AutoCutXml(BaseModel):
     cuts: list[list[float]] = Field(max_length=5000)
 
 
+class ResetBody(BaseModel):
+    parts: list[str]
+    confirm: str = ""
+
+
 class CutAnalyze(BaseModel):
     asset_id: str = Field(max_length=36)
     settings: dict = Field(default_factory=dict)
@@ -434,6 +439,29 @@ def create_app() -> FastAPI:
     @app.get("/system/readiness", dependencies=auth)
     def system_readiness() -> dict:
         return detect.readiness()
+
+    # ---------------- Settings ▸ Clean up & reset ----------------
+    @app.get("/system/cleanup", dependencies=auth)
+    def cleanup_report() -> dict:
+        from sx_engine.core import cleanup
+        return cleanup.report()
+
+    @app.post("/system/free-memory", dependencies=auth)
+    def cleanup_free_memory() -> dict:
+        from sx_engine.core import cleanup
+        return cleanup.free_memory()
+
+    @app.post("/system/reset", dependencies=auth)
+    def cleanup_reset(body: ResetBody) -> dict:
+        from sx_engine.core import cleanup
+        if body.confirm != "RESET":
+            raise HTTPException(422, "Type RESET to confirm.")
+        try:
+            return cleanup.reset(body.parts)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
 
     @app.get("/system/drives", dependencies=auth)
     def system_drives() -> list[dict]:

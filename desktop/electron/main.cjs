@@ -313,6 +313,16 @@ ipcMain.handle("sx:open-user-fonts", async () => {
 
 ipcMain.handle("sx:data-location", () => ({ data_dir: DATA_DIR, on_c: !DATA_DIR || onC(DATA_DIR), old_roaming: OLD_ROAMING, old_local: OLD_LOCAL }));
 ipcMain.handle("sx:change-data-location", () => chooseDataFolder(mainWindow));
+// Settings ▸ Clean up: the window's own caches (web cache, compiled code, GPU shaders). Sign-ins and saved
+// settings (localStorage) are kept.
+ipcMain.handle("sx:clear-app-cache", async () => {
+  const s = require("electron").session.defaultSession;
+  const before = await s.getCacheSize();
+  await s.clearCache();
+  await s.clearCodeCaches({});
+  await s.clearStorageData({ storages: ["shadercache", "cachestorage", "serviceworkers"] });
+  return { freed: before };
+});
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();

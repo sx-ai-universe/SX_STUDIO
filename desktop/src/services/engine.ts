@@ -17,6 +17,7 @@ declare global {
       showInFolder: (path: string) => Promise<boolean>;
       dataLocation?: () => Promise<{ data_dir: string | null; on_c: boolean; old_roaming: string; old_local: string }>;
       changeDataLocation?: () => Promise<{ changed: boolean }>;
+      clearAppCache?: () => Promise<{ freed: number }>;
       onEngineStatus: (cb: (s: string) => void) => () => void;
     };
   }
@@ -169,6 +170,13 @@ export type CutEdl = {
   transcript?: { start: number; end: number; text: string }[]; wave?: number[];
   report: { counts: Record<string, number>; speech_seconds?: number; words?: number; words_per_minute?: number; shots?: number;
     model_id?: string; transcript_reused?: boolean; suggestions?: { text: string; confidence: number }[] };
+};
+export type CleanupPart = "cache" | "library" | "projects" | "motion" | "presets" | "activity" | "temp";
+export type EngineMemory = { whisper: { model_id: string; device: string } | null; assistant: string | null; process_mb: number | null; gpu_used_mb: number | null; gpu_total_mb: number | null };
+export type ResetEntry = { at: string; parts: CleanupPart[]; freed_bytes: number; items: Record<string, number>; seconds: number };
+export type CleanupReport = {
+  parts: Record<CleanupPart, { bytes: number; files?: number; items?: number; captions?: number }>;
+  database_bytes: number; memory: EngineMemory; history: ResetEntry[];
 };
 export type CutMode = "talking_head" | "interview" | "documentary" | "social" | "vlog";
 
@@ -499,6 +507,9 @@ export const Engine = {
     api<JobInfo>("/audio/render", { method: "POST", body: JSON.stringify({ asset_id: assetId, settings }) }),
   analyzeAutoCut: (body: { asset_id: string; language: string; model_id?: string | null; noise_db: number; min_silence: number; padding: number; pauses: boolean; retakes: boolean; fillers: boolean; stutters: boolean }) =>
     api<JobInfo>("/edit/autocut/analyze", { method: "POST", body: JSON.stringify(body) }),
+  cleanupReport: () => api<CleanupReport>("/system/cleanup"),
+  freeMemory: () => api<{ before: EngineMemory; after: EngineMemory }>("/system/free-memory", { method: "POST" }),
+  resetWork: (parts: CleanupPart[]) => api<ResetEntry>("/system/reset", { method: "POST", body: JSON.stringify({ parts, confirm: "RESET" }) }),
   cutAnalyze: (module: "silence" | "autocut", body: { asset_id: string; settings: Record<string, unknown>; mode?: CutMode; language?: string; model_id?: string | null }) =>
     api<JobInfo>(`/edit/v2/${module}/analyze`, { method: "POST", body: JSON.stringify(body) }),
   cutEdl: (module: "silence" | "autocut", assetId: string) => api<CutEdl | Record<string, never>>(`/edit/v2/edl/${module}/${assetId}`),
