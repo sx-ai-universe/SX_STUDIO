@@ -80,7 +80,7 @@ export default function App() {
         <div className={`flex-1 min-h-0 flex gap-5 pb-5 pt-2 ${full ? "px-4" : "px-6"}`}>
           <main className={`flex-1 min-w-0 scroll-thin ${full ? "overflow-y-auto xl:overflow-hidden" : "overflow-y-auto pr-1"}`}>
             <AnimatePresence mode="wait">
-              <motion.div key={page} className={full ? "xl:h-full" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+              <motion.div key={page} className={full ? "xl:h-full" : page === "dashboard" ? "min-h-full flex flex-col min-[2400px]:h-full" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
                 <Page />
               </motion.div>
             </AnimatePresence>

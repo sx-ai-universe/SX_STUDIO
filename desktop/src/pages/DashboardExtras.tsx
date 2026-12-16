@@ -61,21 +61,23 @@ function Wave({ history }: { history: SystemStats[] }) {
     const x0 = W - (vals.length - 1) * step;
     return vals.map((v, i) => `${i ? "L" : "M"}${(x0 + i * step).toFixed(1)},${(H - ((v ?? 0) / 100) * (H - 4) - 2).toFixed(1)}`).join(" ");
   };
-  if (history.length < 2) return <div className="h-[90px]" />;
+  if (history.length < 2) return <div className="flex-1 min-h-[90px]" />;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[90px]" preserveAspectRatio="none">
+    <div className="relative flex-1 min-h-[90px]">
+    <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 w-full h-full" preserveAspectRatio="none">
       {[25, 50, 75].map((y) => <line key={y} x1="0" x2={W} y1={H - (y / 100) * H} y2={H - (y / 100) * H} stroke="currentColor" strokeOpacity=".07" />)}
       {GAUGES.map((g) => (
         <path key={g.key} d={path(g.value)} fill="none" stroke={g.from} strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       ))}
     </svg>
+    </div>
   );
 }
 
 export function SystemPulse() {
   const { latest, history, connected } = useLiveStats();
   return (
-    <Panel title="System Pulse" action={
+    <Panel className="h-full flex flex-col" title="System Pulse" action={
       <span className="flex items-center gap-2 text-xs text-muted bg-chip rounded-full px-3 py-1.5">
         <span className={`w-2 h-2 rounded-full ${connected ? "bg-ok animate-pulse" : "bg-faint"}`} />
         {connected ? "Live · every second" : "Connecting…"}
@@ -83,7 +85,7 @@ export function SystemPulse() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 justify-items-center">
         {GAUGES.map((g) => <Ring key={g.key} g={g} value={latest ? g.value(latest) : null} detail={latest ? g.detail(latest) : "…"} />)}
       </div>
-      <div className="mt-4 rounded-2xl bg-chip px-3 pt-2 pb-1">
+      <div className="mt-4 flex-1 flex flex-col rounded-2xl bg-chip px-3 pt-2 pb-1">
         <div className="flex items-center justify-between text-xs text-muted mb-1">
           <span>Last 60 seconds</span>
           <span className="flex gap-3">{GAUGES.map((g) => <span key={g.key} className="flex items-center gap-1"><i className="w-2.5 h-0.5 rounded" style={{ background: g.from }} />{g.label}</span>)}</span>
@@ -133,8 +135,8 @@ export function StudioCube() {
   }, [hover]);
 
   return (
-    <Panel title="Studio Cube" action={<span className="text-xs text-muted bg-chip rounded-full px-3 py-1.5">Drag to spin · click a face</span>}>
-      <div className="relative h-[330px] select-none overflow-hidden rounded-2xl touch-none cursor-grab active:cursor-grabbing"
+    <Panel className="h-full flex flex-col" title="Studio Cube" action={<span className="text-xs text-muted bg-chip rounded-full px-3 py-1.5">Drag to spin · click a face</span>}>
+      <div className="relative flex-1 min-h-[280px] select-none overflow-hidden rounded-2xl touch-none cursor-grab active:cursor-grabbing"
         style={{ perspective: "900px", background: "radial-gradient(ellipse at 50% 85%, rgba(168,85,247,.35), transparent 60%)" }}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
         onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, moved: 0 }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}

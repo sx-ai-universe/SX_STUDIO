@@ -84,3 +84,12 @@ body {
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--accent-1); outline-offset: 2px;
 }
+
+/* ---- dashboard 3D ---- */
+@keyframes sx-spin-y { from { transform: rotateY(0deg); } to { transform: rotateY(360deg); } }
+@keyframes sx-spin-z { from { transform: rotateZ(0deg); } to { transform: rotateZ(360deg); } }
+@keyframes sx-bob { 0%, 100% { transform: translateY(-6px) rotateX(-14deg) rotateZ(-6deg); } 50% { transform: translateY(6px) rotateX(-8deg) rotateZ(4deg); } }
+@keyframes sx-float { 0%, 100% { transform: translateZ(70px) translateY(-4px); } 50% { transform: translateZ(70px) translateY(4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .sx-anim, .sx-anim * { animation: none !important; }
+}
