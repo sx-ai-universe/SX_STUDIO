@@ -1,15 +1,15 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Circle, CircleDashed, Copy, Hash, Diamond, Download, Eye, EyeOff, Image as ImageIcon, Pause, Play,
+import { ArrowLeft, ChevronDown, ChevronUp, Circle, CircleDashed, Copy, Film, Hash, Music, Diamond, Download, Eye, EyeOff, Image as ImageIcon, Pause, Play,
   Redo2, Repeat, Save, ScanEye, SkipBack, SkipForward, Square, StepBack, StepForward, Trash2, Triangle, Type, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
-import { Engine, mgFrame, type MgComp, type MgEase, type MgLayer, type MgShape } from "../../services/engine";
+import { Engine, mgFrame, type Asset, type MgComp, type MgEase, type MgLayer, type MgShape } from "../../services/engine";
 import { useApp } from "../../stores/app";
 import { ExportDialog } from "./ExportDialog";
 import { GraphEditor } from "./GraphEditor";
 import { BUILTIN_IMAGES, drawFrame, EASES, fmtTime, inside, keyAt, keyTimes, layerCorners, moveKeys, newId, num, removeKeysAt, setValue,
   toggleKey, valueAt, type Prop } from "./model";
-import { usePictures } from "./pictures";
+import { useMedia, usePictures } from "./pictures";
 import { Timeline } from "./Timeline";
 
 const SIZES: [string, number, number][] = [["1920×1080 · 16:9", 1920, 1080], ["1080×1920 · 9:16 Reels", 1080, 1920],
@@ -40,6 +40,10 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
   const fonts = useMemo(() => (fontData?.fonts ?? []).filter((f) => f.valid).sort((a, b) =>
     Number(b.bengali_shaping && b.bengali_coverage >= 0.9) - Number(a.bengali_shaping && a.bengali_coverage >= 0.9) || a.family.localeCompare(b.family)), [fontData]);
   const images = (assets ?? []).filter((a) => a.kind === "image" && a.status === "ok");
+  const videos = (assets ?? []).filter((a) => a.kind === "video" && a.status === "ok");
+  const sounds = (assets ?? []).filter((a) => (a.kind === "audio" || (a.kind === "video" && a.has_audio)) && a.status === "ok");
+  const [mediaTick, setMediaTick] = useState(0);
+  const redraw = useCallback(() => setMediaTick((x) => x + 1), []);
   const err = useCallback((e: unknown) => notify(e instanceof Error ? e.message : String(e), "error"), [notify]);
 
   /** Every change goes through here: undo history (typing into one field counts as one step). */
@@ -61,6 +65,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
 
   const layer = comp.layers.find((l) => l.id === sel) ?? null;
   const dt = 1 / comp.fps;
+  useMedia(comp, t, playing, assets ?? null, pics, redraw);
   const seek = useCallback((x: number) => setT(Math.min(Math.max(0, Math.round(x * comp.fps) / comp.fps), comp.duration)), [comp.fps, comp.duration]);
 
   // ---------------- playback ----------------
@@ -106,7 +111,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
         ctx.beginPath(); ctx.arc(num(layer, "x", t), num(layer, "y", t), 5 / fit, 0, Math.PI * 2); ctx.fill();
       }
     }
-  }, [comp, t, fit, dpr, pics, version, layer, playing]);
+  }, [comp, t, fit, dpr, pics, version, layer, playing, mediaTick]);
 
   const drag = useRef<{ id: string; px: number; py: number; x: number; y: number } | null>(null);
   const toComp = (e: React.PointerEvent) => {
@@ -144,6 +149,20 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
       ? { kind, w: 300, h: 300, radius: 0, color: "#7C3AED", fill: false, stroke_width: 24, stroke_color: "#22D3EE", start_angle: -90, sweep: 270 }
       : { kind: kind ?? "rect", w: kind === "rect" ? 500 : 240, h: 240, radius: kind === "rect" ? 24 : 0, color: "#7C3AED", fill: true, stroke_width: 0, stroke_color: "#FFFFFF" };
     if (type === "image") base.image = { asset_id: images[0]?.id ?? BUILTIN_IMAGES[0][0] };   // your own image, or the sample logo
+    if (type === "video") {
+      const v = videos[0];
+      if (!v) { notify("Import a video in Assets first, then add it here.", "info"); return; }
+      const k = Math.min(comp.width / (v.width || comp.width), comp.height / (v.height || comp.height));   // fit the frame
+      Object.assign(base.transform, { scale_x: k, scale_y: k });
+      base.name = v.name; base.video = { asset_id: v.id, offset: 0, volume: 1, muted: false };
+      base.end = Math.min(comp.duration, (v.duration ?? comp.duration));
+    }
+    if (type === "audio") {
+      const a = sounds[0];
+      if (!a) { notify("Import a music or sound file in Assets first, then add it here.", "info"); return; }
+      base.name = a.name; base.audio = { asset_id: a.id, offset: 0, volume: 1, fade_in: 0, fade_out: 0.5 };
+      base.end = Math.min(comp.duration, (a.duration ?? comp.duration));
+    }
     change({ ...comp, layers: [...comp.layers, base] }); setSel(base.id);
   };
   const moveLayer = (lid: string, dir: 1 | -1) => {
@@ -217,10 +236,11 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
         {/* layers */}
         <div className="glass w-60 shrink-0 p-3 flex flex-col min-h-0">
           <div className="text-sm font-semibold mb-2">Layers</div>
-          <div className="grid grid-cols-7 gap-1 mb-2">
+          <div className="grid grid-cols-5 gap-1 mb-2">
             {([["Text", () => addLayer("text"), Type], ["Counting number", () => addLayer("text", undefined, true), Hash], ["Box", () => addLayer("shape", "rect"), Square],
               ["Circle", () => addLayer("shape", "ellipse"), Circle], ["Ring / arc / pie", () => addLayer("shape", "arc"), CircleDashed],
-              ["Triangle / arrow head", () => addLayer("shape", "triangle"), Triangle], ["Image or logo", () => addLayer("image"), ImageIcon]] as const).map(([label, fn, Icon]) => (
+              ["Triangle / arrow head", () => addLayer("shape", "triangle"), Triangle], ["Image or logo", () => addLayer("image"), ImageIcon],
+              ["Video", () => addLayer("video"), Film], ["Music or sound", () => addLayer("audio"), Music]] as const).map(([label, fn, Icon]) => (
               <button key={label} title={`Add ${label.toLowerCase()}`} onClick={fn} className="h-9 rounded-lg bg-chip hover:brightness-125 grid place-items-center"><Icon size={16} /></button>
             ))}
           </div>
@@ -229,7 +249,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
               <div key={l.id} onClick={() => setSel(l.id)}
                 className={`group flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm cursor-pointer border ${l.id === sel ? "border-violet-400 bg-violet-500/15" : "border-transparent hover:bg-chip"}`}>
                 <button title={l.hidden ? "Show" : "Hide"} onClick={(e) => { e.stopPropagation(); updateLayer(l.id, (x) => ({ ...x, hidden: !x.hidden })); }} className="text-muted">{l.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-                <span className={`text-faint ${l.clip ? "pl-2" : ""}`} title={l.clip ? "Clipped to the layer below" : undefined}>{l.text?.counter ? <Hash size={13} /> : l.type === "text" ? <Type size={13} /> : l.type === "image" ? <ImageIcon size={13} /> : l.shape?.kind === "arc" ? <CircleDashed size={13} /> : <Square size={13} />}</span>
+                <span className={`text-faint ${l.clip ? "pl-2" : ""}`} title={l.clip ? "Clipped to the layer below" : undefined}>{l.text?.counter ? <Hash size={13} /> : l.type === "text" ? <Type size={13} /> : l.type === "image" ? <ImageIcon size={13} /> : l.type === "video" ? <Film size={13} /> : l.type === "audio" ? <Music size={13} /> : l.shape?.kind === "arc" ? <CircleDashed size={13} /> : <Square size={13} />}</span>
                 <input value={l.name} onChange={(e) => updateLayer(l.id, (x) => ({ ...x, name: e.target.value }), `name-${l.id}`)} onClick={(e) => e.stopPropagation()}
                   className="flex-1 min-w-0 bg-transparent outline-none truncate" />
                 <span className="hidden group-hover:flex items-center gap-0.5 text-muted">
@@ -275,7 +295,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
         {/* properties */}
         <div className="glass w-[330px] shrink-0 p-3 overflow-y-auto scroll-thin text-sm">
           {!layer ? <p className="text-muted text-sm">Click a layer on the canvas or in the list to edit it.</p> : (
-            <Props l={layer} t={t} fonts={fonts} images={images} dur={comp.duration}
+            <Props l={layer} t={t} fonts={fonts} images={images} videos={videos} sounds={sounds} dur={comp.duration}
               set={(fn, merge) => updateLayer(layer.id, fn, merge)} />
           )}
         </div>
@@ -339,7 +359,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return <div className="space-y-1.5 pb-3 mb-3 border-b border-line last:border-0"><div className="text-xs uppercase tracking-wide text-faint">{title}</div>{children}</div>;
 }
 
-function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts: FontLite[]; images: { id: string; name: string }[]; dur: number;
+function Props({ l, t, fonts, images, videos, sounds, dur, set }: { l: MgLayer; t: number; fonts: FontLite[]; images: { id: string; name: string }[];
+  videos: Asset[]; sounds: Asset[]; dur: number;
   set: (fn: (l: MgLayer) => MgLayer, merge?: string) => void }) {
   const tx = l.text, sh = l.shape;
   const st = <K extends keyof NonNullable<MgLayer["text"]>>(k: K, v: NonNullable<MgLayer["text"]>[K]) => set((x) => ({ ...x, text: { ...x.text!, [k]: v } }), `t-${String(k)}`);
@@ -420,6 +441,31 @@ function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts
           <p className="text-[11px] text-faint">Your own logo: import its PNG in Assets, then pick it here.</p>
         </Section>
       )}
+      {l.video && (
+        <Section title="Video">
+          <select value={l.video.asset_id} onChange={(e) => set((x) => ({ ...x, video: { ...x.video!, asset_id: e.target.value } }))} className={`${inp} w-full`}>
+            {videos.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          {numIn("From (s)", l.video.offset, (n) => set((x) => ({ ...x, video: { ...x.video!, offset: Math.max(0, n) } }), "v-off"), 0.1)}
+          <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Volume</span>
+            <input type="range" min={0} max={2} step={0.05} value={l.video.volume} onChange={(e) => set((x) => ({ ...x, video: { ...x.video!, volume: +e.target.value } }), "v-vol")} className="flex-1 accent-violet-500" />
+            <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={l.video.muted} onChange={(e) => set((x) => ({ ...x, video: { ...x.video!, muted: e.target.checked } }))} className="accent-violet-500" /> Mute</label></div>
+          <p className="text-[11px] text-faint">"From" = where in the video file this layer starts playing. The original file is never changed.</p>
+        </Section>
+      )}
+      {l.audio && (
+        <Section title="Music / sound">
+          <select value={l.audio.asset_id} onChange={(e) => set((x) => ({ ...x, audio: { ...x.audio!, asset_id: e.target.value } }))} className={`${inp} w-full`}>
+            {sounds.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          {numIn("From (s)", l.audio.offset, (n) => set((x) => ({ ...x, audio: { ...x.audio!, offset: Math.max(0, n) } }), "a-off"), 0.1)}
+          <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Volume</span>
+            <input type="range" min={0} max={2} step={0.05} value={l.audio.volume} onChange={(e) => set((x) => ({ ...x, audio: { ...x.audio!, volume: +e.target.value } }), "a-vol")} className="flex-1 accent-violet-500" />
+            <span className="text-xs w-10 text-right">{Math.round(l.audio.volume * 100)}%</span></div>
+          {numIn("Fade in (s)", l.audio.fade_in, (n) => set((x) => ({ ...x, audio: { ...x.audio!, fade_in: Math.max(0, n) } }), "a-fi"), 0.1)}
+          {numIn("Fade out (s)", l.audio.fade_out, (n) => set((x) => ({ ...x, audio: { ...x.audio!, fade_out: Math.max(0, n) } }), "a-fo"), 0.1)}
+          <p className="text-[11px] text-faint">Heard in ProRes, WebM and MP4 exports (GIF and PNG have no sound).</p>
+        </Section>
+      )}
+      {!l.audio && <>
       <Section title="Transform">
         <Row l={l} p="x" t={t} label="Position X" set={set} />
         <Row l={l} p="y" t={t} label="Position Y" set={set} />
@@ -443,6 +489,7 @@ function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts
         <div className="flex gap-1">{(["left", "right", "up", "down", "center"] as const).map((d) => (
           <button key={d} title={`Wipe from the ${d}`} onClick={() => set((x) => ({ ...x, reveal_dir: d }))} className={`flex-1 h-7 rounded-lg text-xs ${l.reveal_dir === d ? "grad-accent text-white" : "bg-chip"}`}>{d}</button>))}</div>
       </Section>
+      </>}
       {bez && (
         <Section title={`Curve of the ${bez[0]} keyframe`}>
           <GraphEditor bez={bez[1]!.bez as [number, number, number, number]} onChange={(b) => set((x) => ({ ...x, keys: { ...x.keys, [bez[0]]: x.keys[bez[0]]!.map((q) =>

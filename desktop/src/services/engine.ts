@@ -233,8 +233,11 @@ export type MgText = { text: string; font_id: string | null; size: number; color
 export type MgCounter = { value: number; decimals: number; prefix: string; suffix: string; bengali: boolean; group: boolean };
 export type MgShape = { kind: "rect" | "ellipse" | "triangle" | "arc"; w: number; h: number; radius: number; color: string; fill: boolean;
   stroke_width: number; stroke_color: string; start_angle?: number; sweep?: number };
-export type MgLayer = { id: string; name: string; type: "text" | "shape" | "image"; start: number; end: number; hidden: boolean; clip?: boolean;
+export type MgLayer = { id: string; name: string; type: "text" | "shape" | "image" | "video" | "audio"; start: number; end: number; hidden: boolean; clip?: boolean;
   text?: MgText; shape?: MgShape; image?: { asset_id: string }; transform: MgTransform;
+  /** offset = where in the file the layer starts playing (seconds) */
+  video?: { asset_id: string; offset: number; volume: number; muted: boolean };
+  audio?: { asset_id: string; offset: number; volume: number; fade_in: number; fade_out: number };
   reveal_dir: "left" | "right" | "up" | "down" | "center"; keys: Partial<Record<string, MgKey[]>> };
 export type MgComp = { version: 1; name: string; width: number; height: number; fps: number; duration: number;
   background: string | null; layers: MgLayer[] };

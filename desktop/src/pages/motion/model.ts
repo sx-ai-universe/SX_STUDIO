@@ -88,6 +88,8 @@ export function renderScale(l: MgLayer): number {
 /** What a text/image picture depends on (colour aside): when this changes, the engine draws it again. */
 export function pictureKey(l: MgLayer, color?: string, text?: string): string {
   if (l.type === "image") return `img|${l.image?.asset_id}`;
+  if (l.type === "video") return `vid|${l.id}`;
+  if (l.type === "audio") return `aud|${l.id}`;
   const { color: base, counter, ...rest } = l.text!;
   if (counter) rest.text = text ?? counterText(counter, counter.value);
   return `txt|${JSON.stringify(rest)}|${renderScale(l)}|${color ?? base}`;
@@ -151,6 +153,7 @@ export function drawFrame(ctx: CanvasRenderingContext2D, comp: MgComp, t: number
     return o;
   };
   comp.layers.forEach((l, i) => {
+    if (l.type === "audio") return;
     const clipNext = !!comp.layers[i + 1]?.clip;
     if (!l.clip) {
       // an ordinary layer: drawn on its own first when layers above are clipped to it (they show only on it)

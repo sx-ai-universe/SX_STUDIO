@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { mgLayerImage, type MgComp } from "../../services/engine";
+import { mediaUrl, mgLayerImage, type Asset, type MgComp } from "../../services/engine";
 import { counterTexts, pictureColors, pictureKey, type Pic, type Pics } from "./model";
 
 const shared: Pics = new Map();      // pictures are kept across previews and pages (same text = same picture)
@@ -25,7 +25,7 @@ export function usePictures(comp: MgComp | null, delay = 120) {
     let stop = false;
     const want: [string, string, string | undefined, string | undefined][] = [];
     for (const l of comp.layers) {
-      if (l.type === "shape" || (l.type === "image" && !l.image?.asset_id)) continue;
+      if (l.type === "shape" || l.type === "video" || l.type === "audio" || (l.type === "image" && !l.image?.asset_id)) continue;
       const colors = l.type === "text" ? pictureColors(l) : [undefined];
       const texts = l.text?.counter ? counterTexts(l, comp.fps) : [undefined];   // a counter: one picture per number shown
       for (const c of colors) for (const tx of texts) {
@@ -59,4 +59,47 @@ export function usePictures(comp: MgComp | null, delay = 120) {
     return () => { stop = true; clearTimeout(timer); };
   }, [comp, delay, version]);
   return { pics: shared, version, missing, error };
+}
+
+/** Video and audio layers in the editor: one <video>/<audio> per layer, kept at the playhead (seeking when paused,
+ *  playing with sound when the editor plays). Video frames go into `pics` as `vid|<layer id>`. */
+export function useMedia(comp: MgComp, t: number, playing: boolean, assets: Asset[] | null, pics: Pics, redraw: () => void) {
+  const els = useRef(new Map<string, { el: HTMLVideoElement | HTMLAudioElement; src: string }>());
+  useEffect(() => {
+    const live = new Set<string>();
+    for (const l of comp.layers) {
+      const m = l.video ?? l.audio;
+      if (!m) continue;
+      const a = assets?.find((x) => x.id === m.asset_id);
+      const src = mediaUrl(a?.urls.proxy ?? a?.urls.original);
+      if (!a || !src) continue;
+      live.add(l.id);
+      let e = els.current.get(l.id);
+      if (!e || e.src !== src) {
+        e?.el.pause();
+        const el = l.video ? document.createElement("video") : document.createElement("audio");
+        el.preload = "auto"; el.src = src; el.crossOrigin = "anonymous";
+        if (el instanceof HTMLVideoElement) {
+          el.muted = true; el.playsInline = true;
+          const put = () => { pics.set(`vid|${l.id}`, { img: el, w: a.width ?? el.videoWidth, h: a.height ?? el.videoHeight, scale: 1 }); redraw(); };
+          el.addEventListener("loadeddata", put); el.addEventListener("seeked", put);
+        }
+        e = { el, src };
+        els.current.set(l.id, e);
+      }
+      // keep it at the playhead
+      const el = e.el, local = m.offset + t - l.start, on = !l.hidden && l.start <= t && t < l.end;
+      el.volume = Math.min(1, m.volume);
+      el.muted = !playing || (l.video ? l.video.muted : false);
+      if (playing && on) {
+        if (Math.abs(el.currentTime - local) > 0.25) el.currentTime = local;
+        if (el.paused) el.play().catch(() => undefined);
+      } else {
+        if (!el.paused) el.pause();
+        if (on && Math.abs(el.currentTime - local) > 0.02) el.currentTime = Math.max(0, local);
+      }
+    }
+    for (const [id, e] of els.current) if (!live.has(id)) { e.el.pause(); els.current.delete(id); pics.delete(`vid|${id}`); }
+  }, [comp, t, playing, assets, pics, redraw]);
+  useEffect(() => () => { for (const e of els.current.values()) e.el.pause(); }, []);
 }

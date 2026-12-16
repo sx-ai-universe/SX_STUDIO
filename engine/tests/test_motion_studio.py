@@ -63,7 +63,7 @@ def test_clean_clamps_and_drops_unknown():
     assert c["layers"][0]["keys"] == {"opacity": [{"t": 2, "v": 1, "ease": "linear"}]}
     assert len({l["id"] for l in c["layers"]}) == 3                            # ids made unique
     with pytest.raises(ValueError):
-        C.clean({"layers": [{"type": "video"}]})
+        C.clean({"layers": [{"type": "hologram"}]})
 
 
 def test_place_move_rotate_scale_and_reveal():
@@ -221,3 +221,52 @@ def test_builtin_logo_image():
         {"type": "image", "image": {"asset_id": "builtin:sx-logo"}, "transform": {"x": 300, "y": 300}}]})
     a = np.asarray(C.Compositor(comp).frame(0))
     assert a[300, 300, 3] == 255 and a[5, 5, 3] == 0
+
+
+# ---------------- Phase 2: video and audio layers ----------------
+@pytest.fixture
+def clip(tmp_path, monkeypatch):
+    """A 3 s test video (moving pattern, 440 Hz tone) and a 2 s tone, served as assets."""
+    from sx_engine.media import ff
+    v, a = tmp_path / "clip.mp4", tmp_path / "tone.wav"
+    ff.run(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=3", "-f", "lavfi", "-i", "sine=f=440:d=3",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(v)])
+    ff.run(["-f", "lavfi", "-i", "sine=f=660:d=2", str(a)])
+    media = {"vid": (v, {"kind": "video", "width": 320, "height": 180, "duration": 3.0, "has_audio": True}),
+             "aud": (a, {"kind": "audio", "duration": 2.0, "has_audio": True})}
+    monkeypatch.setattr(C, "_media", lambda aid, kind: media[aid])
+    return media
+
+
+def test_video_layer_frames_follow_the_source(clip):
+    comp = C.clean({"width": 640, "height": 360, "duration": 2, "fps": 30, "layers": [
+        {"type": "video", "start": 0.5, "video": {"asset_id": "vid", "offset": 1.0}, "transform": {"x": 320, "y": 180, "scale_x": 2, "scale_y": 2}}]})
+    cp = C.Compositor(comp, fps=30)
+    try:
+        assert np.asarray(cp.frame(0.2))[..., 3].sum() == 0           # before the layer starts
+        a, b = np.asarray(cp.frame(0.5)), np.asarray(cp.frame(1.0))
+        assert a[180, 320, 3] == 255 and a[5, 5, 3] == 255             # scaled x2: fills the frame
+        assert not np.array_equal(a, b)                                 # the video moves
+        again = np.asarray(cp.frame(0.5))                               # jumping back re-opens it at the right frame
+        assert np.abs(again.astype(int) - a.astype(int)).mean() < 2
+    finally:
+        cp.close()
+
+
+def test_export_mixes_sound_of_video_and_audio_layers(clip, tmp_path):
+    comp = C.clean({"width": 320, "height": 180, "duration": 2, "fps": 30, "layers": [
+        {"type": "video", "video": {"asset_id": "vid", "offset": 0, "volume": 0.5}, "transform": {"x": 160, "y": 90}},
+        {"type": "audio", "start": 0.5, "audio": {"asset_id": "aud", "fade_in": 0.2, "fade_out": 0.3}}]})
+    for fmt in ("prores", "webm", "mp4"):
+        out = tmp_path / f"s{C.FORMATS[fmt]}"
+        r = C.export(comp, fmt, out)
+        assert r.get("audio")
+        info = subprocess.run([C.ff._bin("ffprobe"), "-v", "error", "-show_entries", "stream=codec_type:format=duration",
+                               "-of", "json", str(out)], capture_output=True, text=True)
+        d = json.loads(info.stdout)
+        assert {s["codec_type"] for s in d["streams"]} == {"video", "audio"}
+        assert abs(float(d["format"]["duration"]) - 2) < 0.15
+    # muted video, no audio layer: no sound track at all
+    comp["layers"] = [{**comp["layers"][0], "video": {**comp["layers"][0]["video"], "muted": True}}]
+    r = C.export(comp, "mp4", tmp_path / "silent.mp4")
+    assert not r.get("audio")

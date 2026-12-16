@@ -22,6 +22,7 @@ import copy
 import logging
 import math
 import shutil
+import subprocess
 import uuid
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -51,7 +52,7 @@ COUNTER = {"value": 100.0, "decimals": 0, "prefix": "", "suffix": "", "bengali":
 BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
 BUILTIN_IMAGES = {"builtin:sx-logo": "sx-logo.png"}
 REVEALS = ("left", "right", "up", "down", "center")
-LIMITS = {"layers": 60, "keys": 200, "duration": 120.0, "side": 4096}
+LIMITS = {"layers": 60, "keys": 2000, "duration": 120.0, "side": 4096}
 FORMATS = {"prores": ".mov", "webm": ".webm", "mp4": ".mp4", "gif": ".gif", "png": "", "json": ".json"}
 
 
@@ -187,7 +188,7 @@ PROP_RANGE = {"x": (-20000, 20000), "y": (-20000, 20000), "scale_x": (-20, 20), 
 
 def _clean_layer(d: dict, comp_dur: float) -> dict:
     kind = d.get("type")
-    if kind not in ("text", "shape", "image"):
+    if kind not in ("text", "shape", "image", "video", "audio"):
         raise ValueError(f"Unknown layer type: {kind}")
     lay = {"id": str(d.get("id") or uuid.uuid4().hex[:10])[:40], "name": str(d.get("name") or kind.title())[:80],
            "type": kind, "hidden": bool(d.get("hidden", False)),
@@ -224,8 +225,17 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
                         "color": _color(src["color"], "#7C3AED"), "stroke_width": _num(src["stroke_width"], 0, 0, 400),
                         "stroke_color": _color(src["stroke_color"], "#FFFFFF"), "fill": bool(src.get("fill", True)),
                         "start_angle": _num(src["start_angle"], -90, -3600, 3600), "sweep": _num(src["sweep"], 360, -360, 360)}
-    else:
+    elif kind == "image":
         lay["image"] = {"asset_id": str((d.get("image") or {}).get("asset_id") or "")[:40]}
+    elif kind == "video":
+        v = d.get("video") or {}
+        lay["video"] = {"asset_id": str(v.get("asset_id") or "")[:40], "offset": _num(v.get("offset"), 0, 0, 86400),
+                        "volume": _num(v.get("volume"), 1, 0, 2), "muted": bool(v.get("muted", False))}
+    else:
+        a = d.get("audio") or {}
+        lay["audio"] = {"asset_id": str(a.get("asset_id") or "")[:40], "offset": _num(a.get("offset"), 0, 0, 86400),
+                        "volume": _num(a.get("volume"), 1, 0, 2), "fade_in": _num(a.get("fade_in"), 0, 0, 30),
+                        "fade_out": _num(a.get("fade_out"), 0, 0, 30)}
     keys = {}
     for prop, ks in (d.get("keys") or {}).items():
         if prop not in ANIMATABLE or not isinstance(ks, list) or not ks:
@@ -234,7 +244,9 @@ def _clean_layer(d: dict, comp_dur: float) -> dict:
             continue
         if prop == "count" and not (kind == "text" and lay["text"]["counter"]):
             continue
-        if prop == "color" and kind == "image":
+        if prop == "color" and kind in ("image", "video", "audio"):
+            continue
+        if kind == "audio":
             continue
         out = []
         for k in ks[:LIMITS["keys"]]:
@@ -387,15 +399,94 @@ def _reveal(img: Image.Image, r: float, direction: str) -> Image.Image:
     return out
 
 
+def _media(asset_id: str, kind: str) -> tuple[Path, dict]:
+    from sx_engine.captions import store
+    p, info, a = store._source(asset_id)
+    if info.get("kind") != kind and not (kind == "audio" and info.get("has_audio")):
+        raise ValueError(f"A {kind} layer needs a {kind} file from Assets.")
+    return p, info
+
+
+class _VideoReader:
+    """Frames of one video at the composition's frame rate, decoded by FFmpeg in order (a jump re-opens it there)."""
+
+    def __init__(self, path: Path, info: dict, fps: float, width: int, height: int):
+        self.path, self.fps, self.w, self.h = path, fps, width, height
+        self.duration = float(info.get("duration") or 0)
+        self.proc: subprocess.Popen | None = None
+        self.next = -1
+        self.last: tuple[int, Image.Image] | None = None
+
+    def _open(self, idx: int) -> None:
+        self.close()
+        self.proc = subprocess.Popen(
+            [ff._bin("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{idx / self.fps:.6f}", "-i", str(self.path), "-an",
+             "-vf", f"fps={self.fps:.6g},scale={self.w}:{self.h}:flags=bicubic", "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=ff.NO_WINDOW)
+        self.next = idx
+
+    def frame(self, ts: float) -> Image.Image | None:
+        if ts < 0 or (self.duration and ts >= self.duration):
+            return None
+        idx = int(round(ts * self.fps))
+        if self.last and self.last[0] == idx:
+            return self.last[1]
+        if self.proc is None or idx < self.next or idx > self.next + 30:
+            self._open(idx)
+        size = self.w * self.h * 4
+        im = None
+        while self.next <= idx:
+            buf = self.proc.stdout.read(size)
+            if len(buf) < size:
+                self.close()
+                return self.last[1] if self.last else None  # the stream ended a frame early: hold the last one
+            if self.next == idx:
+                im = Image.frombuffer("RGBA", (self.w, self.h), buf, "raw", "RGBA", 0, 1).copy()
+            self.next += 1
+        self.last = (idx, im)
+        return im
+
+    def close(self) -> None:
+        if self.proc:
+            self.proc.kill()
+            self.proc.wait()
+            self.proc = None
+
+
+def video_size(info: dict) -> tuple[float, float]:
+    return float(info.get("width") or 1920), float(info.get("height") or 1080)
+
+
 class Compositor:
     """Draws frames of one composition. Layer pictures are kept between frames."""
 
-    def __init__(self, comp: dict, background: str | None = None):
+    def __init__(self, comp: dict, background: str | None = None, fps: float | None = None, scale: float = 1.0):
+        self._fps, self._scale = fps, scale
         self.c = comp
         self.bg = background if background is not None else comp.get("background")
         self._text: dict[tuple, tuple[Image.Image, float]] = {}
         self._images: dict[str, Image.Image] = {}
+        self._videos: dict[str, tuple[_VideoReader, float]] = {}
         self.missing = 0
+
+    def close(self) -> None:
+        for r, _ in self._videos.values():
+            r.close()
+
+    def _video(self, layer: dict, t: float) -> tuple[Image.Image | None, float]:
+        lid = layer["id"]
+        if lid not in self._videos:
+            p, info = _media(layer["video"]["asset_id"], "video")
+            vw, vh = video_size(info)
+            tf, top = layer["transform"], [abs(layer["transform"]["scale_x"]), abs(layer["transform"]["scale_y"])]
+            for pr in ("scale_x", "scale_y"):
+                top += [abs(k["v"]) for k in layer["keys"].get(pr, [])]
+            # decoded no larger than it can appear on the composition (a 4K clip in a 1080p graphic: half size)
+            k = min(1.0, max(self.c["width"], self.c["height"]) * max(top) * self._scale / max(vw, vh))
+            w, h = max(2, round(vw * k / 2) * 2), max(2, round(vh * k / 2) * 2)
+            self._videos[lid] = (_VideoReader(p, info, self.c["fps"] if self._fps is None else self._fps, w, h), w / vw)
+        r, k = self._videos[lid]
+        return r.frame(layer["video"]["offset"] + t - layer["start"]), k
 
     def _text_img(self, layer: dict, color: str, text: str | None = None) -> tuple[Image.Image, float]:
         key = (layer["id"], color, text)
@@ -409,6 +500,8 @@ class Compositor:
 
     def layer_picture(self, layer: dict, t: float) -> tuple[Image.Image, float]:
         """The layer's own picture at time t (before moving/turning it) and the scale it was drawn at."""
+        if layer["type"] == "video":
+            return self._video(layer, t)
         if layer["type"] == "shape":
             return shape_image(layer, value_at(layer, "w", t), value_at(layer, "h", t), value_at(layer, "color", t),
                                value_at(layer, "sweep", t)), 1.0
@@ -438,6 +531,8 @@ class Compositor:
         canvas = Image.new("RGBA", (W, H), tr._rgba(self.bg) if self.bg else (0, 0, 0, 0))
         base = None  # the last ordinary layer as drawn (picture, x0, y0): clipped layers above it show only on it
         for lay in self.c["layers"]:
+            if lay["type"] == "audio":
+                continue
             clip = lay.get("clip", False)
             placed = None
             if not lay["hidden"] and lay["start"] <= t < lay["end"] and (base is not None or not clip):
@@ -446,8 +541,9 @@ class Compositor:
                 rv = value_at(lay, "reveal", t)
                 if op > 0.001 and abs(sx) >= 1e-4 and abs(sy) >= 1e-4 and rv > 0:
                     pic, k = self.layer_picture(lay, t)
-                    pic = _reveal(pic, rv, lay["reveal_dir"])
-                    placed = self._place(canvas, pic, k, lay, t, sx, sy, op, scale)
+                    if pic is not None:  # (a video before its start or after its end has no picture)
+                        pic = _reveal(pic, rv, lay["reveal_dir"])
+                        placed = self._place(canvas, pic, k, lay, t, sx, sy, op, scale)
             if not clip:
                 base = placed
                 if placed:
@@ -509,9 +605,12 @@ class Compositor:
 
 def frame_png(comp: dict, t: float, width: int | None = None) -> tuple[bytes, int]:
     import io
-    c = Compositor(comp)
     scale = min(1.0, (width or comp["width"]) / comp["width"])
-    im = c.frame(t, scale)
+    c = Compositor(comp, scale=scale)
+    try:
+        im = c.frame(t, scale)
+    finally:
+        c.close()
     buf = io.BytesIO()
     im.save(buf, "PNG", compress_level=1)
     return buf.getvalue(), c.missing
@@ -538,9 +637,12 @@ def layer_png(comp: dict, layer_id: str, color: str | None = None) -> tuple[byte
 # ---------------- export ----------------
 def _draw_range(comp: dict, bg: str | None, fps: float, first: int, last: int, work: str) -> int:
     """Worker process: frames first..last-1 as PNG files. Returns characters the font could not draw."""
-    c = Compositor(comp, bg)
-    for i in range(first, last):
-        c.frame(i / fps).save(Path(work) / f"f{i:06d}.png", compress_level=1)
+    c = Compositor(comp, bg, fps=fps)
+    try:
+        for i in range(first, last):
+            c.frame(i / fps).save(Path(work) / f"f{i:06d}.png", compress_level=1)
+    finally:
+        c.close()
     return c.missing
 
 
@@ -573,6 +675,47 @@ def draw_frames(comp: dict, fps: float, work: Path, progress: Callable[[float], 
     return n, missing
 
 
+def audio_mix(comp: dict, first_input: int, base_audio: str | None = None) -> tuple[list[str], str | None]:
+    """FFmpeg inputs and a filter that mix the composition's sound: audio layers and the sound of video layers (each
+    from its offset, placed at its start, with its volume and fades), plus `base_audio` (e.g. "0:a"). Returns
+    (input args, filter_complex part ending in [aout]) or ([], None) when there is no sound."""
+    ins, parts, labels, n = [], [], [], first_input
+    for lay in comp["layers"]:
+        if lay["hidden"] or lay["type"] not in ("audio", "video"):
+            continue
+        m = lay[lay["type"]]
+        if lay["type"] == "video" and m["muted"]:
+            continue
+        try:
+            p, info = _media(m["asset_id"], lay["type"])
+        except Exception as e:  # a missing file: the export still works, without that sound
+            log.warning("sound of layer %s skipped: %s", lay["name"], e)
+            continue
+        if not info.get("has_audio"):
+            continue
+        length = lay["end"] - lay["start"]
+        ins += ["-ss", f"{m['offset']:.3f}", "-t", f"{length:.3f}", "-i", str(p)]
+        f = f"[{n}:a]aresample=48000,aformat=channel_layouts=stereo,volume={m['volume']:.3f}"
+        if lay["type"] == "audio":
+            if m["fade_in"] > 0:
+                f += f",afade=t=in:st=0:d={m['fade_in']:.3f}"
+            if m["fade_out"] > 0:
+                f += f",afade=t=out:st={max(0.0, length - m['fade_out']):.3f}:d={m['fade_out']:.3f}"
+        ms = round(lay["start"] * 1000)
+        f += f",adelay={ms}|{ms}[a{n}]"
+        parts.append(f)
+        labels.append(f"[a{n}]")
+        n += 1
+    if base_audio:
+        parts.append(f"[{base_audio}]aresample=48000,aformat=channel_layouts=stereo[abase]")
+        labels.insert(0, "[abase]")
+    if not labels or (base_audio and len(labels) == 1):
+        return [], None
+    end = "" if base_audio else f",apad,atrim=0:{comp['duration']:.3f}"
+    parts.append(f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:duration=longest,alimiter=limit=0.95:level=disabled{end}[aout]")
+    return ins, ";".join(parts)
+
+
 def export(comp: dict, fmt: str, out: Path, *, fps: float | None = None, video: tuple[Path, dict, float] | None = None,
            encoding: dict | None = None, on_progress: Callable[[float, str], None] | None = None,
            cancelled: Callable[[], bool] | None = None) -> dict:
@@ -603,12 +746,16 @@ def export(comp: dict, fmt: str, out: Path, *, fps: float | None = None, video: 
                 raise FileExistsError(f"{out} already exists")
             work.rename(out)
             return result
+        a_in, a_f = audio_mix(comp, 1) if fmt in ("prores", "webm", "mp4") and not video else ([], None)
+        sound = [*a_in, "-filter_complex", a_f, "-map", "0:v", "-map", "[aout]"] if a_f else []
+        if a_f:
+            result["audio"] = True
         if fmt == "prores":
-            ff.run([*seq, "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16",
-                    "-vendor", "apl0", str(out)], **prog)
+            ff.run([*seq, *sound, "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16",
+                    "-vendor", "apl0", *(["-c:a", "pcm_s16le"] if a_f else []), str(out)], **prog)
         elif fmt == "webm":
-            ff.run([*seq, "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "24", "-row-mt", "1",
-                    "-auto-alt-ref", "0", str(out)], **prog)
+            ff.run([*seq, *sound, "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "24", "-row-mt", "1",
+                    "-auto-alt-ref", "0", *(["-c:a", "libopus", "-b:a", "160k"] if a_f else []), str(out)], **prog)
         elif fmt == "gif":
             g = min(fps, 25)
             ff.run([*seq, "-vf", f"fps={g:.6g},split[a][b];[a]palettegen=reserve_transparent=1:stats_mode=diff[p];"
@@ -620,13 +767,17 @@ def export(comp: dict, fmt: str, out: Path, *, fps: float | None = None, video: 
                      ["-c:v", "libx264", "-preset", "medium", "-crf", "18"])
             if video:
                 src, info, at = video
-                args = ["-i", str(src), "-itsoffset", f"{at:.3f}", *seq, "-filter_complex",
-                        "[0:v][1:v]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v]", "-map", "[v]",
-                        "-map", "0:a?", "-c:a", "copy", "-movflags", "+faststart"]
+                # the graphic's own sounds, moved to where it starts on the video, mixed with the video's sound
+                shifted = {**comp, "layers": [{**x, "start": x["start"] + at, "end": x["end"] + at} for x in comp["layers"]]}
+                v_in, v_f = audio_mix(shifted, 2, "0:a" if info.get("has_audio") else None)
+                args = ["-i", str(src), "-itsoffset", f"{at:.3f}", *seq, *v_in, "-filter_complex",
+                        "[0:v][1:v]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v]" + (f";{v_f}" if v_f else ""),
+                        "-map", "[v]", *(["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"] if v_f else ["-map", "0:a?", "-c:a", "copy"]),
+                        "-movflags", "+faststart"]
                 prog["duration"] = float(info.get("duration") or n / fps)
                 result["video"] = str(src)
             else:
-                args = [*seq, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+                args = [*seq, *sound, "-pix_fmt", "yuv420p", *(["-c:a", "aac", "-b:a", "192k"] if a_f else []), "-movflags", "+faststart"]
             try:
                 ff.run([*args, *vargs, str(out)], **prog)
             except ff.FFmpegError as e:
