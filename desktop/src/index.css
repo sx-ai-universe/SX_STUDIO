@@ -122,3 +122,29 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background-size: 20px 20px;
   background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
+
+
+/* Profile picture in the top bar: a turning gradient ring with a soft glow and twinkling stars around it.
+   Only transform and opacity animate, which the GPU's compositor does on its own: next to no load. */
+.sx-avatar { position: relative; display: block; border-radius: 9999px; padding: 2px; isolation: isolate; }
+.sx-avatar-ring, .sx-avatar-glow {
+  position: absolute; inset: 0; border-radius: 9999px; z-index: -1; will-change: transform;
+  background: conic-gradient(from 0deg, #8b5cf6, #d946ef, #f0abfc, #3b82f6, #22d3ee, #8b5cf6);
+  animation: sx-spin 5s linear infinite;
+}
+.sx-avatar-glow { inset: -3px; filter: blur(6px); opacity: 0.45; transition: opacity 0.3s; }
+.sx-avatar-stars { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 1; pointer-events: none;
+  will-change: transform; animation: sx-spin 16s linear infinite reverse; transition: scale 0.35s; }
+.sx-avatar-stars i {
+  position: absolute; left: calc(var(--s) / -2); top: calc(var(--s) / -2); width: var(--s); height: var(--s);
+  background: #fff; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  filter: drop-shadow(0 0 2px #e9d5ff);
+}
+.sx-avatar-stars i { animation: sx-twinkle 2s ease-in-out infinite; opacity: 0.35; }
+.sx-avatar-btn:hover .sx-avatar-glow { opacity: 0.9; }
+.sx-avatar-btn:hover .sx-avatar-stars { scale: 1.12; }
+.sx-avatar-btn:hover .sx-avatar-stars i { animation-duration: 0.9s; }
+:root:not(.dark) .sx-avatar-stars i { background: #a855f7; filter: drop-shadow(0 0 2px #d8b4fe); }
+@keyframes sx-spin { to { transform: rotate(360deg); } }
+@keyframes sx-twinkle { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sx-avatar-ring, .sx-avatar-glow, .sx-avatar-stars, .sx-avatar-stars i { animation: none; } }

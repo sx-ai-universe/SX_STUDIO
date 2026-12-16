@@ -130,9 +130,17 @@ export function TopBar() {
         </button>
 
         <div ref={profileRef} className="relative">
-          <button onClick={() => setProfileOpen((v) => !v)} className="flex items-center gap-3 pl-1 pr-2 h-12 rounded-full hover:bg-chip">
-            <span className="rounded-full p-[2px] shrink-0" style={{ background: "linear-gradient(135deg,#8b5cf6,#d946ef)" }}>
-              <img src={profilePhoto} alt={userName} draggable={false} className="block w-11 h-11 rounded-full object-cover object-center" />
+          <button onClick={() => setProfileOpen((v) => !v)} className="sx-avatar-btn flex items-center gap-3 pl-1 pr-2 h-12 rounded-full hover:bg-chip">
+            {/* the ring and the stars turn around the picture; the picture itself stays still */}
+            <span className="sx-avatar shrink-0">
+              <span className="sx-avatar-glow" aria-hidden />
+              <span className="sx-avatar-ring" aria-hidden />
+              <span className="sx-avatar-stars" aria-hidden>
+                {[0, 45, 90, 135, 180, 225, 270, 315].map((a, k) => (
+                  <i key={a} style={{ transform: `rotate(${a}deg) translateY(-30px)`, animationDelay: `${(k * 0.37) % 2}s`, ["--s" as string]: k % 3 === 0 ? "5px" : k % 2 ? "3px" : "4px" }} />
+                ))}
+              </span>
+              <img src={profilePhoto} alt={userName} draggable={false} className="relative block w-11 h-11 rounded-full object-cover object-center" />
             </span>
             <span className="font-semibold text-[16px] uppercase tracking-wide">{userName}</span>
             <ChevronDown size={18} />
