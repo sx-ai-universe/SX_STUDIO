@@ -12,8 +12,34 @@ import logging
 
 from sx_engine.ai import tools
 from sx_engine.ai.llm import parse_json, runtime
+from sx_engine.core.config import settings
 
 log = logging.getLogger(__name__)
+
+
+def _creator() -> str:
+    """Who made SX Studio, from assets/creator.json (shipped with the app). Only filled-in fields are told."""
+    try:
+        c = json.loads((settings.assets_dir / "creator.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        c = {"name": "Najmus Sakib"}
+    name = str(c.get("name") or "Najmus Sakib")
+    lines = [f"Your boss is {name}. He created SX Studio and you; without him you would not exist.",
+             f"When anyone asks who your boss, owner, maker or creator is, answer proudly that it is {name}"
+             " (never say a team or a company made you)."]
+    if c.get("name_bn"):
+        lines.append(f"In Bangla always write his name exactly as {c['name_bn']}.")
+    if c.get("role"):
+        lines.append(f"{name}: {c['role']}.")
+    if c.get("bio"):
+        lines.append(f"About {name} (share it when asked about him): {c['bio']}")
+    contact = [f"{k}: {c[k]}" for k in ("email", "phone") if c.get(k)]
+    contact += [str(x) for x in c.get("links") or [] if x]
+    if contact:
+        lines.append(f"His public contact details (give them when asked): {'; '.join(contact)}")
+    lines.append("Do not invent any other details about him: no made-up phone numbers, emails, ages or history."
+                 " If asked for something not listed here, say it is not shared in the app.")
+    return "\n".join(lines)
 
 SYSTEM = """You are SX AI Assistant inside SX Studio, a Windows video-editing app for Bangla and English creators.
 Reply in the same language the user writes in (Bangla in Bangla script, English in English). Be short and practical.
@@ -49,7 +75,7 @@ def chat(history: list[dict]) -> dict:
                  else "The user wrote in English: write \"reply\" in English.")
     tool_lines = "\n".join(f"- {t['name']}: {t['description']} Arguments: {json.dumps(t['arguments'], ensure_ascii=False)}"
                            for t in tools.describe())
-    messages = [{"role": "system", "content": SYSTEM.format(tools=tool_lines) + "\n" + lang_rule}, *history]
+    messages = [{"role": "system", "content": SYSTEM.format(tools=tool_lines) + "\n" + _creator() + "\n" + lang_rule}, *history]
     raw = runtime.chat(messages, json_schema=_schema())
     try:
         data = parse_json(raw)
