@@ -1,0 +1,568 @@
+"""Motion Graphics Studio: layered compositions with keyframed transforms.
+
+A composition is plain JSON (it is also the project file and the preset format):
+
+    {"version": 1, "name": str, "width": int, "height": int, "fps": float, "duration": float,
+     "background": "#rrggbb" | null, "layers": [layer, ...]}            # layers drawn first to last (bottom to top)
+
+    layer = {"id", "name", "type": "text" | "shape" | "image", "start", "end", "hidden",
+             "text": {...} | "shape": {...} | "image": {"asset_id"},
+             "transform": {"x", "y", "scale_x", "scale_y", "rotation", "opacity", "anchor_x", "anchor_y",
+                           "skew_x", "blur", "reveal"},
+             "reveal_dir": "left" | "right" | "up" | "down" | "center",
+             "keys": {prop: [{"t": seconds, "v": value, "ease": EASE, "bez": [x1, y1, x2, y2]?}, ...]}}
+
+Animatable props: the transform values, shape "w"/"h", and "color" (shape fill or text colour). A key's ease shapes
+the move from that key to the next one. The desktop preview (desktop/src/pages/motion/model.ts) uses the same maths,
+so what you see while editing is what gets exported. Text is drawn by the HarfBuzz/FreeType renderer, so Bangla
+conjuncts stay correct whatever the animation does."""
+from __future__ import annotations
+
+import copy
+import logging
+import math
+import shutil
+import uuid
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+from sx_engine.gpu import workload
+from sx_engine.media import ff
+from sx_engine.typography import render as tr
+from sx_engine.typography.fonts import fonts
+
+log = logging.getLogger(__name__)
+
+EASES = ("linear", "in", "out", "in_out", "hold", "bezier")
+TRANSFORM = {"x": 960.0, "y": 540.0, "scale_x": 1.0, "scale_y": 1.0, "rotation": 0.0, "opacity": 1.0,
+             "anchor_x": 0.5, "anchor_y": 0.5, "skew_x": 0.0, "blur": 0.0, "reveal": 1.0}
+ANIMATABLE = set(TRANSFORM) - {"anchor_x", "anchor_y"} | {"w", "h", "color"}
+TEXT = {"text": "Text", "font_id": None, "size": 96.0, "color": "#FFFFFF", "stroke_width": 0.0, "stroke_color": "#000000",
+        "shadow_opacity": 0.0, "shadow_blur": 8.0, "shadow_dx": 0.0, "shadow_dy": 4.0, "letter_spacing": 0.0,
+        "line_spacing": 1.2, "align": "center", "max_width": 0.0}
+SHAPE = {"kind": "rect", "w": 400.0, "h": 120.0, "radius": 0.0, "color": "#7C3AED", "stroke_width": 0.0,
+         "stroke_color": "#FFFFFF"}
+SHAPES = ("rect", "ellipse", "triangle")
+REVEALS = ("left", "right", "up", "down", "center")
+LIMITS = {"layers": 60, "keys": 200, "duration": 120.0, "side": 4096}
+FORMATS = {"prores": ".mov", "webm": ".webm", "mp4": ".mp4", "gif": ".gif", "png": "", "json": ".json"}
+
+
+# ---------------- easing ----------------
+def _clamp(x: float, a: float = 0.0, b: float = 1.0) -> float:
+    return a if x < a else b if x > b else x
+
+
+def bezier(x1: float, y1: float, x2: float, y2: float, x: float) -> float:
+    """CSS cubic-bezier(x1, y1, x2, y2) at progress x (0..1)."""
+    x = _clamp(x)
+    x1, x2 = _clamp(x1), _clamp(x2)
+
+    def bx(s: float) -> float:
+        return 3 * x1 * s * (1 - s) ** 2 + 3 * x2 * s * s * (1 - s) + s ** 3
+
+    lo, hi = 0.0, 1.0
+    for _ in range(40):  # bisection: monotonic in s because x1, x2 are within 0..1
+        mid = (lo + hi) / 2
+        if bx(mid) < x:
+            lo = mid
+        else:
+            hi = mid
+    s = (lo + hi) / 2
+    return 3 * y1 * s * (1 - s) ** 2 + 3 * y2 * s * s * (1 - s) + s ** 3
+
+
+def ease(kind: str, x: float, bez: list[float] | None = None) -> float:
+    x = _clamp(x)
+    if kind == "linear":
+        return x
+    if kind == "in":
+        return x ** 3
+    if kind == "out":
+        return 1 - (1 - x) ** 3
+    if kind == "in_out":
+        return 4 * x ** 3 if x < 0.5 else 1 - (-2 * x + 2) ** 3 / 2
+    if kind == "hold":
+        return 0.0 if x < 1 else 1.0
+    if kind == "bezier" and bez and len(bez) == 4:
+        return bezier(*bez, x)
+    return x
+
+
+def _rgb(c: str) -> tuple[int, int, int]:
+    return tr._rgba(c)[:3]
+
+
+def _hex(r: float, g: float, b: float) -> str:
+    return "#%02X%02X%02X" % tuple(round(_clamp(v, 0, 255)) for v in (r, g, b))
+
+
+def mix_color(a: str, b: str, u: float) -> str:
+    ra, rb = _rgb(a), _rgb(b)
+    return _hex(*(ra[i] + (rb[i] - ra[i]) * u for i in range(3)))
+
+
+def _segment(keys: list[dict], t: float) -> tuple[dict, dict, float]:
+    """The two keys around t and the eased progress between them (0 before the first key, 1 after the last)."""
+    if t <= keys[0]["t"]:
+        return keys[0], keys[0], 0.0
+    if t >= keys[-1]["t"]:
+        return keys[-1], keys[-1], 1.0
+    for a, b in zip(keys, keys[1:]):
+        if a["t"] <= t < b["t"]:
+            x = (t - a["t"]) / max(b["t"] - a["t"], 1e-9)
+            return a, b, ease(a.get("ease", "linear"), x, a.get("bez"))
+    return keys[-1], keys[-1], 1.0
+
+
+def value_at(layer: dict, prop: str, t: float):
+    keys = layer.get("keys", {}).get(prop)
+    if not keys:
+        return base_value(layer, prop)
+    a, b, u = _segment(keys, t)
+    if prop == "color":
+        return a["v"] if a is b else mix_color(a["v"], b["v"], u)
+    return a["v"] + (b["v"] - a["v"]) * u
+
+
+def base_value(layer: dict, prop: str):
+    if prop in TRANSFORM:
+        return layer["transform"][prop]
+    if prop in ("w", "h"):
+        return layer["shape"][prop]
+    if prop == "color":
+        return (layer.get("shape") or layer.get("text"))["color"]
+    raise KeyError(prop)
+
+
+# ---------------- validation ----------------
+def _num(v, default: float, lo: float, hi: float) -> float:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    return default if math.isnan(f) else _clamp(f, lo, hi)
+
+
+def _color(v, default: str) -> str:
+    try:
+        return _hex(*_rgb(str(v)))
+    except ValueError:
+        return default
+
+
+PROP_RANGE = {"x": (-20000, 20000), "y": (-20000, 20000), "scale_x": (-20, 20), "scale_y": (-20, 20),
+              "rotation": (-36000, 36000), "opacity": (0, 1), "anchor_x": (-5, 5), "anchor_y": (-5, 5),
+              "skew_x": (-80, 80), "blur": (0, 400), "reveal": (0, 1), "w": (0, 8192), "h": (0, 8192)}
+
+
+def _clean_layer(d: dict, comp_dur: float) -> dict:
+    kind = d.get("type")
+    if kind not in ("text", "shape", "image"):
+        raise ValueError(f"Unknown layer type: {kind}")
+    lay = {"id": str(d.get("id") or uuid.uuid4().hex[:10])[:40], "name": str(d.get("name") or kind.title())[:80],
+           "type": kind, "hidden": bool(d.get("hidden", False)),
+           "start": _num(d.get("start"), 0.0, 0, comp_dur), "end": _num(d.get("end"), comp_dur, 0, comp_dur)}
+    if lay["end"] <= lay["start"]:
+        lay["end"] = min(comp_dur, lay["start"] + 0.1)
+    tf = d.get("transform") or {}
+    lay["transform"] = {k: _num(tf.get(k), v, *PROP_RANGE[k]) for k, v in TRANSFORM.items()}
+    lay["reveal_dir"] = d.get("reveal_dir") if d.get("reveal_dir") in REVEALS else "left"
+    if kind == "text":
+        src = {**TEXT, **(d.get("text") or {})}
+        t = {"text": str(src["text"])[:600], "font_id": src.get("font_id") or None,
+             "size": _num(src["size"], 96, 4, 1000), "color": _color(src["color"], "#FFFFFF"),
+             "stroke_width": _num(src["stroke_width"], 0, 0, 80), "stroke_color": _color(src["stroke_color"], "#000000"),
+             "shadow_opacity": _num(src["shadow_opacity"], 0, 0, 1), "shadow_blur": _num(src["shadow_blur"], 8, 0, 200),
+             "shadow_dx": _num(src["shadow_dx"], 0, -200, 200), "shadow_dy": _num(src["shadow_dy"], 4, -200, 200),
+             "letter_spacing": _num(src["letter_spacing"], 0, -50, 400), "line_spacing": _num(src["line_spacing"], 1.2, 0.6, 4),
+             "align": src["align"] if src["align"] in ("left", "center", "right") else "center",
+             "max_width": _num(src["max_width"], 0, 0, 8192)}
+        if not t["font_id"] or fonts.get(t["font_id"]) is None:
+            f = fonts.default_bengali()
+            t["font_id"] = f.id if f else None
+        lay["text"] = t
+    elif kind == "shape":
+        src = {**SHAPE, **(d.get("shape") or {})}
+        lay["shape"] = {"kind": src["kind"] if src["kind"] in SHAPES else "rect", "w": _num(src["w"], 400, 0, 8192),
+                        "h": _num(src["h"], 120, 0, 8192), "radius": _num(src["radius"], 0, 0, 4096),
+                        "color": _color(src["color"], "#7C3AED"), "stroke_width": _num(src["stroke_width"], 0, 0, 400),
+                        "stroke_color": _color(src["stroke_color"], "#FFFFFF"), "fill": bool(src.get("fill", True))}
+    else:
+        lay["image"] = {"asset_id": str((d.get("image") or {}).get("asset_id") or "")[:36]}
+    keys = {}
+    for prop, ks in (d.get("keys") or {}).items():
+        if prop not in ANIMATABLE or not isinstance(ks, list) or not ks:
+            continue
+        if prop in ("w", "h") and kind != "shape":
+            continue
+        if prop == "color" and kind == "image":
+            continue
+        out = []
+        for k in ks[:LIMITS["keys"]]:
+            e = k.get("ease") if k.get("ease") in EASES else "linear"
+            v = _color(k.get("v"), base_value(lay, "color")) if prop == "color" else _num(k.get("v"), base_value(lay, prop), *PROP_RANGE[prop])
+            item = {"t": _num(k.get("t"), 0, 0, comp_dur), "v": v, "ease": e}
+            if e == "bezier":
+                b = k.get("bez") or [0.25, 0.1, 0.25, 1]
+                item["bez"] = [_num(b[0], 0.25, 0, 1), _num(b[1], 0.1, -2, 3), _num(b[2], 0.25, 0, 1), _num(b[3], 1, -2, 3)]
+            out.append(item)
+        out.sort(key=lambda k: k["t"])
+        dedup = []
+        for k in out:  # one key per moment
+            if dedup and abs(dedup[-1]["t"] - k["t"]) < 1e-4:
+                dedup[-1] = k
+            else:
+                dedup.append(k)
+        keys[prop] = dedup
+    lay["keys"] = keys
+    return lay
+
+
+def clean(d: dict) -> dict:
+    """A safe, complete composition from user JSON (unknown fields dropped, numbers clamped)."""
+    if not isinstance(d, dict):
+        raise ValueError("Not a motion graphics composition")
+    W = int(_num(d.get("width"), 1920, 16, LIMITS["side"])) // 2 * 2
+    H = int(_num(d.get("height"), 1080, 16, LIMITS["side"])) // 2 * 2
+    dur = _num(d.get("duration"), 5.0, 0.2, LIMITS["duration"])
+    bg = d.get("background")
+    comp = {"version": 1, "name": str(d.get("name") or "Untitled graphic")[:120], "width": W, "height": H,
+            "fps": _num(d.get("fps"), 30, 1, 120), "duration": dur,
+            "background": _color(bg, "#000000") if bg else None, "layers": []}
+    layers = d.get("layers") or []
+    if len(layers) > LIMITS["layers"]:
+        raise ValueError(f"At most {LIMITS['layers']} layers")
+    seen = set()
+    for raw in layers:
+        lay = _clean_layer(raw or {}, dur)
+        while lay["id"] in seen:
+            lay["id"] = uuid.uuid4().hex[:10]
+        seen.add(lay["id"])
+        comp["layers"].append(lay)
+    return comp
+
+
+def render_scale(layer: dict) -> float:
+    """Text is drawn this many times larger when it is scaled up, so zooms stay sharp (same rule in the preview)."""
+    vals = [abs(layer["transform"]["scale_x"]), abs(layer["transform"]["scale_y"])]
+    for p in ("scale_x", "scale_y"):
+        vals += [abs(k["v"]) for k in layer["keys"].get(p, [])]
+    return _clamp(math.ceil(max(vals) * 4) / 4, 1.0, 3.0)
+
+
+# ---------------- drawing one layer ----------------
+def _image_path(asset_id: str) -> Path:
+    from sx_engine.captions import store
+    p, info, a = store._source(asset_id)
+    if info.get("kind") != "image":
+        raise ValueError("An image layer needs an image (PNG, JPG…) from Assets.")
+    return p
+
+
+def text_image(layer: dict, color: str | None = None) -> tuple[Image.Image, float, int]:
+    """The text layer's picture at render_scale, its scale and the number of characters the font cannot draw."""
+    t, k = layer["text"], render_scale(layer)
+    if not t["font_id"]:
+        raise ValueError("No font for this text")
+    st = tr.TextStyle(size=t["size"] * k, color=color or t["color"], stroke_width=t["stroke_width"] * k,
+                      stroke_color=t["stroke_color"], shadow_opacity=t["shadow_opacity"], shadow_blur=t["shadow_blur"] * k,
+                      shadow_dx=t["shadow_dx"] * k, shadow_dy=t["shadow_dy"] * k, letter_spacing=t["letter_spacing"] * k,
+                      line_spacing=t["line_spacing"], align=t["align"], max_width=(t["max_width"] * k) or None,
+                      padding=4 * k)
+    img, stats = tr.render(t["text"] or " ", t["font_id"], st)
+    return img, k, int(stats.get("notdef", 0))
+
+
+def shape_image(layer: dict, w: float, h: float, color: str) -> Image.Image:
+    s = layer["shape"]
+    W, H = max(1, math.ceil(w)), max(1, math.ceil(h))
+    ss = 3  # drawn 3x larger then reduced: smooth edges
+    im = Image.new("RGBA", (W * ss, H * ss), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    sw = s["stroke_width"] * ss
+    fill = tr._rgba(color) if s.get("fill", True) else None
+    line = tr._rgba(s["stroke_color"]) if sw > 0 else None
+    box = [0, 0, W * ss - 1, H * ss - 1]  # Pillow draws outlines inside the box: the stroke covers 0..sw from the edge
+    if s["kind"] == "ellipse":
+        d.ellipse(box, fill=fill, outline=line, width=round(sw))
+    elif s["kind"] == "triangle":  # pointing right (an arrow head); lines are centred on the path, so inset it
+        i = sw / 2
+        pts = [(i, i), (W * ss - 1 - i, (H * ss - 1) / 2), (i, H * ss - 1 - i)]
+        d.polygon(pts, fill=fill)
+        if line:
+            d.line(pts + [pts[0]], fill=line, width=round(sw), joint="curve")
+    else:
+        r = min(s["radius"] * ss, box[2] / 2, box[3] / 2)
+        d.rounded_rectangle(box, radius=max(0, r), fill=fill, outline=line, width=round(sw))
+    return im.resize((W, H), Image.LANCZOS)
+
+
+def _reveal(img: Image.Image, r: float, direction: str) -> Image.Image:
+    if r >= 0.9999:
+        return img
+    W, H = img.size
+    m = Image.new("L", img.size, 0)
+    d = ImageDraw.Draw(m)
+    if r > 0:
+        if direction == "left":
+            d.rectangle([0, 0, W * r - 1, H], fill=255)
+        elif direction == "right":
+            d.rectangle([W * (1 - r), 0, W, H], fill=255)
+        elif direction == "up":
+            d.rectangle([0, H * (1 - r), W, H], fill=255)
+        elif direction == "down":
+            d.rectangle([0, 0, W, H * r - 1], fill=255)
+        else:
+            d.rectangle([W * (1 - r) / 2, 0, W * (1 + r) / 2 - 1, H], fill=255)
+    out = img.copy()
+    out.putalpha(Image.fromarray((np.asarray(img.getchannel("A"), np.uint16) * np.asarray(m, np.uint16) // 255).astype(np.uint8)))
+    return out
+
+
+class Compositor:
+    """Draws frames of one composition. Layer pictures are kept between frames."""
+
+    def __init__(self, comp: dict, background: str | None = None):
+        self.c = comp
+        self.bg = background if background is not None else comp.get("background")
+        self._text: dict[tuple, tuple[Image.Image, float]] = {}
+        self._images: dict[str, Image.Image] = {}
+        self.missing = 0
+
+    def _text_img(self, layer: dict, color: str) -> tuple[Image.Image, float]:
+        key = (layer["id"], color)
+        if key not in self._text:
+            img, k, miss = text_image(layer, color)
+            self.missing = max(self.missing, miss)
+            if len(self._text) > 64:
+                self._text.clear()
+            self._text[key] = (img, k)
+        return self._text[key]
+
+    def layer_picture(self, layer: dict, t: float) -> tuple[Image.Image, float]:
+        """The layer's own picture at time t (before moving/turning it) and the scale it was drawn at."""
+        if layer["type"] == "shape":
+            return shape_image(layer, value_at(layer, "w", t), value_at(layer, "h", t), value_at(layer, "color", t)), 1.0
+        if layer["type"] == "image":
+            aid = layer["image"]["asset_id"]
+            if aid not in self._images:
+                im = Image.open(_image_path(aid))
+                im.load()
+                im = im.convert("RGBA")
+                if max(im.size) > LIMITS["side"]:
+                    im.thumbnail((LIMITS["side"], LIMITS["side"]))
+                self._images[aid] = im
+            return self._images[aid], 1.0
+        keys = layer["keys"].get("color")
+        if not keys:
+            return self._text_img(layer, layer["text"]["color"])
+        a, b, u = _segment(keys, t)  # colour animation: the two key colours blended (same shapes, so exact)
+        ia, k = self._text_img(layer, a["v"])
+        if a is b or u <= 0:
+            return ia, k
+        ib, _ = self._text_img(layer, b["v"])
+        return (ib if u >= 1 else Image.blend(ia, ib, u)), k
+
+    def frame(self, t: float, scale: float = 1.0) -> Image.Image:
+        W, H = round(self.c["width"] * scale), round(self.c["height"] * scale)
+        canvas = Image.new("RGBA", (W, H), tr._rgba(self.bg) if self.bg else (0, 0, 0, 0))
+        for lay in self.c["layers"]:
+            if lay["hidden"] or not (lay["start"] <= t < lay["end"]):
+                continue
+            op = value_at(lay, "opacity", t)
+            sx, sy = value_at(lay, "scale_x", t), value_at(lay, "scale_y", t)
+            rv = value_at(lay, "reveal", t)
+            if op <= 0.001 or abs(sx) < 1e-4 or abs(sy) < 1e-4 or rv <= 0:
+                continue
+            pic, k = self.layer_picture(lay, t)
+            pic = _reveal(pic, rv, lay["reveal_dir"])
+            self._place(canvas, pic, k, lay, t, sx, sy, op, scale)
+        return canvas
+
+    def _place(self, canvas: Image.Image, pic: Image.Image, k: float, lay: dict, t: float, sx: float, sy: float,
+               op: float, scale: float) -> None:
+        tf = lay["transform"]
+        x, y = value_at(lay, "x", t) * scale, value_at(lay, "y", t) * scale
+        rot = math.radians(value_at(lay, "rotation", t))
+        skew = math.tan(math.radians(value_at(lay, "skew_x", t)))
+        blur = value_at(lay, "blur", t) * scale
+        w, h = pic.size
+        ax, ay = tf["anchor_x"] * w, tf["anchor_y"] * h
+        a, b = sx * scale / k, sy * scale / k  # picture pixels -> canvas pixels
+        c, s = math.cos(rot), math.sin(rot)
+        # canvas = T(x,y) · R · Skew · S · (p - anchor)
+        m00, m01 = c * a, (c * skew - s) * b
+        m10, m11 = s * a, (s * skew + c) * b
+        tx, ty = x - (m00 * ax + m01 * ay), y - (m10 * ax + m11 * ay)
+        pts = [(m00 * px + m01 * py + tx, m10 * px + m11 * py + ty) for px, py in ((0, 0), (w, 0), (0, h), (w, h))]
+        pad = math.ceil(blur * 3) + 2
+        x0 = max(0, math.floor(min(p[0] for p in pts)) - pad)
+        y0 = max(0, math.floor(min(p[1] for p in pts)) - pad)
+        x1 = min(canvas.width, math.ceil(max(p[0] for p in pts)) + pad)
+        y1 = min(canvas.height, math.ceil(max(p[1] for p in pts)) + pad)
+        if x1 <= x0 or y1 <= y0:
+            return
+        det = m00 * m11 - m01 * m10
+        if abs(det) < 1e-9:
+            return
+        i00, i01, i10, i11 = m11 / det, -m01 / det, -m10 / det, m00 / det
+        # output pixel (u,v) in the box -> canvas (u+x0, v+y0) -> picture (Pillow samples at pixel centres)
+        cx, cy = x0 - tx, y0 - ty
+        data = (i00, i01, i00 * cx + i01 * cy, i10, i11, i10 * cx + i11 * cy)
+        src = pic.convert("RGBa")  # premultiplied: no dark fringes at soft edges
+        f = max(abs(a), abs(b))
+        if f < 0.5 and min(w, h) > 4:  # shrinking a lot: shrink smoothly first (no sparkle), then place
+            src = src.resize((max(1, round(w * f * 2)), max(1, round(h * f * 2))), Image.BOX)
+            rx, ry = src.width / w, src.height / h
+            data = (data[0] * rx, data[1] * rx, data[2] * rx, data[3] * ry, data[4] * ry, data[5] * ry)
+        out = src.transform((x1 - x0, y1 - y0), Image.AFFINE, data, resample=Image.BICUBIC).convert("RGBA")
+        if blur > 0.05:
+            out = out.filter(ImageFilter.GaussianBlur(blur))
+        if op < 0.999:
+            out.putalpha(out.getchannel("A").point(lambda v: round(v * op)))
+        canvas.alpha_composite(out, (x0, y0))
+
+
+def frame_png(comp: dict, t: float, width: int | None = None) -> tuple[bytes, int]:
+    import io
+    c = Compositor(comp)
+    scale = min(1.0, (width or comp["width"]) / comp["width"])
+    im = c.frame(t, scale)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", compress_level=1)
+    return buf.getvalue(), c.missing
+
+
+def layer_png(comp: dict, layer_id: str, color: str | None = None) -> tuple[bytes, float, int]:
+    """A text or image layer's own picture (for the live preview, which places it with the same maths)."""
+    import io
+    lay = next((x for x in comp["layers"] if x["id"] == layer_id), None)
+    if lay is None:
+        raise ValueError("No such layer")
+    c = Compositor(comp)
+    if lay["type"] == "text":
+        img, k = c._text_img(lay, color or lay["text"]["color"])
+    elif lay["type"] == "image":
+        img, k = c.layer_picture(lay, 0)
+    else:
+        raise ValueError("Shapes are drawn by the preview itself")
+    buf = io.BytesIO()
+    img.save(buf, "PNG", compress_level=1)
+    return buf.getvalue(), k, c.missing
+
+
+# ---------------- export ----------------
+def _draw_range(comp: dict, bg: str | None, fps: float, first: int, last: int, work: str) -> int:
+    """Worker process: frames first..last-1 as PNG files. Returns characters the font could not draw."""
+    c = Compositor(comp, bg)
+    for i in range(first, last):
+        c.frame(i / fps).save(Path(work) / f"f{i:06d}.png", compress_level=1)
+    return c.missing
+
+
+def draw_frames(comp: dict, fps: float, work: Path, progress: Callable[[float], None],
+                cancelled: Callable[[], bool] | None, bg: str | None = None) -> tuple[int, int]:
+    work.mkdir(parents=True, exist_ok=True)
+    n = max(1, round(comp["duration"] * fps))
+    workers = max(1, min(8, workload.profile()["threads"]))
+    size = max(4, n // (workers * 4))
+    ranges = [(i, min(n, i + size)) for i in range(0, n, size)]
+    missing, done = 0, 0
+    try:
+        with ProcessPoolExecutor(workers) as ex:
+            futs = [ex.submit(_draw_range, comp, bg, fps, a, b, str(work)) for a, b in ranges]
+            for f in as_completed(futs):
+                if cancelled and cancelled():
+                    for g in futs:
+                        g.cancel()
+                    raise ff.FFmpegError("cancelled")
+                missing = max(missing, f.result())
+                done += 1
+                progress(done / len(ranges))
+    except ff.FFmpegError:
+        raise
+    except Exception as e:  # no worker processes here: draw in this one
+        log.warning("drawing frames in processes failed (%s); drawing here", e)
+        for k, (a, b) in enumerate(ranges):
+            missing = max(missing, _draw_range(comp, bg, fps, a, b, str(work)))
+            progress((k + 1) / len(ranges))
+    return n, missing
+
+
+def export(comp: dict, fmt: str, out: Path, *, fps: float | None = None, video: tuple[Path, dict, float] | None = None,
+           encoding: dict | None = None, on_progress: Callable[[float, str], None] | None = None,
+           cancelled: Callable[[], bool] | None = None) -> dict:
+    """fmt: prores (.mov ProRes 4444 + alpha), webm (VP9 + alpha), png (folder of transparent PNGs), gif, mp4
+    (on the composition's background, or on `video` = (path, info, start seconds)), json (the composition)."""
+    if fmt not in FORMATS:
+        raise ValueError(f"Unknown format: {fmt}")
+    say = on_progress or (lambda *_: None)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if fmt == "json":
+        import json
+        out.write_text(json.dumps(comp, ensure_ascii=False, indent=1), encoding="utf-8")
+        return {"output": str(out), "format": "json"}
+    fps = fps or comp["fps"]
+    work = out.parent / f".sx-motion-{uuid.uuid4().hex[:8]}"
+    opaque_bg = None
+    if fmt == "mp4" and not video:
+        opaque_bg = comp.get("background") or "#000000"
+    try:
+        n, missing = draw_frames(comp, fps, work, lambda x: say(0.75 * x if fmt != "png" else x, "Drawing frames…"),
+                                 cancelled, opaque_bg)
+        seq = ["-framerate", f"{fps:.6g}", "-i", str(work / "f%06d.png")]
+        prog = dict(duration=n / fps, on_progress=lambda x: say(0.75 + 0.25 * x, f"Encoding… {round(x * 100)}%"),
+                    cancelled=cancelled, timeout=6 * 3600)
+        result = {"output": str(out), "format": fmt, "frames": n, "missing_glyphs": missing}
+        if fmt == "png":
+            if out.exists():
+                raise FileExistsError(f"{out} already exists")
+            work.rename(out)
+            return result
+        if fmt == "prores":
+            ff.run([*seq, "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16",
+                    "-vendor", "apl0", str(out)], **prog)
+        elif fmt == "webm":
+            ff.run([*seq, "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "24", "-row-mt", "1",
+                    "-auto-alt-ref", "0", str(out)], **prog)
+        elif fmt == "gif":
+            g = min(fps, 25)
+            ff.run([*seq, "-vf", f"fps={g:.6g},split[a][b];[a]palettegen=reserve_transparent=1:stats_mode=diff[p];"
+                    "[b][p]paletteuse=alpha_threshold=128:dither=sierra2_4a", "-loop", "0", str(out)], **prog)
+        else:
+            enc = encoding or {}
+            vargs = (["-c:v", "h264_nvenc", "-preset", enc.get("preset") or "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0"]
+                     if enc.get("hardware") and enc.get("video_codec") == "h264_nvenc" else
+                     ["-c:v", "libx264", "-preset", "medium", "-crf", "18"])
+            if video:
+                src, info, at = video
+                args = ["-i", str(src), "-itsoffset", f"{at:.3f}", *seq, "-filter_complex",
+                        "[0:v][1:v]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v]", "-map", "[v]",
+                        "-map", "0:a?", "-c:a", "copy", "-movflags", "+faststart"]
+                prog["duration"] = float(info.get("duration") or n / fps)
+                result["video"] = str(src)
+            else:
+                args = [*seq, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+            try:
+                ff.run([*args, *vargs, str(out)], **prog)
+            except ff.FFmpegError as e:
+                if str(e) == "cancelled" or vargs[1] == "libx264":
+                    raise
+                log.warning("NVENC failed (%s); using libx264", e)
+                ff.run([*args, "-c:v", "libx264", "-preset", "medium", "-crf", "18", str(out)], **prog)
+        return result
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def fresh_ids(comp: dict) -> dict:
+    """A copy with new layer ids (duplicating a preset or a composition)."""
+    c = copy.deepcopy(comp)
+    for lay in c["layers"]:
+        lay["id"] = uuid.uuid4().hex[:10]
+    return c

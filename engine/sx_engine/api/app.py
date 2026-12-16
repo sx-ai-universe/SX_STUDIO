@@ -24,6 +24,8 @@ from sx_engine.captions import cues as cap_cues
 from sx_engine.captions import store as captions
 from sx_engine.edit import audio_clean, auto_cut, silence_cut
 from sx_engine.motion import graphics as motion_gfx
+from sx_engine.motion import comp as mg_comp_mod
+from sx_engine.motion import presets as mg_presets
 from sx_engine.templates import store as templates
 from sx_engine.media import derive as media_derive
 from sx_engine.media.library import cache_of
@@ -242,6 +244,35 @@ class MotionExport(BaseModel):
 class MotionBurn(BaseModel):
     graphic: dict
     asset_id: str = Field(max_length=36)
+    at: float = Field(0, ge=0)
+
+
+class MgComp(BaseModel):
+    comp: dict
+
+
+class MgPreset(BaseModel):
+    name: str = Field(max_length=120)
+    category: str = Field("custom", max_length=30)
+    comp: dict
+
+
+class MgLayerImage(BaseModel):
+    comp: dict
+    layer_id: str = Field(max_length=40)
+    color: str | None = Field(None, max_length=9)
+
+
+class MgFrame(BaseModel):
+    comp: dict
+    t: float = Field(0, ge=0)
+    width: int = Field(960, ge=32, le=4096)
+
+
+class MgExport(BaseModel):
+    comp: dict
+    format: Literal["prores", "webm", "mp4", "gif", "png", "json"] = "prores"
+    asset_id: str | None = Field(None, max_length=36)   # mp4 only: lay the graphic on this video
     at: float = Field(0, ge=0)
 
 
@@ -781,6 +812,85 @@ def create_app() -> FastAPI:
                 return motion_gfx.export_alpha(g, W, H, body.fps, body.format, out,
                                                on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled)
             return jobs.submit("motion-export", f"Export {motion_gfx.KINDS[g.kind]}", run, target=f"motion:{out.name}").to_dict()
+        return _cap_errors(go)
+
+    # ---------------- Motion Graphics Studio (layers + keyframes) ----------------
+    @app.get("/mg/catalog", dependencies=auth)
+    def mg_catalog() -> dict:
+        return _cap_errors(lambda: {"categories": [{"id": c, "name": n, "phase": ph} for c, n, ph in mg_presets.CATEGORIES],
+                                    "presets": mg_presets.builtin() + mg_presets.custom()})
+
+    @app.post("/mg/presets", dependencies=auth)
+    def mg_save_preset(body: MgPreset) -> dict:
+        return _cap_errors(lambda: mg_presets.save_custom(body.name, body.category, body.comp))
+
+    @app.delete("/mg/presets/{pid}", dependencies=auth)
+    def mg_delete_preset(pid: str) -> dict:
+        _cap_errors(lambda: mg_presets.delete_custom(pid))
+        return {"ok": True}
+
+    @app.get("/mg/comps", dependencies=auth)
+    def mg_comps() -> list[dict]:
+        return mg_presets.list_comps()
+
+    @app.get("/mg/comps/{cid}", dependencies=auth)
+    def mg_comp(cid: str) -> dict:
+        return _cap_errors(lambda: {"id": cid, "comp": mg_presets.get_comp(cid)})
+
+    @app.post("/mg/comps", dependencies=auth)
+    def mg_new_comp(body: MgComp) -> dict:
+        return _cap_errors(lambda: mg_presets.save_comp(body.comp))
+
+    @app.put("/mg/comps/{cid}", dependencies=auth)
+    def mg_put_comp(cid: str, body: MgComp) -> dict:
+        return _cap_errors(lambda: mg_presets.save_comp(body.comp, cid))
+
+    @app.delete("/mg/comps/{cid}", dependencies=auth)
+    def mg_delete_comp(cid: str) -> dict:
+        _cap_errors(lambda: mg_presets.delete_comp(cid))
+        return {"ok": True}
+
+    @app.post("/mg/clean", dependencies=auth)
+    def mg_clean(body: MgComp) -> dict:
+        """Checks an imported file; an old Motion Graphics template (a form, not layers) becomes a composition."""
+        def go():
+            d = body.comp
+            if "layers" not in d and "kind" in d:
+                return mg_presets.from_graphic(d)
+            return mg_comp_mod.clean(d.get("comp") if isinstance(d.get("comp"), dict) else d)
+        return _cap_errors(go)
+
+    @app.post("/mg/layer-image", dependencies=auth)
+    def mg_layer_image(body: MgLayerImage) -> Response:
+        png, k, missing = _cap_errors(lambda: mg_comp_mod.layer_png(mg_comp_mod.clean(body.comp), body.layer_id, body.color))
+        return Response(png, media_type="image/png", headers={"X-SX-Scale": str(k), "X-SX-Missing": str(missing),
+                                                              "Cache-Control": "no-store"})
+
+    @app.post("/mg/frame", dependencies=auth)
+    def mg_frame(body: MgFrame) -> Response:
+        png, missing = _cap_errors(lambda: mg_comp_mod.frame_png(mg_comp_mod.clean(body.comp), body.t, body.width))
+        return Response(png, media_type="image/png", headers={"X-SX-Missing": str(missing), "Cache-Control": "no-store"})
+
+    @app.post("/mg/export", dependencies=auth)
+    def mg_export(body: MgExport) -> dict:
+        rec = _recommendation()
+
+        def go():
+            c = mg_comp_mod.clean(body.comp)
+            video = None
+            if body.format == "mp4" and body.asset_id:
+                p, info, a = captions._source(body.asset_id)
+                if info.get("kind") != "video":
+                    raise ValueError("Motion graphics can only be placed on a video.")
+                video = (p, info, body.at)
+            name = "".join(ch for ch in c["name"] if ch.isalnum() or ch in " -_")[:50].strip() or "graphic"
+            suffix = {"png": " - frames", "json": " - project"}.get(body.format, "")
+            out = captions.unique_path(settings.exports_dir, name + suffix, mg_comp_mod.FORMATS[body.format])
+
+            def run(job):
+                return mg_comp_mod.export(c, body.format, out, video=video, encoding=rec["encoding"],
+                                          on_progress=lambda x, m: job.update(x, m), cancelled=lambda: job.cancelled)
+            return jobs.submit("mg-export", f"Export {c['name']}", run, target=f"mg:{out.name}").to_dict()
         return _cap_errors(go)
 
     @app.post("/motion/burn", dependencies=auth)

@@ -80,7 +80,7 @@ export default function App() {
   }, [setNewProjectOpen]);
 
   // Editors that need the whole window: they fill the height and the AI panel steps aside.
-  const full = page === "caption-studio" || page === "srt-editor";
+  const full = page === "caption-studio" || page === "srt-editor" || page === "motion-graphics";
   return (
     <div className="h-full flex">
       <Sidebar />

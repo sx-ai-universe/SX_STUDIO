@@ -1,0 +1,170 @@
+"""Motion Graphics Studio: compositions, keyframes, easing, layer placement, presets and real exports."""
+import io
+import json
+import subprocess
+import time
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from sx_engine.api.app import create_app
+from sx_engine.core.config import settings
+from sx_engine.media import ff
+from sx_engine.motion import comp as C
+from sx_engine.motion import presets as P
+
+H = {"X-SX-Token": "test-token"}
+need_ff = pytest.mark.skipif(not settings.ffmpeg, reason="FFmpeg not installed")
+
+
+def square(**over):
+    """A 64x64 composition with one 20x20 red square in the middle."""
+    lay = {"id": "sq", "type": "shape", "shape": {"kind": "rect", "w": 20, "h": 20, "color": "#FF0000"},
+           "transform": {"x": 32, "y": 32}, **over}
+    return C.clean({"width": 64, "height": 64, "fps": 10, "duration": 1, "layers": [lay]})
+
+
+def alpha(img):
+    return np.asarray(img.getchannel("A"), dtype=np.int64)
+
+
+def test_easing_ends_and_shapes():
+    for e in C.EASES:
+        if e != "hold":
+            assert C.ease(e, 0, [0.25, 0.1, 0.25, 1]) == pytest.approx(0, abs=1e-6)
+            assert C.ease(e, 1, [0.25, 0.1, 0.25, 1]) == pytest.approx(1, abs=1e-6)
+    assert C.ease("in", 0.5) < 0.5 < C.ease("out", 0.5)
+    assert C.ease("in_out", 0.5) == pytest.approx(0.5)
+    assert C.ease("hold", 0.99) == 0 and C.ease("hold", 1) == 1
+    assert C.bezier(0, 0, 1, 1, 0.3) == pytest.approx(0.3, abs=1e-4)          # straight line
+    vals = [C.bezier(0.34, 1.56, 0.64, 1, x / 20) for x in range(21)]
+    assert max(vals) > 1.0                                                     # "back" overshoots, then settles at 1
+
+
+def test_keyframes_interpolate_hold_and_colour():
+    c = square(keys={"x": [{"t": 0, "v": 0, "ease": "linear"}, {"t": 1, "v": 100}],
+                     "opacity": [{"t": 0.2, "v": 0, "ease": "hold"}, {"t": 0.6, "v": 1}],
+                     "color": [{"t": 0, "v": "#000000", "ease": "linear"}, {"t": 1, "v": "#FFFFFF"}]})
+    lay = c["layers"][0]
+    assert C.value_at(lay, "x", -1) == 0 and C.value_at(lay, "x", 0.25) == pytest.approx(25) and C.value_at(lay, "x", 5) == 100
+    assert C.value_at(lay, "opacity", 0.5) == 0 and C.value_at(lay, "opacity", 0.6) == 1
+    assert C.value_at(lay, "color", 0.5) == "#808080"
+    assert C.value_at(lay, "y", 0.5) == 32                                     # not animated: base value
+
+
+def test_clean_clamps_and_drops_unknown():
+    c = C.clean({"width": 99999, "height": 7, "duration": 999, "evil": 1, "layers": [
+        {"type": "shape", "transform": {"opacity": 5, "x": "nan"}, "keys": {"opacity": [{"t": 2, "v": 9}], "hack": [1]}},
+        {"id": "same", "type": "text", "text": {"text": "আমি"}}, {"id": "same", "type": "shape"}]})
+    assert c["width"] == C.LIMITS["side"] and c["height"] == 16 and c["duration"] == C.LIMITS["duration"]
+    assert "evil" not in c and c["layers"][0]["transform"]["opacity"] == 1
+    assert c["layers"][0]["keys"] == {"opacity": [{"t": 2, "v": 1, "ease": "linear"}]}
+    assert len({l["id"] for l in c["layers"]}) == 3                            # ids made unique
+    with pytest.raises(ValueError):
+        C.clean({"layers": [{"type": "video"}]})
+
+
+def test_place_move_rotate_scale_and_reveal():
+    a = alpha(C.Compositor(square()).frame(0))
+    assert a[32, 32] == 255 and a[32, 45] == 0 and a.sum() == pytest.approx(20 * 20 * 255, rel=0.03)
+    moved = alpha(C.Compositor(square(transform={"x": 12, "y": 12})).frame(0))
+    assert moved[12, 12] == 255 and moved[32, 32] == 0
+    big = alpha(C.Compositor(square(transform={"x": 32, "y": 32, "scale_x": 2, "scale_y": 2})).frame(0))
+    assert big.sum() == pytest.approx(40 * 40 * 255, rel=0.03)
+    turned = alpha(C.Compositor(square(transform={"x": 32, "y": 32, "rotation": 45})).frame(0))
+    assert turned.sum() == pytest.approx(20 * 20 * 255, rel=0.05) and turned[32, 32 + 13] > 0  # diamond reaches further
+    half = alpha(C.Compositor(square(transform={"x": 32, "y": 32, "reveal": 0.5}, reveal_dir="left")).frame(0))
+    assert half.sum() == pytest.approx(10 * 20 * 255, rel=0.08) and half[32, 26] == 255 and half[32, 38] == 0
+    faded = alpha(C.Compositor(square(transform={"x": 32, "y": 32, "opacity": 0.5})).frame(0))
+    assert 120 <= faded[32, 32] <= 135
+    off = alpha(C.Compositor(square(transform={"x": -100, "y": 32})).frame(0))
+    assert off.sum() == 0
+    assert alpha(C.Compositor(square(start=0.5)).frame(0.2)).sum() == 0          # before the layer starts
+
+
+def test_every_builtin_preset_is_editable_and_draws_bangla():
+    pre = P.builtin()
+    cats = {p["category"] for p in pre}
+    assert {"titles", "lower_thirds", "callouts", "social"} <= cats
+    for p in pre:
+        c = p["comp"]
+        assert c["layers"] and any(l["keys"] for l in c["layers"]), p["id"]
+        comp = C.Compositor(c)
+        mid = comp.frame(c["duration"] * 0.5, 0.25)
+        assert alpha(mid).sum() > 0, p["id"]
+        assert comp.missing == 0, p["id"]                                     # every Bangla letter has a glyph
+        if c["background"] is None:
+            assert alpha(comp.frame(c["duration"] - 0.001, 0.25)).sum() < alpha(mid).sum(), p["id"]  # animates out
+
+
+def test_text_scaled_up_is_drawn_sharp():
+    c = C.clean({"width": 400, "height": 200, "layers": [{"id": "t", "type": "text", "text": {"text": "বাংলা", "size": 40},
+                 "transform": {"x": 200, "y": 100}, "keys": {"scale_x": [{"t": 0, "v": 1}, {"t": 1, "v": 2.6}]}}]})
+    assert C.render_scale(c["layers"][0]) == 2.75
+    png, k, missing = C.layer_png(c, "t")
+    assert k == 2.75 and missing == 0 and Image.open(io.BytesIO(png)).height > 100
+
+
+def _probe(path):
+    r = subprocess.run([ff._bin("ffprobe"), "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+                        "stream=codec_name,pix_fmt,nb_read_frames,width,height", "-of", "json", str(path)],
+                       capture_output=True, text=True)
+    return json.loads(r.stdout)["streams"][0]
+
+
+@need_ff
+@pytest.mark.parametrize("fmt,codec,pix", [("prores", "prores", "yuva444p12le"), ("webm", "vp9", None),
+                                           ("gif", "gif", None), ("mp4", "h264", "yuv420p")])
+def test_real_exports(tmp_path, fmt, codec, pix):
+    c = square(keys={"x": [{"t": 0, "v": 10}, {"t": 1, "v": 54}]})
+    out = tmp_path / f"g{C.FORMATS[fmt]}"
+    r = C.export(c, fmt, out, encoding={"hardware": False})
+    s = _probe(out)
+    assert r["frames"] == 10 and s["codec_name"] == codec and (s["width"], s["height"]) == (64, 64)
+    if pix:
+        assert s["pix_fmt"] == pix
+    if fmt != "gif":
+        assert int(s["nb_read_frames"]) == 10
+
+
+@need_ff
+def test_png_sequence_and_json(tmp_path):
+    c = square()
+    r = C.export(c, "png", tmp_path / "frames")
+    files = sorted((tmp_path / "frames").glob("*.png"))
+    assert r["frames"] == 10 and len(files) == 10 and Image.open(files[0]).mode == "RGBA"
+    C.export(c, "json", tmp_path / "p.json")
+    assert C.clean(json.loads((tmp_path / "p.json").read_text(encoding="utf-8"))) == c
+
+
+def test_api_catalog_presets_comps_frames_and_export():
+    with TestClient(create_app()) as cl:
+        cat = cl.get("/mg/catalog", headers=H).json()
+        assert len(cat["categories"]) == 12 and len(cat["presets"]) >= 14
+        comp = cat["presets"][0]["comp"]
+        saved = cl.post("/mg/presets", json={"name": "আমার টাইটেল", "category": "titles", "comp": comp}, headers=H).json()
+        assert any(p["id"] == saved["id"] for p in cl.get("/mg/catalog", headers=H).json()["presets"])
+        assert cl.delete(f"/mg/presets/{saved['id']}", headers=H).status_code == 200
+        assert cl.delete("/mg/presets/title-pop", headers=H).status_code == 422          # built-ins stay
+        cid = cl.post("/mg/comps", json={"comp": comp}, headers=H).json()["id"]
+        assert cl.get(f"/mg/comps/{cid}", headers=H).json()["comp"]["name"] == comp["name"]
+        assert any(x["id"] == cid for x in cl.get("/mg/comps", headers=H).json())
+        cl.delete(f"/mg/comps/{cid}", headers=H)
+        assert cl.get("/mg/comps/../../x", headers=H).status_code in (404, 422)
+        old = cl.post("/mg/clean", json={"comp": {"kind": "lower_third", "title": "সাকিব", "subtitle": "SX"}}, headers=H).json()
+        assert old["layers"] and any(l.get("text", {}).get("text") == "সাকিব" for l in old["layers"])
+        f = cl.post("/mg/frame", json={"comp": comp, "t": 1.5, "width": 480}, headers=H)
+        assert f.status_code == 200 and Image.open(io.BytesIO(f.content)).width == 480
+        tid = next(l["id"] for l in comp["layers"] if l["type"] == "text")
+        li = cl.post("/mg/layer-image", json={"comp": comp, "layer_id": tid}, headers=H)
+        assert li.status_code == 200 and float(li.headers["X-SX-Scale"]) >= 1
+        if settings.ffmpeg:
+            job = cl.post("/mg/export", json={"comp": {**square(), "name": "টেস্ট"}, "format": "webm"}, headers=H).json()
+            for _ in range(200):
+                j = cl.get(f"/jobs/{job['id']}", headers=H).json()
+                if j["status"] in ("done", "failed"):
+                    break
+                time.sleep(0.1)
+            assert j["status"] == "done", j

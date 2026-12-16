@@ -1,0 +1,426 @@
+import { ArrowLeft, ChevronDown, ChevronUp, Circle, Copy, Diamond, Download, Eye, EyeOff, Image as ImageIcon, Pause, Play,
+  Redo2, Repeat, Save, ScanEye, SkipBack, SkipForward, Square, StepBack, StepForward, Trash2, Triangle, Type, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GhostButton, PrimaryButton } from "../../components/ui";
+import { useEngineData } from "../../hooks/useEngineData";
+import { Engine, mgFrame, type MgComp, type MgEase, type MgLayer } from "../../services/engine";
+import { useApp } from "../../stores/app";
+import { ExportDialog } from "./ExportDialog";
+import { drawFrame, EASES, fmtTime, inside, keyAt, keyTimes, layerCorners, moveKeys, newId, num, removeKeysAt, setValue,
+  toggleKey, valueAt, type Prop } from "./model";
+import { usePictures } from "./pictures";
+import { Timeline } from "./Timeline";
+
+const SIZES: [string, number, number][] = [["1920×1080 · 16:9", 1920, 1080], ["1080×1920 · 9:16 Reels", 1080, 1920],
+  ["1080×1080 · 1:1", 1080, 1080], ["1080×1350 · 4:5", 1080, 1350], ["3840×2160 · 4K", 3840, 2160]];
+const FPS = [24, 25, 30, 50, 60];
+const CATS: [string, string][] = [["titles", "Animated Titles"], ["lower_thirds", "Lower Thirds"], ["callouts", "Callouts & Annotations"],
+  ["social", "Social Media Graphics"], ["custom", "My presets"]];
+const inp = "bg-black/25 border border-line rounded-lg px-2 h-8 outline-none text-sm min-w-0";
+
+export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | null; onBack: () => void }) {
+  const { notify } = useApp();
+  const [comp, setCompState] = useState<MgComp>(initial);
+  const [compId, setCompId] = useState<string | null>(id);
+  const [dirty, setDirty] = useState(false);
+  const [sel, setSel] = useState<string | null>(initial.layers.at(-1)?.id ?? null);
+  const [t, setT] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [loop, setLoop] = useState(true);
+  const [exact, setExact] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [presetOpen, setPresetOpen] = useState(false);
+  const compRef = useRef(comp); compRef.current = comp;
+  const undo = useRef<MgComp[]>([]), redo = useRef<MgComp[]>([]), lastMerge = useRef<{ key: string; at: number } | null>(null);
+  const { pics, version, missing, error: picError } = usePictures(comp);
+  const { data: fontData } = useEngineData(Engine.fonts, []);
+  const { data: assets } = useEngineData(() => Engine.assets(), []);
+  const fonts = useMemo(() => (fontData?.fonts ?? []).filter((f) => f.valid).sort((a, b) =>
+    Number(b.bengali_shaping && b.bengali_coverage >= 0.9) - Number(a.bengali_shaping && a.bengali_coverage >= 0.9) || a.family.localeCompare(b.family)), [fontData]);
+  const images = (assets ?? []).filter((a) => a.kind === "image" && a.status === "ok");
+  const err = useCallback((e: unknown) => notify(e instanceof Error ? e.message : String(e), "error"), [notify]);
+
+  /** Every change goes through here: undo history (typing into one field counts as one step). */
+  const change = useCallback((next: MgComp, merge?: string) => {
+    const now = Date.now(), m = lastMerge.current;
+    if (!(merge && m && m.key === merge && now - m.at < 1200)) {
+      undo.current.push(compRef.current);
+      if (undo.current.length > 150) undo.current.shift();
+      redo.current = [];
+    }
+    lastMerge.current = merge ? { key: merge, at: now } : null;
+    compRef.current = next;
+    setCompState(next); setDirty(true);
+  }, []);
+  const updateLayer = useCallback((lid: string, fn: (l: MgLayer) => MgLayer, merge?: string) =>
+    change({ ...compRef.current, layers: compRef.current.layers.map((l) => (l.id === lid ? fn(l) : l)) }, merge), [change]);
+  const doUndo = () => { const p = undo.current.pop(); if (p) { redo.current.push(compRef.current); setCompState(p); setDirty(true); } };
+  const doRedo = () => { const n = redo.current.pop(); if (n) { undo.current.push(compRef.current); setCompState(n); setDirty(true); } };
+
+  const layer = comp.layers.find((l) => l.id === sel) ?? null;
+  const dt = 1 / comp.fps;
+  const seek = useCallback((x: number) => setT(Math.min(Math.max(0, Math.round(x * comp.fps) / comp.fps), comp.duration)), [comp.fps, comp.duration]);
+
+  // ---------------- playback ----------------
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0, last = performance.now();
+    const tick = (now: number) => {
+      const d = (now - last) / 1000; last = now;
+      setT((x) => {
+        let n = x + d;
+        if (n >= compRef.current.duration) { if (loop) n = n % compRef.current.duration; else { setPlaying(false); return compRef.current.duration; } }
+        return n;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, loop]);
+
+  // ---------------- canvas ----------------
+  const wrap = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null);
+  const [box, setBox] = useState({ w: 800, h: 450 });
+  useEffect(() => {
+    const ro = new ResizeObserver(([e]) => setBox({ w: e.contentRect.width, h: e.contentRect.height }));
+    if (wrap.current) ro.observe(wrap.current);
+    return () => ro.disconnect();
+  }, []);
+  const fit = Math.max(0.05, Math.min(box.w / comp.width, box.h / comp.height));
+  const dpr = window.devicePixelRatio || 1;
+  useEffect(() => {
+    const c = cv.current; if (!c) return;
+    const W = Math.round(comp.width * fit * dpr), H = Math.round(comp.height * fit * dpr);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const ctx = c.getContext("2d")!;
+    drawFrame(ctx, comp, Math.min(t, comp.duration - 1e-4), fit * dpr, pics);
+    if (layer && !playing) {
+      const pts = layerCorners(layer, t, pics);
+      if (pts) {
+        ctx.setTransform(fit * dpr, 0, 0, fit * dpr, 0, 0);
+        ctx.strokeStyle = "#a78bfa"; ctx.lineWidth = 1.5 / fit; ctx.setLineDash([6 / fit, 4 / fit]);
+        ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle = "#a78bfa";
+        ctx.beginPath(); ctx.arc(num(layer, "x", t), num(layer, "y", t), 5 / fit, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }, [comp, t, fit, dpr, pics, version, layer, playing]);
+
+  const drag = useRef<{ id: string; px: number; py: number; x: number; y: number } | null>(null);
+  const toComp = (e: React.PointerEvent) => {
+    const r = cv.current!.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * comp.width, ((e.clientY - r.top) / r.height) * comp.height] as [number, number];
+  };
+  const onDown = (e: React.PointerEvent) => {
+    const p = toComp(e);
+    const hit = [...comp.layers].reverse().find((l) => !l.hidden && l.start <= t && t < l.end && (() => { const c = layerCorners(l, t, pics); return c && inside(p, c); })());
+    if (!hit) { setSel(null); return; }
+    setSel(hit.id);
+    change(compRef.current);  // one undo step for the whole drag
+    drag.current = { id: hit.id, px: p[0], py: p[1], x: num(hit, "x", t), y: num(hit, "y", t) };
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current; if (!d) return;
+    const p = toComp(e);
+    const nx = Math.round(d.x + p[0] - d.px), ny = Math.round(d.y + p[1] - d.py);
+    const next = { ...compRef.current, layers: compRef.current.layers.map((l) => (l.id === d.id ? setValue(setValue(l, "x", t, nx), "y", t, ny) : l)) };
+    compRef.current = next; setCompState(next); setDirty(true);
+  };
+
+  // ---------------- layers ----------------
+  const addLayer = (type: MgLayer["type"], kind?: "rect" | "ellipse" | "triangle") => {
+    const base: MgLayer = { id: newId(), name: type === "text" ? "Text" : type === "image" ? "Image" : kind === "ellipse" ? "Circle" : kind === "triangle" ? "Triangle" : "Box",
+      type, start: 0, end: comp.duration, hidden: false, reveal_dir: "left", keys: {},
+      transform: { x: comp.width / 2, y: comp.height / 2, scale_x: 1, scale_y: 1, rotation: 0, opacity: 1, anchor_x: 0.5, anchor_y: 0.5, skew_x: 0, blur: 0, reveal: 1 } };
+    const font = comp.layers.find((x) => x.text?.font_id)?.text?.font_id ?? fonts.find((f) => f.family === "Noto Sans Bengali" && f.style === "Regular")?.id ?? fonts[0]?.id ?? null;
+    if (type === "text") base.text = { text: "নতুন লেখা", font_id: font, size: 96, color: "#FFFFFF", stroke_width: 0, stroke_color: "#000000",
+      shadow_opacity: 0.4, shadow_blur: 10, shadow_dx: 0, shadow_dy: 4, letter_spacing: 0, line_spacing: 1.2, align: "center", max_width: 0 };
+    if (type === "shape") base.shape = { kind: kind ?? "rect", w: kind === "rect" ? 500 : 240, h: 240, radius: kind === "rect" ? 24 : 0, color: "#7C3AED", fill: true, stroke_width: 0, stroke_color: "#FFFFFF" };
+    if (type === "image") { if (!images.length) { notify("Import a PNG or JPG in Assets first, then add it as an image layer.", "info"); return; } base.image = { asset_id: images[0].id }; }
+    change({ ...comp, layers: [...comp.layers, base] }); setSel(base.id);
+  };
+  const moveLayer = (lid: string, dir: 1 | -1) => {
+    const i = comp.layers.findIndex((l) => l.id === lid), j = i + dir;
+    if (i < 0 || j < 0 || j >= comp.layers.length) return;
+    const ls = [...comp.layers]; [ls[i], ls[j]] = [ls[j], ls[i]];
+    change({ ...comp, layers: ls });
+  };
+  const dupLayer = (l: MgLayer) => { const c = { ...structuredClone(l), id: newId(), name: `${l.name} copy` }; const i = comp.layers.indexOf(l);
+    const ls = [...comp.layers]; ls.splice(i + 1, 0, c); change({ ...comp, layers: ls }); setSel(c.id); };
+  const delLayer = (lid: string) => { change({ ...comp, layers: comp.layers.filter((l) => l.id !== lid) }); setSel(null); };
+
+  // ---------------- save ----------------
+  const save = async () => {
+    try { const r = await Engine.mgSaveComp(compRef.current, compId); setCompId(r.id); setDirty(false); notify("Saved", "success"); } catch (e) { err(e); }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.closest?.("input,textarea,select");
+      if (e.ctrlKey && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+      if (typing) return;
+      if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); doUndo(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
+      else if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); }
+      else if (e.key === "ArrowRight") seek(t + dt);
+      else if (e.key === "ArrowLeft") seek(t - dt);
+      else if (e.key === "Delete" && sel) delLayer(sel);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const sizeIdx = SIZES.findIndex(([, w, h]) => w === comp.width && h === comp.height);
+  const allKeys = useMemo(() => [...new Set(comp.layers.flatMap(keyTimes))].sort((a, b) => a - b), [comp]);
+  const jumpKey = (dir: 1 | -1) => { const k = dir > 0 ? allKeys.find((x) => x > t + 1e-3) : [...allKeys].reverse().find((x) => x < t - 1e-3); if (k != null) seek(k); };
+
+  return (
+    <div className="h-full flex flex-col gap-3 min-h-0">
+      {/* top bar */}
+      <div className="glass px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
+        <button onClick={() => { if (!dirty || confirm("Leave without saving your changes?")) onBack(); }} className="flex items-center gap-1 px-3 h-9 rounded-full hover:bg-chip"><ArrowLeft size={16} /> Library</button>
+        <input value={comp.name} onChange={(e) => change({ ...comp, name: e.target.value }, "name")} className={`${inp} w-56 font-medium`} />
+        <select value={sizeIdx} onChange={(e) => { const s = SIZES[+e.target.value]; if (s) change({ ...comp, width: s[1], height: s[2] }); }} className={inp}>
+          {SIZES.map(([l], i) => <option key={l} value={i}>{l}</option>)}{sizeIdx < 0 && <option value={-1}>{comp.width}×{comp.height} · custom</option>}
+        </select>
+        <input type="number" title="Width" value={comp.width} min={16} max={4096} step={2} onChange={(e) => change({ ...comp, width: Math.max(16, Math.min(4096, Math.round(+e.target.value / 2) * 2)) }, "w")} className={`${inp} w-20`} />
+        <input type="number" title="Height" value={comp.height} min={16} max={4096} step={2} onChange={(e) => change({ ...comp, height: Math.max(16, Math.min(4096, Math.round(+e.target.value / 2) * 2)) }, "h")} className={`${inp} w-20`} />
+        <select value={comp.fps} onChange={(e) => change({ ...comp, fps: +e.target.value })} className={inp} title="Frames per second">
+          {FPS.map((f) => <option key={f} value={f}>{f} fps</option>)}
+        </select>
+        <label className="flex items-center gap-1 text-muted">Length <input type="number" min={0.5} max={120} step={0.5} value={comp.duration}
+          onChange={(e) => { const d = Math.max(0.5, Math.min(120, +e.target.value || 0.5)); change({ ...comp, duration: d, layers: comp.layers.map((l) => ({ ...l, end: l.end >= comp.duration - 1e-3 ? d : Math.min(l.end, d) })) }, "dur"); }}
+          className={`${inp} w-16`} />s</label>
+        <label className="flex items-center gap-1 text-muted" title="Off = see-through (transparent) background">
+          <input type="checkbox" checked={!!comp.background} onChange={(e) => change({ ...comp, background: e.target.checked ? "#0F172A" : null })} className="accent-violet-500" /> Background
+          {comp.background && <input type="color" value={comp.background} onChange={(e) => change({ ...comp, background: e.target.value }, "bg")} className="w-7 h-7 bg-transparent" />}
+        </label>
+        <div className="flex-1" />
+        <button title="Undo (Ctrl+Z)" onClick={doUndo} disabled={!undo.current.length} className="p-2 rounded-full hover:bg-chip disabled:opacity-40"><Undo2 size={17} /></button>
+        <button title="Redo (Ctrl+Y)" onClick={doRedo} disabled={!redo.current.length} className="p-2 rounded-full hover:bg-chip disabled:opacity-40"><Redo2 size={17} /></button>
+        <button title="See this frame exactly as the export draws it" onClick={async () => { try { setExact(await mgFrame(comp, t, 1280)); } catch (e) { err(e); } }} className="flex items-center gap-1 px-3 h-9 rounded-full hover:bg-chip"><ScanEye size={16} /> Exact frame</button>
+        <div className="relative">
+          <GhostButton className="!h-9 !px-4" onClick={() => setPresetOpen((v) => !v)}>Save as preset</GhostButton>
+          {presetOpen && <PresetForm comp={comp} onDone={() => setPresetOpen(false)} />}
+        </div>
+        <GhostButton className="!h-9 !px-4" onClick={save}><Save size={15} /> {dirty ? "Save*" : "Save"}</GhostButton>
+        <PrimaryButton className="!h-9 !px-5" onClick={() => setExporting(true)}><Download size={15} /> Export</PrimaryButton>
+      </div>
+
+      <div className="flex-1 min-h-0 flex gap-3">
+        {/* layers */}
+        <div className="glass w-60 shrink-0 p-3 flex flex-col min-h-0">
+          <div className="text-sm font-semibold mb-2">Layers</div>
+          <div className="grid grid-cols-5 gap-1 mb-2">
+            {([["Text", () => addLayer("text"), Type], ["Box", () => addLayer("shape", "rect"), Square], ["Circle", () => addLayer("shape", "ellipse"), Circle],
+              ["Triangle / arrow head", () => addLayer("shape", "triangle"), Triangle], ["Image or logo", () => addLayer("image"), ImageIcon]] as const).map(([label, fn, Icon]) => (
+              <button key={label} title={`Add ${label.toLowerCase()}`} onClick={fn} className="h-9 rounded-lg bg-chip hover:brightness-125 grid place-items-center"><Icon size={16} /></button>
+            ))}
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto scroll-thin space-y-1">
+            {[...comp.layers].reverse().map((l) => (
+              <div key={l.id} onClick={() => setSel(l.id)}
+                className={`group flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm cursor-pointer border ${l.id === sel ? "border-violet-400 bg-violet-500/15" : "border-transparent hover:bg-chip"}`}>
+                <button title={l.hidden ? "Show" : "Hide"} onClick={(e) => { e.stopPropagation(); updateLayer(l.id, (x) => ({ ...x, hidden: !x.hidden })); }} className="text-muted">{l.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+                <span className="text-faint">{l.type === "text" ? <Type size={13} /> : l.type === "image" ? <ImageIcon size={13} /> : <Square size={13} />}</span>
+                <input value={l.name} onChange={(e) => updateLayer(l.id, (x) => ({ ...x, name: e.target.value }), `name-${l.id}`)} onClick={(e) => e.stopPropagation()}
+                  className="flex-1 min-w-0 bg-transparent outline-none truncate" />
+                <span className="hidden group-hover:flex items-center gap-0.5 text-muted">
+                  <button title="Up" onClick={(e) => { e.stopPropagation(); moveLayer(l.id, 1); }}><ChevronUp size={14} /></button>
+                  <button title="Down" onClick={(e) => { e.stopPropagation(); moveLayer(l.id, -1); }}><ChevronDown size={14} /></button>
+                  <button title="Duplicate" onClick={(e) => { e.stopPropagation(); dupLayer(l); }}><Copy size={13} /></button>
+                  <button title="Delete" onClick={(e) => { e.stopPropagation(); delLayer(l.id); }} className="text-red-300"><Trash2 size={13} /></button>
+                </span>
+              </div>
+            ))}
+            {!comp.layers.length && <p className="text-xs text-faint p-2">Add a text, shape or image layer with the buttons above.</p>}
+          </div>
+        </div>
+
+        {/* canvas */}
+        <div className="flex-1 min-w-0 flex flex-col gap-2 min-h-0">
+          <div ref={wrap} className="flex-1 min-h-[200px] relative grid place-items-center overflow-hidden glass !p-0">
+            <canvas ref={cv} className="checker shadow-xl touch-none" style={{ width: comp.width * fit, height: comp.height * fit, cursor: drag.current ? "grabbing" : "default" }}
+              onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} />
+            {exact && (
+              <div className="absolute inset-0 bg-black/80 grid place-items-center p-6 z-10" onClick={() => setExact(null)}>
+                <div className="text-center"><img src={exact} alt="" className="checker max-h-[70vh] max-w-full mx-auto rounded" />
+                  <p className="text-xs text-muted mt-2">The engine's own drawing of {fmtTime(t, comp.fps)} — this is what the export contains. Click to close.</p></div>
+              </div>
+            )}
+          </div>
+          {(missing > 0 || picError) && <p className="text-xs text-amber-300">{picError ?? `${missing} character(s) can't be drawn with the chosen font and would show as empty boxes.`}</p>}
+          {/* transport */}
+          <div className="glass px-3 py-2 flex items-center gap-1.5 text-sm">
+            <button title="Start" onClick={() => seek(0)} className="p-1.5 rounded-full hover:bg-chip"><SkipBack size={16} /></button>
+            <button title="Previous keyframe" onClick={() => jumpKey(-1)} className="p-1.5 rounded-full hover:bg-chip"><Diamond size={13} className="-scale-x-100" /></button>
+            <button title="Previous frame (←)" onClick={() => seek(t - dt)} className="p-1.5 rounded-full hover:bg-chip"><StepBack size={16} /></button>
+            <button title="Play / pause (Space)" onClick={() => { if (!playing && t >= comp.duration - 1e-3) setT(0); setPlaying(!playing); }} className="w-9 h-9 rounded-full grad-accent text-white grid place-items-center">{playing ? <Pause size={16} /> : <Play size={16} />}</button>
+            <button title="Next frame (→)" onClick={() => seek(t + dt)} className="p-1.5 rounded-full hover:bg-chip"><StepForward size={16} /></button>
+            <button title="Next keyframe" onClick={() => jumpKey(1)} className="p-1.5 rounded-full hover:bg-chip"><Diamond size={13} /></button>
+            <button title="End" onClick={() => seek(comp.duration)} className="p-1.5 rounded-full hover:bg-chip"><SkipForward size={16} /></button>
+            <button title="Loop" onClick={() => setLoop(!loop)} className={`p-1.5 rounded-full ${loop ? "text-violet-300 bg-violet-500/15" : "hover:bg-chip text-muted"}`}><Repeat size={16} /></button>
+            <span className="font-mono text-xs ml-2">{fmtTime(t, comp.fps)} / {fmtTime(comp.duration, comp.fps)}</span>
+            <span className="text-xs text-faint ml-1">frame {Math.round(t * comp.fps)}</span>
+          </div>
+        </div>
+
+        {/* properties */}
+        <div className="glass w-[330px] shrink-0 p-3 overflow-y-auto scroll-thin text-sm">
+          {!layer ? <p className="text-muted text-sm">Click a layer on the canvas or in the list to edit it.</p> : (
+            <Props l={layer} t={t} fonts={fonts} images={images} dur={comp.duration}
+              set={(fn, merge) => updateLayer(layer.id, fn, merge)} />
+          )}
+        </div>
+      </div>
+
+      <Timeline comp={comp} t={t} sel={sel} onSeek={seek} onSelect={setSel}
+        onBegin={() => change(compRef.current)}
+        onLive={(next) => { compRef.current = next; setCompState(next); setDirty(true); }}
+        moveKeys={(l, from, to) => moveKeys(l, from, to)} removeKeys={(l, at) => removeKeysAt(l, at)} />
+
+      {exporting && <ExportDialog comp={comp} onClose={() => setExporting(false)} />}
+    </div>
+  );
+}
+
+function PresetForm({ comp, onDone }: { comp: MgComp; onDone: () => void }) {
+  const { notify } = useApp();
+  const [name, setName] = useState(comp.name);
+  const [cat, setCat] = useState("custom");
+  return (
+    <div className="absolute right-0 top-11 z-30 w-72 glass !bg-panel-strong p-3 space-y-2 text-sm">
+      <div className="font-semibold">Save as a reusable preset</div>
+      <input value={name} onChange={(e) => setName(e.target.value)} className={`${inp} w-full`} placeholder="Preset name" />
+      <select value={cat} onChange={(e) => setCat(e.target.value)} className={`${inp} w-full`}>{CATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      <div className="flex gap-2 justify-end">
+        <button onClick={onDone} className="px-3 h-8 rounded-full hover:bg-chip">Cancel</button>
+        <button disabled={!name.trim()} onClick={async () => { try { await Engine.mgSavePreset(name, cat, comp); notify("Saved to the library", "success"); onDone(); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}
+          className="px-4 h-8 rounded-full grad-accent text-white disabled:opacity-50">Save</button>
+      </div>
+    </div>
+  );
+}
+
+type FontLite = { id: string; family: string; style: string; source: string };
+
+/** One animatable value: number (or colour) field + keyframe diamond + the ease of the key at the playhead. */
+function Row({ l, p, t, label, set, step = 1, min, max, show = (v: number) => v, read = (v: number) => v, color = false }: {
+  l: MgLayer; p: Prop; t: number; label: string; set: (fn: (l: MgLayer) => MgLayer, merge?: string) => void; step?: number;
+  min?: number; max?: number; show?: (v: number) => number; read?: (v: number) => number; color?: boolean }) {
+  const v = valueAt(l, p, t), k = keyAt(l, p, t), animated = !!l.keys[p]?.length;
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="w-20 text-muted text-xs">{label}</span>
+      {color ? <input type="color" value={v as string} onChange={(e) => set((x) => setValue(x, p, t, e.target.value.toUpperCase()), `${p}`)} className="w-10 h-7 bg-transparent" />
+        : <input type="number" step={step} min={min} max={max} value={+show(v as number).toFixed(3)}
+          onChange={(e) => { const n = +e.target.value; if (Number.isFinite(n)) set((x) => setValue(x, p, t, read(n)), `${p}`); }} className={`${inp} flex-1 w-0`} />}
+      <button title={k ? "Remove the keyframe here" : animated ? "Add a keyframe here" : "Animate: add the first keyframe here"} onClick={() => set((x) => toggleKey(x, p, t))}
+        className={`p-1 rounded ${k ? "text-violet-300" : animated ? "text-violet-300/60" : "text-faint hover:text-fg"}`}>
+        <Diamond size={14} fill={k ? "currentColor" : "none"} />
+      </button>
+      {k ? (
+        <select title="How it moves from this keyframe to the next" value={k.ease}
+          onChange={(e) => set((x) => ({ ...x, keys: { ...x.keys, [p]: x.keys[p]!.map((q) => (q === keyAt(x, p, t) ? { ...q, ease: e.target.value as MgEase, bez: e.target.value === "bezier" ? (q.bez ?? [0.25, 0.1, 0.25, 1]) : q.bez } : q)) } }))}
+          className={`${inp} w-[86px] !px-1 text-xs`}>{EASES.map(([e, n]) => <option key={e} value={e}>{n}</option>)}</select>
+      ) : <span className="w-[86px]" />}
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return <div className="space-y-1.5 pb-3 mb-3 border-b border-line last:border-0"><div className="text-xs uppercase tracking-wide text-faint">{title}</div>{children}</div>;
+}
+
+function Props({ l, t, fonts, images, dur, set }: { l: MgLayer; t: number; fonts: FontLite[]; images: { id: string; name: string }[]; dur: number;
+  set: (fn: (l: MgLayer) => MgLayer, merge?: string) => void }) {
+  const tx = l.text, sh = l.shape;
+  const st = <K extends keyof NonNullable<MgLayer["text"]>>(k: K, v: NonNullable<MgLayer["text"]>[K]) => set((x) => ({ ...x, text: { ...x.text!, [k]: v } }), `t-${String(k)}`);
+  const ss = <K extends keyof NonNullable<MgLayer["shape"]>>(k: K, v: NonNullable<MgLayer["shape"]>[K]) => set((x) => ({ ...x, shape: { ...x.shape!, [k]: v } }), `s-${String(k)}`);
+  const bez = (["opacity", "x", "y", "scale_x", "scale_y", "rotation", "reveal", "blur", "skew_x", "w", "h"] as Prop[]).map((p) => [p, keyAt(l, p, t)] as const).find(([, k]) => k?.ease === "bezier");
+  const numIn = (label: string, v: number, on: (n: number) => void, step = 1) => (
+    <label className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">{label}</span>
+      <input type="number" step={step} value={+v.toFixed(3)} onChange={(e) => Number.isFinite(+e.target.value) && on(+e.target.value)} className={`${inp} flex-1 w-0`} /></label>
+  );
+  return (
+    <div>
+      <div className="flex items-center gap-2 mb-3"><span className="font-semibold truncate flex-1">{l.name}</span>
+        {keyTimes(l).some((k) => Math.abs(k - t) < 1e-3) && <button title="Delete all keyframes of this layer at the playhead" onClick={() => set((x) => removeKeysAt(x, t))}
+          className="text-xs text-red-300 flex items-center gap-1"><X size={12} /> keys here</button>}</div>
+      {tx && (
+        <Section title="Text">
+          <textarea value={tx.text} onChange={(e) => st("text", e.target.value)} rows={2} className="w-full bg-black/25 border border-line rounded-lg p-2 outline-none text-[15px]" />
+          <select value={tx.font_id ?? ""} onChange={(e) => st("font_id", e.target.value)} className={`${inp} w-full`}>
+            {fonts.map((f) => <option key={f.id} value={f.id}>{f.family} {f.style}{f.source === "user" ? " (yours)" : ""}</option>)}
+          </select>
+          {numIn("Size", tx.size, (n) => st("size", Math.max(4, n)))}
+          <Row l={l} p="color" t={t} label="Colour" set={set} color />
+          <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Outline</span>
+            <input type="number" min={0} value={tx.stroke_width} onChange={(e) => st("stroke_width", Math.max(0, +e.target.value))} className={`${inp} w-16`} />
+            <input type="color" value={tx.stroke_color} onChange={(e) => st("stroke_color", e.target.value.toUpperCase())} className="w-10 h-7 bg-transparent" /></div>
+          <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Shadow</span>
+            <input type="range" min={0} max={1} step={0.05} value={tx.shadow_opacity} onChange={(e) => st("shadow_opacity", +e.target.value)} className="flex-1 accent-violet-500" />
+            <input type="number" title="Softness" min={0} value={tx.shadow_blur} onChange={(e) => st("shadow_blur", Math.max(0, +e.target.value))} className={`${inp} w-14`} /></div>
+          {numIn("Letter gap", tx.letter_spacing, (n) => st("letter_spacing", n))}
+          {numIn("Line height", tx.line_spacing, (n) => st("line_spacing", Math.max(0.6, n)), 0.05)}
+          {numIn("Wrap at px", tx.max_width, (n) => st("max_width", Math.max(0, n)), 10)}
+          <div className="flex gap-1">{(["left", "center", "right"] as const).map((a) => (
+            <button key={a} onClick={() => st("align", a)} className={`flex-1 h-7 rounded-lg text-xs ${tx.align === a ? "grad-accent text-white" : "bg-chip"}`}>{a}</button>))}</div>
+        </Section>
+      )}
+      {sh && (
+        <Section title="Shape">
+          <div className="flex gap-1">{(["rect", "ellipse", "triangle"] as const).map((k) => (
+            <button key={k} onClick={() => ss("kind", k)} className={`flex-1 h-7 rounded-lg text-xs ${sh.kind === k ? "grad-accent text-white" : "bg-chip"}`}>{k === "rect" ? "Box" : k === "ellipse" ? "Circle" : "Triangle"}</button>))}</div>
+          <Row l={l} p="w" t={t} label="Width" set={set} min={0} />
+          <Row l={l} p="h" t={t} label="Height" set={set} min={0} />
+          {sh.kind === "rect" && numIn("Corners", sh.radius, (n) => ss("radius", Math.max(0, n)))}
+          <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={sh.fill} onChange={(e) => ss("fill", e.target.checked)} className="accent-violet-500" /> Filled</label>
+          <Row l={l} p="color" t={t} label="Fill colour" set={set} color />
+          <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Outline</span>
+            <input type="number" min={0} value={sh.stroke_width} onChange={(e) => ss("stroke_width", Math.max(0, +e.target.value))} className={`${inp} w-16`} />
+            <input type="color" value={sh.stroke_color} onChange={(e) => ss("stroke_color", e.target.value.toUpperCase())} className="w-10 h-7 bg-transparent" /></div>
+        </Section>
+      )}
+      {l.image && (
+        <Section title="Image / logo">
+          <select value={l.image.asset_id} onChange={(e) => set((x) => ({ ...x, image: { asset_id: e.target.value } }))} className={`${inp} w-full`}>
+            {images.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </Section>
+      )}
+      <Section title="Transform">
+        <Row l={l} p="x" t={t} label="Position X" set={set} />
+        <Row l={l} p="y" t={t} label="Position Y" set={set} />
+        <Row l={l} p="scale_x" t={t} label="Scale X %" set={set} show={(v) => v * 100} read={(v) => v / 100} />
+        <Row l={l} p="scale_y" t={t} label="Scale Y %" set={set} show={(v) => v * 100} read={(v) => v / 100} />
+        <Row l={l} p="rotation" t={t} label="Rotation °" set={set} />
+        <Row l={l} p="opacity" t={t} label="Opacity %" set={set} min={0} max={100} show={(v) => v * 100} read={(v) => Math.min(1, Math.max(0, v / 100))} />
+        <Row l={l} p="skew_x" t={t} label="Skew °" set={set} />
+        <Row l={l} p="blur" t={t} label="Blur px" set={set} min={0} />
+        <div className="flex items-center gap-1.5"><span className="w-20 text-muted text-xs">Anchor</span>
+          <input type="number" step={0.05} value={l.transform.anchor_x} onChange={(e) => set((x) => ({ ...x, transform: { ...x.transform, anchor_x: +e.target.value } }), "ax")} className={`${inp} w-16`} />
+          <input type="number" step={0.05} value={l.transform.anchor_y} onChange={(e) => set((x) => ({ ...x, transform: { ...x.transform, anchor_y: +e.target.value } }), "ay")} className={`${inp} w-16`} />
+          <span className="text-[10px] text-faint">0–1 of the layer</span></div>
+      </Section>
+      <Section title="Mask reveal">
+        <Row l={l} p="reveal" t={t} label="Shown %" set={set} min={0} max={100} show={(v) => v * 100} read={(v) => Math.min(1, Math.max(0, v / 100))} />
+        <div className="flex gap-1">{(["left", "right", "up", "down", "center"] as const).map((d) => (
+          <button key={d} title={`Wipe from the ${d}`} onClick={() => set((x) => ({ ...x, reveal_dir: d }))} className={`flex-1 h-7 rounded-lg text-xs ${l.reveal_dir === d ? "grad-accent text-white" : "bg-chip"}`}>{d}</button>))}</div>
+      </Section>
+      {bez && (
+        <Section title={`Curve of the ${bez[0]} keyframe`}>
+          <div className="grid grid-cols-4 gap-1">{bez[1]!.bez!.map((v, i) => (
+            <input key={i} type="number" step={0.05} value={v} onChange={(e) => set((x) => ({ ...x, keys: { ...x.keys, [bez[0]]: x.keys[bez[0]]!.map((q) =>
+              (Math.abs(q.t - t) < 1e-3 ? { ...q, bez: q.bez!.map((b, j) => (j === i ? +e.target.value : b)) as [number, number, number, number] } : q)) } }), `bez${i}`)} className={`${inp} w-full`} />))}</div>
+          <p className="text-[11px] text-faint">cubic-bezier(x1, y1, x2, y2), like CSS. y above 1 overshoots.</p>
+        </Section>
+      )}
+      <Section title="Time on screen">
+        <div className="flex items-center gap-1.5 text-xs"><span className="w-20 text-muted">From / to (s)</span>
+          <input type="number" step={0.1} min={0} max={dur} value={+l.start.toFixed(2)} onChange={(e) => set((x) => ({ ...x, start: Math.max(0, Math.min(+e.target.value, x.end - 0.1)) }), "st")} className={`${inp} w-16`} />
+          <input type="number" step={0.1} min={0} max={dur} value={+l.end.toFixed(2)} onChange={(e) => set((x) => ({ ...x, end: Math.min(dur, Math.max(+e.target.value, x.start + 0.1)) }), "en")} className={`${inp} w-16`} /></div>
+      </Section>
+    </div>
+  );
+}

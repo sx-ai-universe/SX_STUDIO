@@ -221,6 +221,37 @@ async function postBlob(path: string, body: unknown): Promise<Response> {
   return res;
 }
 
+// ---------------- Motion Graphics Studio (layers + keyframes; maths in pages/motion/model.ts) ----------------
+export type MgEase = "linear" | "in" | "out" | "in_out" | "hold" | "bezier";
+export type MgKey = { t: number; v: number | string; ease: MgEase; bez?: [number, number, number, number] };
+export type MgTransform = { x: number; y: number; scale_x: number; scale_y: number; rotation: number; opacity: number;
+  anchor_x: number; anchor_y: number; skew_x: number; blur: number; reveal: number };
+export type MgText = { text: string; font_id: string | null; size: number; color: string; stroke_width: number; stroke_color: string;
+  shadow_opacity: number; shadow_blur: number; shadow_dx: number; shadow_dy: number; letter_spacing: number; line_spacing: number;
+  align: "left" | "center" | "right"; max_width: number };
+export type MgShape = { kind: "rect" | "ellipse" | "triangle"; w: number; h: number; radius: number; color: string; fill: boolean;
+  stroke_width: number; stroke_color: string };
+export type MgLayer = { id: string; name: string; type: "text" | "shape" | "image"; start: number; end: number; hidden: boolean;
+  text?: MgText; shape?: MgShape; image?: { asset_id: string }; transform: MgTransform;
+  reveal_dir: "left" | "right" | "up" | "down" | "center"; keys: Partial<Record<string, MgKey[]>> };
+export type MgComp = { version: 1; name: string; width: number; height: number; fps: number; duration: number;
+  background: string | null; layers: MgLayer[] };
+export type MgPreset = { id: string; name: string; category: string; builtin: boolean; comp: MgComp; created_at?: string };
+export type MgCategory = { id: string; name: string; phase: number };
+export type MgFormat = "prores" | "webm" | "mp4" | "gif" | "png" | "json";
+
+/** A text or image layer's own picture (blob URL), the scale it was drawn at, and characters the font lacks. */
+export async function mgLayerImage(comp: MgComp, layerId: string, color?: string): Promise<{ url: string; scale: number; missing: number }> {
+  const res = await postBlob("/mg/layer-image", { comp, layer_id: layerId, color: color ?? null });
+  return { url: URL.createObjectURL(await res.blob()), scale: +(res.headers.get("X-SX-Scale") ?? 1), missing: +(res.headers.get("X-SX-Missing") ?? 0) };
+}
+
+/** The engine's own drawing of one frame (what the export will contain). */
+export async function mgFrame(comp: MgComp, t: number, width: number): Promise<string> {
+  const res = await postBlob("/mg/frame", { comp, t, width });
+  return URL.createObjectURL(await res.blob());
+}
+
 /** One frame of a motion graphic (transparent PNG) as a blob URL + how many characters the font cannot draw. */
 export async function motionFrame(graphic: Graphic, t: number, width: number, height: number): Promise<{ url: string; missing: number }> {
   const res = await postBlob("/motion/preview", { graphic, t, width, height });
@@ -429,6 +460,18 @@ export const Engine = {
   burnMotion: (graphic: Graphic, assetId: string, at: number) =>
     api<JobInfo>("/motion/burn", { method: "POST", body: JSON.stringify({ graphic, asset_id: assetId, at }) }),
   templates: (category?: string) => api<{ categories: Record<string, string>; templates: Template[] }>(`/templates${category ? `?category=${category}` : ""}`),
+  mgCatalog: () => api<{ categories: MgCategory[]; presets: MgPreset[] }>("/mg/catalog"),
+  mgSavePreset: (name: string, category: string, comp: MgComp) =>
+    api<MgPreset>("/mg/presets", { method: "POST", body: JSON.stringify({ name, category, comp }) }),
+  mgDeletePreset: (id: string) => api<{ ok: boolean }>(`/mg/presets/${id}`, { method: "DELETE" }),
+  mgComps: () => api<{ id: string; name: string; width: number; height: number; duration: number; layers: number; updated_at: string }[]>("/mg/comps"),
+  mgComp: (id: string) => api<{ id: string; comp: MgComp }>(`/mg/comps/${id}`),
+  mgSaveComp: (comp: MgComp, id?: string | null) =>
+    api<{ id: string; comp: MgComp }>(id ? `/mg/comps/${id}` : "/mg/comps", { method: id ? "PUT" : "POST", body: JSON.stringify({ comp }) }),
+  mgDeleteComp: (id: string) => api<{ ok: boolean }>(`/mg/comps/${id}`, { method: "DELETE" }),
+  mgClean: (comp: unknown) => api<MgComp>("/mg/clean", { method: "POST", body: JSON.stringify({ comp }) }),
+  mgExport: (comp: MgComp, format: MgFormat, assetId?: string | null, at = 0) =>
+    api<JobInfo>("/mg/export", { method: "POST", body: JSON.stringify({ comp, format, asset_id: assetId ?? null, at }) }),
   saveTemplate: (name: string, category: "captions" | "motion", data: object) =>
     api<Template>("/templates", { method: "POST", body: JSON.stringify({ name, category, data }) }),
   deleteTemplate: (id: string) => api<{ ok: boolean }>(`/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),

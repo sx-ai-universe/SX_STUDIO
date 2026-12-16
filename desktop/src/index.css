@@ -104,3 +104,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   .sx-anim, .sx-anim * { animation: none !important; }
 }
+
+/* Motion Graphics Studio: see-through areas shown as a soft checkerboard */
+.checker {
+  background-color: #2a2d3a;
+  background-image: linear-gradient(45deg, #343849 25%, transparent 25%), linear-gradient(-45deg, #343849 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #343849 75%), linear-gradient(-45deg, transparent 75%, #343849 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
