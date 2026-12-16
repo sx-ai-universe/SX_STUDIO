@@ -8,6 +8,7 @@ import { useEngineData } from "../hooks/useEngineData";
 import { Engine, type DayCount, type Project } from "../services/engine";
 import { useApp } from "../stores/app";
 import type { PageId } from "../modules/registry";
+import { todaySlots } from "../lib/workClock";
 
 export function Dashboard() {
   return (
@@ -47,21 +48,34 @@ function Welcome() {
 }
 
 /* ---------------- Creative Growth (real activity) ---------------- */
-type Range = "week" | "month";
+type Range = "today" | "week" | "month";
+/** One point of the chart: how much work it holds, and what its tooltip says. */
+type Pt = { count: number; title: string; line: string };
 function CreativeGrowth() {
   const t = useT();
-  const [range, setRange] = useState<Range>("month");
+  const [range, setRange] = useState<Range>("today");
   const days = range === "week" ? 7 : new Date().getDate();
-  const { data, error } = useEngineData(() => Engine.activity(days), [days]);
+  const { data, error } = useEngineData(() => (range === "today" ? Promise.resolve([] as DayCount[]) : Engine.activity(days)), [days, range]);
+  // today: redrawn every minute, so each new 10-minute step shows up while you work
+  const [tick, setTick] = useState(0);
+  useEffect(() => { if (range !== "today") return; const id = setInterval(() => setTick((n) => n + 1), 60000); return () => clearInterval(id); }, [range]);
+  const chart = useMemo(() => {
+    if (range === "today") return tenMinuteGrowth();
+    const d = data ?? [];
+    const fmtDay = (s: string) => new Date(s + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    return { pts: d.map((x, i): Pt => ({ count: x.count, title: fmtDay(x.date) + (i === d.length - 1 ? " · today" : ""), line: `${x.count} action${x.count === 1 ? "" : "s"} that day` })), g: growthOf(d) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range, data, tick]);
 
   return (
     <Panel className="h-full" title={t("Creative Growth")} action={
       <select value={range} onChange={(e) => setRange(e.target.value as Range)}
         className="bg-chip border border-line rounded-full px-3 py-1.5 text-sm outline-none">
+        <option value="today">Today (every 10 min)</option>
         <option value="week">This Week</option>
         <option value="month">This Month</option>
       </select>}>
-      {error ? <ErrorNote message={error} /> : <GrowthChart data={data ?? []} />}
+      {error && range !== "today" ? <ErrorNote message={error} /> : <GrowthChart pts={chart.pts} g={chart.g} empty={range === "today" ? "No work yet today. Work in any tool and the line climbs every 10 minutes." : undefined} />}
     </Panel>
   );
 }
@@ -73,6 +87,24 @@ function growthOf(data: DayCount[]): number[] {
   const worked = data.filter((d) => d.count > 0);
   const avg = worked.length ? worked.reduce((a, d) => a + d.count, 0) / worked.length : 0;
   return data.map((d) => (avg ? 1 + d.count / avg : 1));
+}
+
+/** Today in 10-minute steps. Each step's work (minutes with clicks / typing, 0–10) is added to a level that also
+ *  slowly fades: steady work keeps lifting the line step by step (for hours, towards ~7x), a pause lets it sink
+ *  back towards 1.00x. Shown from a little before the first work of the day (at least the last 2 hours). */
+function tenMinuteGrowth(): { pts: Pt[]; g: number[] } {
+  const slots = todaySlots();
+  let level = 0;
+  const all = slots.map((s) => { level = level * 0.85 + s.worked / 10; return 1 + level; });
+  const firstWork = slots.findIndex((s) => s.worked > 0);
+  const from = Math.max(0, Math.min(firstWork < 0 ? slots.length : firstWork - 1, slots.length - 12));
+  const hm = (d: Date) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const pts = slots.slice(from).map((s, i, a): Pt => ({
+    count: s.worked,
+    title: `${hm(s.start)} – ${hm(new Date(s.start.getTime() + 600000))}${i === a.length - 1 ? " · now" : ""}`,
+    line: s.worked ? `worked ${s.worked} of 10 minutes` : "no work",
+  }));
+  return { pts, g: all.slice(from) };
 }
 
 /** Monotone cubic path through the points (smooth, never swings above or below the data). */
@@ -96,7 +128,7 @@ function smoothPath(p: [number, number][]): string {
   return s;
 }
 
-function GrowthChart({ data }: { data: DayCount[] }) {
+function GrowthChart({ pts: data, g, empty }: { pts: Pt[]; g: number[]; empty?: string }) {
   const ro = useRef<ResizeObserver | null>(null);
   const [size, setSize] = useState({ w: 460, h: 150 });
   const [hover, setHover] = useState<number | null>(null);
@@ -106,10 +138,9 @@ function GrowthChart({ data }: { data: DayCount[] }) {
     ro.current = new ResizeObserver(([e]) => setSize({ w: Math.max(200, e.contentRect.width), h: Math.max(50, e.contentRect.height) }));
     ro.current.observe(el);
   };
-  const g = useMemo(() => growthOf(data), [data]);
   const vals = g;
   if (!data.some((d) => d.count > 0))
-    return <p className="text-sm text-muted mt-6">No activity yet. Create a project and your growth will show here.</p>;
+    return <p className="text-sm text-muted mt-6">{empty ?? "No activity yet. Create a project and your growth will show here."}</p>;
 
   const top = Math.max(...vals);
   const step = top <= 4 ? 1 : top <= 8 ? 2 : top <= 20 ? 5 : Math.pow(10, Math.ceil(Math.log10(top / 4)));
@@ -125,7 +156,6 @@ function GrowthChart({ data }: { data: DayCount[] }) {
   const [lx, ly] = pts[pts.length - 1];
   const today = g[g.length - 1];
   const hv = hover;
-  const fmtDay = (d: string) => new Date(d + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
   return (
     <div ref={box} className="relative w-full h-[150px] short:h-[96px] tiny:h-[62px] mt-1 select-none"
@@ -157,8 +187,8 @@ function GrowthChart({ data }: { data: DayCount[] }) {
       {hv != null && (
         <div className="absolute pointer-events-none glass !bg-panel-strong px-3 py-2 text-xs whitespace-nowrap z-10"
           style={{ left: Math.min(Math.max(x(hv) - 70, 0), W - 150), top: Math.max(0, y(g[hv]) - 74) }}>
-          <div className="font-semibold">{fmtDay(data[hv].date)}{hv === data.length - 1 ? " · today" : ""}</div>
-          <div className="text-muted">{data[hv].count} action{data[hv].count === 1 ? "" : "s"} that day</div>
+          <div className="font-semibold">{data[hv].title}</div>
+          <div className="text-muted">{data[hv].line}</div>
           <div className="grad-text font-bold text-sm">{g[hv].toFixed(2)}x growth</div>
         </div>
       )}

@@ -25,6 +25,7 @@ import { Projects } from "./pages/Projects";
 import { Settings } from "./pages/Settings";
 import { connect } from "./services/engine";
 import { clearFieldHistory, installFieldHistory } from "./lib/fieldHistory";
+import { installWorkClock } from "./lib/workClock";
 import { useApp } from "./stores/app";
 
 function Page() {
@@ -74,7 +75,7 @@ export default function App() {
   }, []);
 
   // Undo / Redo of field changes in every tool; a tool's history ends when it is left
-  useEffect(() => { installFieldHistory(); }, []);
+  useEffect(() => { installFieldHistory(); installWorkClock(); }, []);
   useEffect(() => { clearFieldHistory(); }, [page]);
 
   // Ctrl+N: new project
