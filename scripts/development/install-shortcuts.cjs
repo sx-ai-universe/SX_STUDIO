@@ -26,8 +26,8 @@ app.whenReady().then(() => {
     const ok = shell.writeShortcutLink(lnk, "create", opts);
     log.push(`${ok ? "created" : "FAILED "}  ${lnk}`);
   };
-  make(path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "SX Studio.lnk"));
-  make(path.join(app.getPath("desktop"), "SX Studio.lnk"));
+  make(path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "SX Studio (Dev).lnk"));
+  make(path.join(app.getPath("desktop"), "SX Studio (Dev).lnk"));
 
   const pins = path.join(app.getPath("appData"), "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar");
   if (fs.existsSync(pins)) {
