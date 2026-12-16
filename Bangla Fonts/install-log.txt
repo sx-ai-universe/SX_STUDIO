@@ -1,0 +1,42 @@
+﻿Target: C:\Users\sakib\AppData\Roaming\SX Studio\fonts
+already there: BL AB Norha Gram Italic.ttf
+already there: BL AB Norha Gram Unicode.ttf
+already there: BL Masud Mosaic Unicode Italic.ttf
+already there: BL Masud Mosaic Unicode.ttf
+already there: BL Masud Onucched Unicode.ttf
+already there: BL Masud Trivubon Italic.ttf
+already there: BL Masud Trivubon Unicode.ttf
+added: BL Mayaboti ANSI V2 Italic.ttf
+added: BL Mayaboti ANSI V2.ttf
+already there: BL Mayaboti Italic.ttf
+already there: BL Mayaboti Unicode.ttf
+already there: BL Sahara mod.ttf
+already there: Codepotro Abu Sayed.ttf
+added: Galada-Regular.ttf
+added: Li Nahida Bornomala ANSI V1 Italic.ttf
+added: Li Nahida Bornomala ANSI V1.ttf
+added: Li Nahida Bornomala ANSI V2 Italic.ttf
+added: Li Nahida Bornomala ANSI V2.ttf
+already there: Li Nahida Bornomala Unicode Italic.ttf
+already there: Li Nahida Bornomala Unicode.ttf
+--- now in the folder ---
+BL AB Norha Gram Italic.ttf  120632
+BL AB Norha Gram Unicode.ttf  114056
+BL Masud Mosaic Unicode Italic.ttf  2213548
+BL Masud Mosaic Unicode.ttf  1868484
+BL Masud Onucched Unicode.ttf  21501492
+BL Masud Trivubon Italic.ttf  162568
+BL Masud Trivubon Unicode.ttf  161560
+BL Mayaboti ANSI V2 Italic.ttf  121416
+BL Mayaboti ANSI V2.ttf  116312
+BL Mayaboti Italic.ttf  126572
+BL Mayaboti Unicode.ttf  130480
+BL Sahara mod.ttf  236796
+Codepotro Abu Sayed.ttf  156988
+Galada-Regular.ttf  182816
+Li Nahida Bornomala ANSI V1 Italic.ttf  154560
+Li Nahida Bornomala ANSI V1.ttf  143984
+Li Nahida Bornomala ANSI V2 Italic.ttf  154412
+Li Nahida Bornomala ANSI V2.ttf  144032
+Li Nahida Bornomala Unicode Italic.ttf  140572
+Li Nahida Bornomala Unicode.ttf  130936

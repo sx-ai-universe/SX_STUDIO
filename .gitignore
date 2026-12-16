@@ -49,9 +49,8 @@ Desktop.ini
 # TypeScript build cache
 *.tsbuildinfo
 
-# User-provided test media and fonts (personal / unknown license) - never upload
+# Test videos stay local (over GitHub's 100 MB limit). Bangla Fonts are kept in this PRIVATE repo as a backup.
 /VIDEO/
-/Bangla Fonts/
 
 # where the user chose to keep SX Studio files (per computer)
 sx-storage.json
@@ -59,3 +58,6 @@ sx-storage.json
 # packaging output (Phase 12)
 /build/
 /release/
+
+# personal backup (private repo only): the database copy is wanted here
+!personal-backup/**/*.db

@@ -1,0 +1,7 @@
+{
+  "performance_mode": "balanced",
+  "vram_budget_percent": 75,
+  "output_dir": "I:\\New folder",
+  "models_dir": null,
+  "cache_dir": null
+}
