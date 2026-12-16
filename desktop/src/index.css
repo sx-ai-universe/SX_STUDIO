@@ -70,7 +70,7 @@ body {
   border: 1px solid var(--panel-border);
   border-radius: 20px;
   box-shadow: var(--shadow);
-  backdrop-filter: blur(18px);
+  /* no backdrop blur: over the plain page background it looked the same but made the GPU redo the blur on every repaint (very heavy on 5120px screens) */
 }
 .grad-accent { background: linear-gradient(90deg, var(--accent-1), var(--accent-2)); }
 .grad-text {

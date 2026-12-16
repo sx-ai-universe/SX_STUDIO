@@ -40,9 +40,9 @@ function Ring({ g, value, detail }: { g: Gauge; value: number | null; detail: st
               strokeWidth="1.5" transform={`rotate(${i * 9} 70 70)`} />
           ))}
           <circle cx="70" cy="70" r={R} fill="none" stroke={`url(#ring-${g.key})`} strokeLinecap="round"
-            strokeDasharray={`${(v / 100) * C} ${C}`} strokeOpacity=".25" strokeWidth="18" style={{ transition: "stroke-dasharray .8s ease" }} />
+            strokeDasharray={`${(v / 100) * C} ${C}`} strokeOpacity=".25" strokeWidth="18" />
           <circle cx="70" cy="70" r={R} fill="none" stroke={`url(#ring-${g.key})`} strokeWidth="12" strokeLinecap="round"
-            strokeDasharray={`${(v / 100) * C} ${C}`} style={{ transition: "stroke-dasharray .8s ease" }} />
+            strokeDasharray={`${(v / 100) * C} ${C}`} />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className={`text-3xl font-bold tabular-nums ${hot ? "text-red-400" : ""}`}>{value == null ? "—" : `${Math.round(v)}%`}</span>
