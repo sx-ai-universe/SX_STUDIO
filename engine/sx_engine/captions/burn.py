@@ -162,31 +162,40 @@ def _spin_timing(n: int, span: float) -> tuple[float, float]:
 
 
 def _spun(text: str, st: "CaptionStyle", ts, tl: float, span: float = 10.0, kind: str = "letter_spin") -> tuple[Image.Image, dict]:
-    """Letter spin at tl seconds into the cue: every letter turns in from -180° and grows from nothing, one after
-    another. The background box (if any) stays still under them."""
+    """Letter spin / letter rise at tl seconds into the cue, as the motion graphics presets of the same name:
+    spin = letters in a fixed random order turn in from -200° and grow from 20%; rise = letters one after another
+    come up from below out of a blur. The background box (if any) stays still under them."""
+    import random
     canvas, stats = tr.render(text, st.font_id, ts, None, 0)   # the background box only (same size as the whole line)
     _, pieces = tr.render_units(text, st.font_id, ts, "letter")
     dur, gap = _spin_timing(len(pieces), span)
+    order = list(range(len(pieces)))
+    if kind == "letter_spin":
+        rank = sorted(order, key=lambda i: (random.Random(977 * 1000 + i).random(), i))
+        order = [0] * len(pieces)
+        for r, i in enumerate(rank):
+            order[i] = r
     for i, (img, px, py) in enumerate(pieces):
-        u = min(max((tl - i * gap) / dur, 0.0), 1.0) if dur > 0 else 1.0
-        f = 1 - (1 - (1 - u) ** 3)   # ease out
+        u = min(max((tl - order[i] * gap) / dur, 0.0), 1.0) if dur > 0 else 1.0
         if u <= 0:
             continue
-        sc = 1 - f
-        if sc < 0.02 and kind != "letter_rise":
-            continue
+        f = (1 - u) ** 3   # how far from its place (ease out)
         piece = img
         cx, cy = px + img.width / 2, py + img.height / 2
-        if kind == "letter_rise":   # comes up from below, fading in
-            if f > 1e-3:
-                piece = img.copy()
-                piece.putalpha(piece.getchannel("A").point(lambda v, a=1 - f: round(v * a)))
-                cy += f * ts.size * 0.7
-        elif f > 1e-3:
-            piece = img.resize((max(1, round(img.width * sc)), max(1, round(img.height * sc))), Image.LANCZOS)
-            piece = piece.rotate(180 * f, resample=Image.BICUBIC, expand=True)
-            if u < 1:
-                piece.putalpha(piece.getchannel("A").point(lambda v, a=min(1.0, u * 2): round(v * a)))
+        if f > 1e-3:
+            if kind == "letter_rise":   # up from below, out of a blur, fading in
+                r = f * ts.size * 0.07
+                g = math.ceil(r * 2.5) + 1
+                piece = Image.new("RGBA", (img.width + 2 * g, img.height + 2 * g), (0, 0, 0, 0))
+                piece.paste(img, (g, g))
+                if r > 0.3:
+                    piece = piece.filter(ImageFilter.GaussianBlur(r))
+                cy += f * ts.size * 0.65
+            else:   # turn in from -200° while growing from 20%
+                sc = 0.2 + 0.8 * (1 - f)
+                piece = img.resize((max(1, round(img.width * sc)), max(1, round(img.height * sc))), Image.LANCZOS)
+                piece = piece.rotate(200 * f, resample=Image.BICUBIC, expand=True)
+            piece.putalpha(piece.getchannel("A").point(lambda v, a=1 - f: round(v * a)))
         _paste(canvas, piece, cx, cy)
     return canvas, stats
 
