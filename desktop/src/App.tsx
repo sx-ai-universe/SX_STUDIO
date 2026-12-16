@@ -24,6 +24,7 @@ import { Help } from "./pages/Help";
 import { Projects } from "./pages/Projects";
 import { Settings } from "./pages/Settings";
 import { connect } from "./services/engine";
+import { clearFieldHistory, installFieldHistory } from "./lib/fieldHistory";
 import { useApp } from "./stores/app";
 
 function Page() {
@@ -71,6 +72,10 @@ export default function App() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, []);
+
+  // Undo / Redo of field changes in every tool; a tool's history ends when it is left
+  useEffect(() => { installFieldHistory(); }, []);
+  useEffect(() => { clearFieldHistory(); }, [page]);
 
   // Ctrl+N: new project
   useEffect(() => {

@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowRight, Bell, ChevronDown, Home, Moon, RotateCw, Search, Sun } from "lucide-react";
+import { canRedo, canUndo, onHistory, sendUndoKey } from "../lib/fieldHistory";
+import { ArrowLeft, ArrowRight, Bell, Redo2, Undo2, ChevronDown, Home, Moon, RotateCw, Search, Sun } from "lucide-react";
 import profilePhoto from "../assets/profile.png";
 import { useT } from "../i18n";
 import { useEffect, useRef, useState } from "react";
@@ -34,6 +35,9 @@ export function TopBar() {
     window.addEventListener("mouseup", mouse);
     return () => { window.removeEventListener("keydown", key); window.removeEventListener("mouseup", mouse); };
   }, [goBack, goForward]);
+  const [, bump] = useState(0);
+  useEffect(() => onHistory(() => bump((n) => n + 1)), []);
+  const ownHistory = page === "caption-studio" || page === "srt-editor" || page === "motion-graphics";   // editors with their own undo
   const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const bellRef = useClickAway(() => setBellOpen(false));
@@ -59,6 +63,11 @@ export function TopBar() {
           className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><ArrowLeft size={19} /></button>
         <button onClick={goForward} disabled={!fwdStack.length} title="Forward again (Alt+→)"
           className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><ArrowRight size={19} /></button>
+        <span className="w-px h-6 bg-line mx-1" />
+        <button onMouseDown={(e) => e.preventDefault()} onClick={() => sendUndoKey(false)} disabled={!ownHistory && !canUndo()} title="Undo the last change in this tool (Ctrl+Z)"
+          className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><Undo2 size={18} /></button>
+        <button onMouseDown={(e) => e.preventDefault()} onClick={() => sendUndoKey(true)} disabled={!ownHistory && !canRedo()} title="Redo (Ctrl+Y)"
+          className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><Redo2 size={18} /></button>
       </div>
       <nav className="glass !rounded-full flex items-center p-1">
         {tab("projects", t("Projects"))}
