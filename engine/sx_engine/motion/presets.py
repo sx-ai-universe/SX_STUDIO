@@ -16,8 +16,8 @@ from sx_engine.motion import comp as C
 CATEGORIES = [
     ("titles", "Animated Titles", 1), ("lower_thirds", "Lower Thirds", 1), ("callouts", "Callouts & Annotations", 1),
     ("social", "Social Media Graphics", 1), ("infographics", "Infographics", 1), ("logo", "Logo Animation", 1),
-    ("shapes", "Shape Animation", 2), ("3d", "3D Motion Graphics", 3), ("transitions", "Motion Transitions", 2),
-    ("backgrounds", "Animated Backgrounds", 2), ("particles", "Particle Effects", 3), ("text", "Text Animation", 2),
+    ("shapes", "Shape Animation", 1), ("3d", "3D Motion Graphics", 3), ("transitions", "Motion Transitions", 1),
+    ("backgrounds", "Animated Backgrounds", 1), ("particles", "Particle Effects", 3), ("text", "Text Animation", 1),
 ]
 CATEGORY_IDS = {c[0] for c in CATEGORIES} | {"custom"}
 
@@ -366,6 +366,149 @@ def logo_minimal(tag="SX STUDIO", accent="#FFFFFF", dur=4.0):
     return _with_reveal(c, {"Name": "center"})
 
 
+# ---------------- Shape Animation ----------------
+def shape_burst(colors=("#8B5CF6", "#22D3EE", "#F472B6", "#FACC15"), dur=3.0):
+    layers = []
+    for i, col in enumerate(colors):
+        t = 0.12 * i
+        layers.append(shape(f"Ring {i + 1}", "ellipse", 960, 540, 300, 300, "#000000", fill=False, stroke_width=14 - 2 * i,
+                            stroke_color=col, keys={"scale_x": [k(t, 0, "out"), k(t + 1.2, 1.3 + 0.5 * i)],
+                                                    "scale_y": [k(t, 0, "out"), k(t + 1.2, 1.3 + 0.5 * i)],
+                                                    "opacity": [k(t, 1), k(t + 0.7, 1, "in"), k(t + 1.3, 0)]}))
+    layers.append(shape("Core", "ellipse", 960, 540, 120, 120, colors[0], keys={
+        "scale_x": [k(0, 0, "bezier", BACK), k(0.5, 1), k(dur - 0.4, 1, "in"), k(dur, 0)],
+        "scale_y": [k(0, 0, "bezier", BACK), k(0.5, 1), k(dur - 0.4, 1, "in"), k(dur, 0)]}))
+    return comp("Shape Burst", layers, dur=dur)
+
+
+def shape_orbit(colors=("#A78BFA", "#22D3EE", "#F472B6"), dur=4.0):
+    layers = [shape("Center", "ellipse", 960, 540, 90, 90, "#FFFFFF", keys={"opacity": fade(0, dur, 0.4)})]
+    for i, col in enumerate(colors):
+        r0, size, radius = 0.5 + i * 0.25, 46 - 8 * i, 200 + 100 * i
+        # the anchor sits `radius` left of the dot, on the centre: turning the layer moves the dot round it
+        layers.append(shape(f"Moon {i + 1}", "ellipse", 960, 540, size, size, col, ax=0.5 - radius / size,
+                            keys={"rotation": [k(0, 120 * i, "linear"), k(dur, 120 * i + 360 * r0 * (1 if i % 2 == 0 else -1))],
+                                  "opacity": fade(0, dur, 0.4)}))
+    return comp("Orbit Dots", layers, dur=dur)
+
+
+def shape_bars(colors=("#7C3AED", "#A78BFA", "#22D3EE", "#F472B6", "#FACC15"), dur=3.0):
+    layers = []
+    for i, col in enumerate(colors):
+        t = 0.08 * i
+        layers.append(shape(f"Bar {i + 1}", "rect", 760 + 100 * i, 640, 60, 360, col, ay=1, radius=30, keys={
+            "scale_y": [k(t, 0, "bezier", BACK), k(t + 0.6, 1), k(t + 1.1, 0.4, "in_out"), k(t + 1.6, 1), k(dur - 0.5 + t * 0.5, 1, "in"),
+                        k(dur, 0)]}))
+    return comp("Bouncing Bars", layers, dur=dur)
+
+
+# ---------------- Motion Transitions (transparent: lay them over a cut) ----------------
+def trans_wipe(colors=("#7C3AED", "#22D3EE", "#0F172A"), dur=1.6):
+    layers = []
+    for i, col in enumerate(colors):
+        t = 0.1 * i
+        layers.append(shape(f"Panel {i + 1}", "rect", 960, 540, 1920, 1080, col, ax=0, keys={
+            "x": [k(t, 1920, "bezier", [0.7, 0, 0.3, 1]), k(t + 0.65, 0), k(0.9 + t, 0, "bezier", [0.7, 0, 0.3, 1]), k(1.5 + t, -1920)]}))
+    for lay in layers:
+        lay["transform"]["anchor_x"] = 0
+    return comp("Colour Wipe", layers, dur=dur)
+
+
+def trans_circle(color="#7C3AED", dur=1.6):
+    return comp("Circle Reveal", [
+        shape("Circle", "ellipse", 960, 540, 2300, 2300, color, keys={
+            "scale_x": [k(0, 0, "bezier", [0.7, 0, 0.3, 1]), k(0.7, 1), k(0.9, 1, "bezier", [0.7, 0, 0.3, 1]), k(1.6, 0)],
+            "scale_y": [k(0, 0, "bezier", [0.7, 0, 0.3, 1]), k(0.7, 1), k(0.9, 1, "bezier", [0.7, 0, 0.3, 1]), k(1.6, 0)]}),
+    ], dur=dur)
+
+
+def trans_stripes(color="#F472B6", n=6, dur=1.6):
+    h = 1080 / n
+    layers = []
+    for i in range(n):
+        t = 0.05 * i
+        layers.append(shape(f"Stripe {i + 1}", "rect", 0, h * i, 1920, h + 2, color, ax=0, ay=0, keys={
+            "scale_x": [k(t, 0, "bezier", [0.7, 0, 0.3, 1]), k(t + 0.5, 1)],
+            "x": [k(0.85 + t, 0, "bezier", [0.7, 0, 0.3, 1]), k(1.35 + t, 1920)]}))
+    return comp("Stripes Swipe", layers, dur=dur)
+
+
+# ---------------- Animated Backgrounds ----------------
+def bg_glow(bg="#0B0B1E", colors=("#7C3AED", "#22D3EE", "#DB2777"), dur=8.0):
+    spots = [(500, 380), (1400, 300), (1100, 800)]
+    layers = []
+    for i, ((x, y), col) in enumerate(zip(spots, colors)):
+        layers.append(shape(f"Glow {i + 1}", "ellipse", x, y, 900, 900, col, opacity=0.55, blur=160, keys={
+            "x": [k(0, x, "in_out"), k(dur / 2, x + (180 if i % 2 else -180), "in_out"), k(dur, x)],
+            "y": [k(0, y, "in_out"), k(dur / 2, y + (-120 if i else 140), "in_out"), k(dur, y)]}))
+    return comp("Gradient Glow (loops)", layers, dur=dur, bg=bg)
+
+
+def bg_shapes(bg="#111827", colors=("#8B5CF6", "#22D3EE", "#F472B6", "#FACC15", "#34D399"), dur=8.0):
+    import random
+    rnd = random.Random(7)  # fixed: the same every time
+    layers = []
+    for i in range(10):
+        col = colors[i % len(colors)]
+        kind = ("rect", "ellipse", "triangle")[i % 3]
+        x, y, s = rnd.uniform(100, 1820), rnd.uniform(100, 980), rnd.uniform(40, 120)
+        layers.append(shape(f"Shape {i + 1}", kind, x, y, s, s, col, radius=s * 0.2, fill=i % 2 == 0, stroke_width=0 if i % 2 == 0 else 6,
+                            stroke_color=col, opacity=0.35, keys={
+                                "rotation": [k(0, 0, "linear"), k(dur, 360 if i % 2 else -360)],
+                                "y": [k(0, y, "in_out"), k(dur / 2, y - 60, "in_out"), k(dur, y)]}))
+    return comp("Floating Shapes (loops)", layers, dur=dur, bg=bg)
+
+
+def bg_bokeh(bg="#0A0A1F", color="#C4B5FD", dur=8.0):
+    import random
+    rnd = random.Random(3)
+    layers = []
+    for i in range(14):
+        x, y, s = rnd.uniform(0, 1920), rnd.uniform(0, 1080), rnd.uniform(60, 220)
+        layers.append(shape(f"Light {i + 1}", "ellipse", x, y, s, s, color, opacity=rnd.uniform(0.12, 0.35), blur=s * 0.15, keys={
+            "x": [k(0, x, "in_out"), k(dur / 2, x + rnd.uniform(-90, 90), "in_out"), k(dur, x)],
+            "y": [k(0, y, "in_out"), k(dur / 2, y + rnd.uniform(-60, 60), "in_out"), k(dur, y)]}))
+    return comp("Bokeh Lights (loops)", layers, dur=dur, bg=bg)
+
+
+# ---------------- Text Animation ----------------
+def text_typewriter(line="টাইপ হচ্ছে একটি একটি করে...", color="#FFFFFF", dur=4.0):
+    c = comp("Typewriter", [
+        text("Text", line, 960, 540, 84, color, keys={"reveal": [k(0.2, 0, "linear"), k(2.2, 1)], "opacity": [k(dur - 0.4, 1, "in"), k(dur, 0)]}),
+        shape("Cursor", "rect", 960, 540, 6, 100, "#A78BFA", keys={"opacity": [k(0, 1, "hold"), k(0.4, 0, "hold"), k(0.8, 1, "hold"), k(1.2, 0, "hold"),
+                                                                                k(1.6, 1, "hold"), k(2.0, 0, "hold"), k(2.4, 1, "hold"), k(2.8, 0, "hold"),
+                                                                                k(3.2, 1, "hold"), k(3.6, 0, "hold")]}),
+    ], dur=dur)
+    txt, cur = c["layers"]
+    try:  # the cursor runs along the text as it is typed: from its left edge to its right edge
+        img, kk, _ = C.text_image(txt)
+        half = img.width / kk / 2 - 4 * 1
+    except Exception:
+        half = 400
+    cur["keys"]["x"] = [{"t": 0.2, "v": 960 - half, "ease": "linear"}, {"t": 2.2, "v": 960 + half + 8, "ease": "linear"}]
+    return c
+
+
+def text_words(words=("এক", "দুই", "তিন!"), colors=("#FFFFFF", "#FACC15", "#F472B6"), dur=3.5):
+    layers, x0, gap = [], 960 - 300 * (len(words) - 1) / 2, 300
+    for i, (w, col) in enumerate(zip(words, colors)):
+        t = 0.25 + 0.35 * i
+        layers.append(text(f"Word {i + 1}", w, x0 + gap * i, 540, 130, col, shadow_opacity=0.4, shadow_blur=14, keys={
+            "scale_x": [k(t, 0, "bezier", BACK), k(t + 0.45, 1)], "scale_y": [k(t, 0, "bezier", BACK), k(t + 0.45, 1)],
+            "rotation": [k(t, -12, "out"), k(t + 0.45, 0)], "opacity": [k(t, 0), k(t + 0.1, 1), k(dur - 0.3, 1, "in"), k(dur, 0)]}))
+    return comp("Word Pop", layers, dur=dur)
+
+
+def text_rise(line1="নতুন ভিডিও", line2="প্রতি শুক্রবার", color="#FFFFFF", accent="#22D3EE", dur=4.0):
+    c = comp("Rise & Fade Lines", [
+        text("Line 1", line1, 960, 490, 110, color, keys={"y": [k(0.1, 560, "bezier", SMOOTH), k(0.9, 490)], "reveal": [k(0.1, 0, "bezier", SMOOTH), k(0.9, 1)],
+                                                         "opacity": [k(dur - 0.5, 1, "in"), k(dur, 0)], "blur": [k(0.1, 10), k(0.7, 0)]}),
+        text("Line 2", line2, 960, 610, 64, accent, letter_spacing=4, keys={"y": [k(0.4, 680, "bezier", SMOOTH), k(1.2, 610)],
+                                                                            "reveal": [k(0.4, 0, "bezier", SMOOTH), k(1.2, 1)], "opacity": [k(dur - 0.5, 1, "in"), k(dur, 0)]}),
+    ], dur=dur)
+    return _with_reveal(c, {"Line 1": "up", "Line 2": "up"})
+
+
 BUILTIN = [
     ("titles", "title-cinematic", title_cinematic), ("titles", "title-pop", title_pop),
     ("titles", "title-split", title_split), ("titles", "title-minimal", title_minimal),
@@ -376,14 +519,32 @@ BUILTIN = [
     ("infographics", "ig-ring", info_ring), ("infographics", "ig-bars", info_bars), ("infographics", "ig-stat", info_stat),
     ("infographics", "ig-pie", info_pie),
     ("logo", "logo-shine", logo_shine), ("logo", "logo-ring", logo_ring), ("logo", "logo-minimal", logo_minimal),
+    ("shapes", "sh-burst", shape_burst), ("shapes", "sh-orbit", shape_orbit), ("shapes", "sh-bars", shape_bars),
+    ("transitions", "tr-wipe", trans_wipe), ("transitions", "tr-circle", trans_circle), ("transitions", "tr-stripes", trans_stripes),
+    ("backgrounds", "bg-glow", bg_glow), ("backgrounds", "bg-shapes", bg_shapes), ("backgrounds", "bg-bokeh", bg_bokeh),
+    ("text", "tx-typewriter", text_typewriter), ("text", "tx-words", text_words), ("text", "tx-rise", text_rise),
 ]
+
+
+def clean_fields(c: dict, fields) -> list[dict]:
+    """The texts a preset asks for when it is used ("Fill in"): [{layer_id, label}], text layers only, at most 12.
+    None = every plain text layer, labelled with its layer name."""
+    texts = {l["id"]: l for l in c["layers"] if l["type"] == "text" and not l["text"].get("counter")}
+    if fields is None:
+        return [{"layer_id": i, "label": l["name"]} for i, l in texts.items()][:12]
+    out = []
+    for f in fields if isinstance(fields, list) else []:
+        if isinstance(f, dict) and f.get("layer_id") in texts and all(o["layer_id"] != f["layer_id"] for o in out):
+            out.append({"layer_id": f["layer_id"], "label": str(f.get("label") or texts[f["layer_id"]]["name"])[:40]})
+    return out[:12]
 
 
 def builtin() -> list[dict]:
     out = []
     for cat, pid, fn in BUILTIN:
         c = fn()
-        out.append({"id": pid, "name": c["name"], "category": cat, "builtin": True, "comp": c})
+        out.append({"id": pid, "name": c["name"], "category": cat, "builtin": True, "comp": c,
+                    "fields": clean_fields(c, None)})
     return out
 
 
@@ -399,19 +560,20 @@ def custom() -> list[dict]:
     for f in sorted(_dir().glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
+            c = C.clean(d["comp"])
             out.append({"id": f.stem, "name": d["name"], "category": d.get("category", "custom"), "builtin": False,
-                        "comp": C.clean(d["comp"]), "created_at": d.get("created_at")})
+                        "comp": c, "fields": clean_fields(c, d.get("fields")), "created_at": d.get("created_at")})
         except Exception:  # a broken file must not hide the others
             continue
     return out
 
 
-def save_custom(name: str, category: str, composition: dict) -> dict:
+def save_custom(name: str, category: str, composition: dict, fields: list | None = None) -> dict:
     if category not in CATEGORY_IDS:
         category = "custom"
     c = C.clean(composition)
     pid = "u-" + uuid.uuid4().hex[:12]
-    rec = {"name": (name.strip() or c["name"])[:120], "category": category, "comp": c,
+    rec = {"name": (name.strip() or c["name"])[:120], "category": category, "comp": c, "fields": clean_fields(c, fields),
            "created_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     (_dir() / f"{pid}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
     return {"id": pid, "builtin": False, **rec}

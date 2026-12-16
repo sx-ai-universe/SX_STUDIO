@@ -298,3 +298,29 @@ def test_tracking_follows_a_moving_spot(tmp_path, monkeypatch):
     # the label keeps its offset from the spot
     t = r["points"][30][0]
     assert abs(C.value_at(moved, "x", t) - (centre(t)[0] + 600 - centre(0)[0])) < 6
+
+
+# ---------------- Phase 2: preset builder ----------------
+def test_preset_fields_saved_cleaned_and_defaulted(tmp_path, monkeypatch):
+    monkeypatch.setattr(P, "_dir", lambda: tmp_path)
+    c = P.lower_clean()
+    texts = [l for l in c["layers"] if l["type"] == "text"]
+    shape_id = next(l["id"] for l in c["layers"] if l["type"] == "shape")
+    rec = P.save_custom("Mine", "lower_thirds", c, [{"layer_id": texts[0]["id"], "label": "নাম"},
+                                                     {"layer_id": shape_id, "label": "not text"},
+                                                     {"layer_id": "nope", "label": "x"}])
+    assert rec["fields"] == [{"layer_id": texts[0]["id"], "label": "নাম"}]
+    back = next(p for p in P.custom() if p["id"] == rec["id"])
+    assert back["fields"] == rec["fields"]
+    # built-ins ask for every plain text, by layer name
+    b = next(p for p in P.builtin() if p["id"] == "lt-clean")
+    assert [f["label"] for f in b["fields"]] == [l["name"] for l in b["comp"]["layers"] if l["type"] == "text"]
+    # counters are not text fields
+    ring = next(p for p in P.builtin() if p["id"] == "ig-ring")
+    assert all(f["label"] != "Number" for f in ring["fields"])
+
+
+def test_every_category_built_so_far_has_presets():
+    have = {p["category"] for p in P.builtin()}
+    for cid, _, phase in P.CATEGORIES:
+        assert (cid in have) == (phase == 1), cid

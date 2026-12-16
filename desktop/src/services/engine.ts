@@ -241,7 +241,8 @@ export type MgLayer = { id: string; name: string; type: "text" | "shape" | "imag
   reveal_dir: "left" | "right" | "up" | "down" | "center"; keys: Partial<Record<string, MgKey[]>> };
 export type MgComp = { version: 1; name: string; width: number; height: number; fps: number; duration: number;
   background: string | null; layers: MgLayer[] };
-export type MgPreset = { id: string; name: string; category: string; builtin: boolean; comp: MgComp; created_at?: string };
+export type MgField = { layer_id: string; label: string };
+export type MgPreset = { id: string; name: string; category: string; builtin: boolean; comp: MgComp; fields?: MgField[]; created_at?: string };
 export type MgCategory = { id: string; name: string; phase: number };
 export type MgFormat = "prores" | "webm" | "mp4" | "gif" | "png" | "json";
 
@@ -466,8 +467,8 @@ export const Engine = {
     api<JobInfo>("/motion/burn", { method: "POST", body: JSON.stringify({ graphic, asset_id: assetId, at }) }),
   templates: (category?: string) => api<{ categories: Record<string, string>; templates: Template[] }>(`/templates${category ? `?category=${category}` : ""}`),
   mgCatalog: () => api<{ categories: MgCategory[]; presets: MgPreset[] }>("/mg/catalog"),
-  mgSavePreset: (name: string, category: string, comp: MgComp) =>
-    api<MgPreset>("/mg/presets", { method: "POST", body: JSON.stringify({ name, category, comp }) }),
+  mgSavePreset: (name: string, category: string, comp: MgComp, fields?: MgField[] | null) =>
+    api<MgPreset>("/mg/presets", { method: "POST", body: JSON.stringify({ name, category, comp, fields: fields ?? null }) }),
   mgDeletePreset: (id: string) => api<{ ok: boolean }>(`/mg/presets/${id}`, { method: "DELETE" }),
   mgComps: () => api<{ id: string; name: string; width: number; height: number; duration: number; layers: number; updated_at: string }[]>("/mg/comps"),
   mgComp: (id: string) => api<{ id: string; comp: MgComp }>(`/mg/comps/${id}`),

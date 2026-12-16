@@ -181,7 +181,7 @@ def _color(v, default: str) -> str:
 
 
 PROP_RANGE = {"x": (-20000, 20000), "y": (-20000, 20000), "scale_x": (-20, 20), "scale_y": (-20, 20),
-              "rotation": (-36000, 36000), "opacity": (0, 1), "anchor_x": (-5, 5), "anchor_y": (-5, 5),
+              "rotation": (-36000, 36000), "opacity": (0, 1), "anchor_x": (-40, 40), "anchor_y": (-40, 40),
               "skew_x": (-80, 80), "blur": (0, 400), "reveal": (0, 1), "w": (0, 8192), "h": (0, 8192),
               "sweep": (-360, 360), "count": (-1e12, 1e12)}
 

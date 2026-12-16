@@ -372,14 +372,28 @@ function PresetForm({ comp, onDone }: { comp: MgComp; onDone: () => void }) {
   const { notify } = useApp();
   const [name, setName] = useState(comp.name);
   const [cat, setCat] = useState("custom");
+  // preset builder: which texts the preset asks for when it is used, and under what label
+  const texts = comp.layers.filter((l) => l.type === "text" && !l.text?.counter);
+  const [fields, setFields] = useState(() => texts.map((l) => ({ layer_id: l.id, label: l.name, on: true })));
   return (
-    <div className="absolute right-0 top-11 z-30 w-72 glass !bg-panel-strong p-3 space-y-2 text-sm">
+    <div className="absolute right-0 top-11 z-30 w-80 glass !bg-panel-strong p-3 space-y-2 text-sm">
       <div className="font-semibold">Save as a reusable preset</div>
       <input value={name} onChange={(e) => setName(e.target.value)} className={`${inp} w-full`} placeholder="Preset name" />
       <select value={cat} onChange={(e) => setCat(e.target.value)} className={`${inp} w-full`}>{CATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      {!!fields.length && (
+        <div className="space-y-1">
+          <div className="text-xs text-muted">Ask for these texts when the preset is used (“Fill in”):</div>
+          {fields.map((f, i) => (
+            <div key={f.layer_id} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={f.on} onChange={(e) => setFields(fields.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)))} className="accent-violet-500" />
+              <input value={f.label} disabled={!f.on} onChange={(e) => setFields(fields.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
+                className={`${inp} flex-1 !h-7 text-xs disabled:opacity-40`} title={texts[i]?.text?.text} />
+            </div>))}
+        </div>
+      )}
       <div className="flex gap-2 justify-end">
         <button onClick={onDone} className="px-3 h-8 rounded-full hover:bg-chip">Cancel</button>
-        <button disabled={!name.trim()} onClick={async () => { try { await Engine.mgSavePreset(name, cat, comp); notify("Saved to the library", "success"); onDone(); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}
+        <button disabled={!name.trim()} onClick={async () => { try { await Engine.mgSavePreset(name, cat, comp, fields.filter((f) => f.on).map(({ layer_id, label }) => ({ layer_id, label }))); notify("Saved to the library", "success"); onDone(); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } }}
           className="px-4 h-8 rounded-full grad-accent text-white disabled:opacity-50">Save</button>
       </div>
     </div>

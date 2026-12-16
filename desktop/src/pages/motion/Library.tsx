@@ -1,5 +1,5 @@
-import { Clock, Copy, FileJson, FolderOpen, Plus, Search, Star, Trash2, Upload } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { Clock, Copy, FileJson, FolderOpen, PenLine, Plus, Search, Star, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
 import { useJob } from "../../hooks/useJob";
@@ -24,6 +24,7 @@ export function Library({ onOpen }: { onOpen: (comp: MgComp, id: string | null, 
   const [view, setView] = useState<View>({ kind: "cat", id: "titles" });
   const [q, setQ] = useState("");
   const [fav, setFav] = useState(() => readList(FAV));
+  const [filling, setFilling] = useState<MgPreset | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const [, setJob] = useJob((j) => {
     if (j.status === "done") { const out = (j.result as { output: string }).output; notify(`Saved: ${out}`, "success"); window.sx?.showInFolder(out); }
@@ -50,7 +51,7 @@ export function Library({ onOpen }: { onOpen: (comp: MgComp, id: string | null, 
   };
   const err = (e: unknown) => notify(e instanceof Error ? e.message : String(e), "error");
   const duplicate = async (p: MgPreset) => {
-    try { await Engine.mgSavePreset(`${p.name} (copy)`, p.category, p.comp); reload(); notify("Copied to My presets", "success"); } catch (e) { err(e); }
+    try { await Engine.mgSavePreset(`${p.name} (copy)`, p.category, p.comp, p.fields); reload(); notify("Copied to My presets", "success"); } catch (e) { err(e); }
   };
   const importJson = async (f: File) => {
     try {
@@ -133,6 +134,7 @@ export function Library({ onOpen }: { onOpen: (comp: MgComp, id: string | null, 
                     </div>
                     <button title={fav.includes(p.id) ? "Remove from favorites" : "Add to favorites"} onClick={() => toggleFav(p.id)}
                       className={`p-1.5 rounded-lg hover:bg-black/20 ${fav.includes(p.id) ? "text-amber-400" : "text-muted"}`}><Star size={15} fill={fav.includes(p.id) ? "currentColor" : "none"} /></button>
+                    {!!p.fields?.length && <button title="Fill in the text (quick form)" onClick={() => setFilling(p)} className="p-1.5 rounded-lg hover:bg-black/20 text-muted"><PenLine size={15} /></button>}
                     <button title="Duplicate into My presets" onClick={() => duplicate(p)} className="p-1.5 rounded-lg hover:bg-black/20 text-muted"><Copy size={15} /></button>
                     <button title="Export as a JSON file" onClick={async () => { try { setJob(await Engine.mgExport({ ...p.comp, name: p.name }, "json")); } catch (e) { err(e); } }}
                       className="p-1.5 rounded-lg hover:bg-black/20 text-muted"><FileJson size={15} /></button>
@@ -146,6 +148,38 @@ export function Library({ onOpen }: { onOpen: (comp: MgComp, id: string | null, 
         </div>
         <p className="text-[11px] text-faint mt-2 flex items-center gap-1"><FolderOpen size={12} /> Hover a card to play it. Every preset opens as editable layers and keyframes.</p>
       </section>
+      {filling && <FillIn p={filling} onClose={() => setFilling(null)} onOpen={(c) => { markRecent(filling.id); onOpen(c, null, filling.id); }} />}
+    </div>
+  );
+}
+
+/** "Fill in": the preset's own questions (its fields), a live preview, then the editor with the answers in place. */
+function FillIn({ p, onClose, onOpen }: { p: MgPreset; onClose: () => void; onOpen: (c: MgComp) => void }) {
+  const [vals, setVals] = useState<Record<string, string>>(() =>
+    Object.fromEntries((p.fields ?? []).map((f) => [f.layer_id, p.comp.layers.find((l) => l.id === f.layer_id)?.text?.text ?? ""])));
+  const build = (v: Record<string, string>): MgComp => ({ ...p.comp, layers: p.comp.layers.map((l) => (l.id in v && l.text ? { ...l, text: { ...l.text, text: v[l.id] } } : l)) });
+  const [shown, setShown] = useState(() => build(vals));
+  useEffect(() => { const h = setTimeout(() => setShown(build(vals)), 350); return () => clearTimeout(h); }, [vals]);  // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="fixed inset-0 z-40 bg-black/60 grid place-items-center p-6" onClick={onClose}>
+      <div className="glass !bg-panel-strong w-full max-w-3xl p-5 space-y-3 text-sm" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center"><span className="text-lg font-semibold flex-1">Fill in “{p.name}”</span>
+          <button onClick={onClose} className="p-1 rounded-full hover:bg-chip"><X size={18} /></button></div>
+        <div className="grid grid-cols-[1fr_260px] gap-4">
+          <Preview comp={shown} play className="rounded-xl" />
+          <div className="space-y-2">
+            {(p.fields ?? []).map((f) => (
+              <label key={f.layer_id} className="block"><span className="text-xs text-muted">{f.label}</span>
+                <textarea rows={2} value={vals[f.layer_id] ?? ""} onChange={(e) => setVals({ ...vals, [f.layer_id]: e.target.value })}
+                  className="w-full bg-black/25 border border-line rounded-lg p-2 outline-none text-[15px]" /></label>
+            ))}
+          </div>
+        </div>
+        <div className="flex justify-end gap-2">
+          <GhostButton onClick={onClose}>Cancel</GhostButton>
+          <PrimaryButton onClick={() => onOpen(build(vals))}>Open in the editor</PrimaryButton>
+        </div>
+      </div>
     </div>
   );
 }

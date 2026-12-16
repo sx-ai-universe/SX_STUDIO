@@ -255,6 +255,7 @@ class MgPreset(BaseModel):
     name: str = Field(max_length=120)
     category: str = Field("custom", max_length=30)
     comp: dict
+    fields: list[dict] | None = None   # the texts "Fill in" asks for: [{layer_id, label}]
 
 
 class MgLayerImage(BaseModel):
@@ -831,7 +832,7 @@ def create_app() -> FastAPI:
 
     @app.post("/mg/presets", dependencies=auth)
     def mg_save_preset(body: MgPreset) -> dict:
-        return _cap_errors(lambda: mg_presets.save_custom(body.name, body.category, body.comp))
+        return _cap_errors(lambda: mg_presets.save_custom(body.name, body.category, body.comp, body.fields))
 
     @app.delete("/mg/presets/{pid}", dependencies=auth)
     def mg_delete_preset(pid: str) -> dict:
