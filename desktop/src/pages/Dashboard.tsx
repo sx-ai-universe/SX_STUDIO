@@ -1,6 +1,7 @@
 import { ArrowRight, Database, Film, FolderOpen, Layers, Maximize, MoreHorizontal, Pause, Play, Plus, Scissors, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SxHeroArt } from "../components/SxLogo";
+import { StudioCube, SystemPulse } from "./DashboardExtras";
 import { EmptyState, ErrorNote, GhostButton, Panel, PrimaryButton, timeAgo } from "../components/ui";
 import { useEngineData } from "../hooks/useEngineData";
 import { Engine, type DayCount, type Project } from "../services/engine";
@@ -17,6 +18,8 @@ export function Dashboard() {
       <VideoPreview />
       <WeeklyStats />
       <RecentProjects />
+      <SystemPulse />
+      <StudioCube />
     </div>
   );
 }
