@@ -48,7 +48,7 @@ export function TextAnimation() {
       for (let f = 0; f < n && !stop; f++) {
         const tt = f / FPS;
         // identical states (e.g. the same highlighted word) are rendered once
-        const key = anim === "pop" || anim === "fade" || ["typewriter", "letter_spin", "letter_rise", "slide_up", "blur_in"].includes(anim) ? `${f}` : `${ws.filter((w) => w.start <= tt).length}`;
+        const key = anim === "pop" || anim === "fade" || ["typewriter", "slide_up", "blur_in"].includes(anim) ? `${f}` : `${ws.filter((w) => w.start <= tt).length}`;
         if (key === last && out.length && f > 6 && f < n - 4) { out.push(out[out.length - 1]); continue; }
         last = key;
         try { out.push(await renderCue(text, style, W, H, { start: 0, end: dur, words: ws, t: tt })); } catch { break; }

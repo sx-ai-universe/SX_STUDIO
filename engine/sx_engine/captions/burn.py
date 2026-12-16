@@ -32,15 +32,12 @@ ANIMATIONS = {
     "pop": "Pop in + highlight the spoken word",
     "fade": "Fade in and out",
     "typewriter": "Typed in from the left with a cursor, then the spoken word lights up",
-    "letter_spin": "Each letter spins in, then the spoken word lights up",
-    "letter_rise": "Letters rise in one after another, then the spoken word lights up",
     "slide_up": "The line slides up, then the spoken word lights up",
     "blur_in": "The line comes out of a blur, then the spoken word lights up",
 }
 # animations with an entrance drawn frame by frame, then the spoken word in the highlight colour
-INTRO = ("typewriter", "letter_spin", "letter_rise", "slide_up", "blur_in")
-TYPE_MAX, SPIN_MAX = 2.5, 1.6         # the typing / spinning in takes at most this long (seconds)
-SPIN_DUR, SPIN_STAGGER = 0.4, 0.04    # one letter's spin, and the gap before the next one starts
+INTRO = ("typewriter", "slide_up", "blur_in")
+TYPE_MAX = 2.5   # the typing takes at most this long (seconds)
 
 
 @dataclass
@@ -110,7 +107,7 @@ def _one_line_height(st: "CaptionStyle", w: int, h: int, ts) -> int:
 
 def render_cue(text: str, st: CaptionStyle, w: int, h: int, *, word_colors: list[str | None] | None = None,
                scale: float = 1.0, alpha: float = 1.0, letters: int | None = None,
-               spin: float | None = None, span: float = 10.0, intro: dict | None = None) -> tuple[Image.Image, dict]:
+               intro: dict | None = None) -> tuple[Image.Image, dict]:
     """The caption as it will appear on a w x h frame (transparent image + where it goes).
     word_colors / scale / alpha are one animation state (see states())."""
     k = _scale(w, h)
@@ -123,11 +120,7 @@ def render_cue(text: str, st: CaptionStyle, w: int, h: int, *, word_colors: list
                       background_radius=st.background_radius * k,
                       padding=8 * k + (st.background_padding * k if st.background_color else 0))
     dy = 0.0
-    if intro and intro["kind"] in ("letter_spin", "letter_rise"):
-        img, stats = _spun(text, st, ts, intro["t"], intro["span"], intro["kind"])
-    elif spin is not None:
-        img, stats = _spun(text, st, ts, spin, span)
-    elif intro:
+    if intro:
         img, stats, dy = _entrance(text, st, ts, word_colors, intro)
     else:
         img, stats = tr.render(text, st.font_id, ts, word_colors, letters)
@@ -152,59 +145,6 @@ def render_cue(text: str, st: CaptionStyle, w: int, h: int, *, word_colors: list
         a = img.getchannel("A").point(lambda v: round(v * max(alpha, 0)))
         img.putalpha(a)
     return img, {"x": x, "y": y, "w": img.width, "h": img.height, "notdef": stats.get("notdef", 0)}
-
-
-def _spin_timing(n: int, span: float) -> tuple[float, float]:
-    """(one letter's spin, gap between letters): shortened so the whole spin-in fits SPIN_MAX and the cue."""
-    total = min(SPIN_MAX, span * 0.8, SPIN_DUR + SPIN_STAGGER * max(0, n - 1))
-    k = total / (SPIN_DUR + SPIN_STAGGER * max(0, n - 1)) if n else 1
-    return SPIN_DUR * k, SPIN_STAGGER * k
-
-
-def _spun(text: str, st: "CaptionStyle", ts, tl: float, span: float = 10.0, kind: str = "letter_spin") -> tuple[Image.Image, dict]:
-    """Letter spin / letter rise at tl seconds into the cue, as the motion graphics presets of the same name:
-    spin = letters in a fixed random order turn in from -200° and grow from 20%; rise = letters one after another
-    come up from below out of a blur. The background box (if any) stays still under them."""
-    import random
-    canvas, stats = tr.render(text, st.font_id, ts, None, 0)   # the background box only (same size as the whole line)
-    _, pieces = tr.render_units(text, st.font_id, ts, "letter")
-    dur, gap = _spin_timing(len(pieces), span)
-    order = list(range(len(pieces)))
-    if kind == "letter_spin":
-        rank = sorted(order, key=lambda i: (random.Random(977 * 1000 + i).random(), i))
-        order = [0] * len(pieces)
-        for r, i in enumerate(rank):
-            order[i] = r
-    for i, (img, px, py) in enumerate(pieces):
-        u = min(max((tl - order[i] * gap) / dur, 0.0), 1.0) if dur > 0 else 1.0
-        if u <= 0:
-            continue
-        f = (1 - u) ** 3   # how far from its place (ease out)
-        piece = img
-        cx, cy = px + img.width / 2, py + img.height / 2
-        if f > 1e-3:
-            if kind == "letter_rise":   # up from below, out of a blur, fading in
-                r = f * ts.size * 0.07
-                g = math.ceil(r * 2.5) + 1
-                piece = Image.new("RGBA", (img.width + 2 * g, img.height + 2 * g), (0, 0, 0, 0))
-                piece.paste(img, (g, g))
-                if r > 0.3:
-                    piece = piece.filter(ImageFilter.GaussianBlur(r))
-                cy += f * ts.size * 0.65
-            else:   # turn in from -200° while growing from 20%
-                sc = 0.2 + 0.8 * (1 - f)
-                piece = img.resize((max(1, round(img.width * sc)), max(1, round(img.height * sc))), Image.LANCZOS)
-                piece = piece.rotate(200 * f, resample=Image.BICUBIC, expand=True)
-            piece.putalpha(piece.getchannel("A").point(lambda v, a=1 - f: round(v * a)))
-        _paste(canvas, piece, cx, cy)
-    return canvas, stats
-
-
-def _paste(canvas: Image.Image, piece: Image.Image, cx: float, cy: float) -> None:
-    x, y = round(cx - piece.width / 2), round(cy - piece.height / 2)
-    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    layer.paste(piece, (x, y))
-    canvas.alpha_composite(layer)
 
 
 def _entrance(text: str, st: "CaptionStyle", ts, word_colors, intro: dict) -> tuple[Image.Image, dict, float]:
@@ -253,9 +193,6 @@ def intro_length(anim: str, text: str, span: float) -> float:
     L = tr.letter_count(text)
     if anim == "typewriter":
         return min(TYPE_MAX, span * 0.6, max(0.35, L * 0.06))
-    if anim in ("letter_spin", "letter_rise"):
-        dur, gap = _spin_timing(L, span)
-        return dur + gap * max(0, L - 1)
     return min(0.35, span * 0.5)
 
 

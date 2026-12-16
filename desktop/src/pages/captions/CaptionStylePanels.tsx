@@ -171,8 +171,6 @@ const ANIM_CARDS: [CaptionAnimation, string, string][] = [
   ["reveal", "Word by word", "Words appear as they are spoken"], ["pop", "Pop + highlight", "Each word pops in"],
   ["fade", "Fade", "Line fades in and out"],
   ["typewriter", "Typewriter", "Typed in with a cursor, then the spoken word lights up"],
-  ["letter_spin", "Letter spin", "Letters spin in, then the spoken word lights up"],
-  ["letter_rise", "Letter rise", "Letters rise in, then the spoken word lights up"],
   ["slide_up", "Slide up", "Line slides up, then the spoken word lights up"],
   ["blur_in", "Blur in", "Line comes out of a blur, then the spoken word lights up"],
 ];
