@@ -154,7 +154,7 @@ class LLMRuntime:
                     return self.status()
             except httpx.HTTPError:
                 pass
-            time.sleep(0.5)
+            time.sleep(0.15)
         self.stop()
         self.state, self.error = "error", "AI server did not become ready within 3 minutes."
         raise RuntimeError(self.error)
@@ -205,6 +205,42 @@ class LLMRuntime:
 
 
 runtime = LLMRuntime()
+
+
+def _free_ram_bytes() -> int:
+    try:
+        import psutil
+        return int(psutil.virtual_memory().available)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def warm(model_id: str) -> None:
+    """Read the model file once in the background so Windows keeps it in its file cache (RAM).
+    On a hard disk the first start then takes seconds instead of half a minute. Uses spare RAM only:
+    skipped when the file would not fit with 4 GB to spare; Windows frees that cache by itself when
+    another program needs the memory. Nothing is loaded on the GPU."""
+    def run() -> None:
+        try:
+            s = manager.spec(model_id)
+            d = manager.installed_path(model_id)
+            if not s or d is None:
+                return
+            f = d / s["files"][0]["path"]
+            size = f.stat().st_size
+            if _free_ram_bytes() < size + 4 * 1024**3:
+                log.info("AI warm-up skipped: not enough free RAM for %s", f.name)
+                return
+            t = time.time()
+            with f.open("rb", buffering=0) as fh:
+                while fh.read(16 * 1024 * 1024):
+                    if runtime.state in ("starting", "running"):
+                        break  # the server is reading it now anyway
+                    time.sleep(0.002)  # stay gentle on the disk
+            log.info("AI model %s warmed in %.1fs", f.name, time.time() - t)
+        except OSError as e:
+            log.info("AI warm-up skipped: %s", e)
+    threading.Thread(target=run, name="llm-warm", daemon=True).start()
 
 
 def parse_json(text: str) -> dict:

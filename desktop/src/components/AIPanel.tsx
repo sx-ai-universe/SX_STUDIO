@@ -160,7 +160,7 @@ export function AIPanel() {
         className="flex items-center gap-2 rounded-full border border-line bg-chip pl-4 pr-1.5 h-14">
         <Sparkles size={18} className="text-muted" />
         <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={online ? "Ask anything… (বাংলাতেও লিখতে পারেন)" : "Ask anything…"}
-          className="flex-1 bg-transparent outline-none text-[15px] placeholder:text-faint" maxLength={4000} />
+          className="flex-1 bg-transparent outline-none focus-visible:outline-none! text-[15px] placeholder:text-faint" maxLength={4000} />
         <button type="submit" title="Send" disabled={!input.trim() || thinking}
           className="grid place-items-center w-11 h-11 rounded-full grad-accent text-white disabled:opacity-50">
           <Send size={18} />

@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from sx_engine import __version__
 from sx_engine.ai import assistant, asr, tools as ai_tools
 from sx_engine.ai import providers as ai_providers
+from sx_engine.ai import llm as llm_module
 from sx_engine.ai.llm import runtime as llm
 from sx_engine.core.jobs import jobs
 from sx_engine.captions import cues as cap_cues
@@ -326,15 +327,29 @@ def _recommendation() -> dict:
     return recommend.recommend(detect.system_info(), s["performance_mode"], s["vram_budget_percent"])
 
 
+def _pick_llm() -> str | None:
+    """The language model Start AI uses: the recommended one if installed, else the last installed one."""
+    wanted = _recommendation()["llm"]["model_id"]
+    installed = [m["id"] for m in models.catalog() if m["kind"] == "llm" and models.is_installed(m["id"])]
+    if not installed:
+        return None
+    return wanted if wanted in installed else installed[-1]
+
+
+def _warm_llm() -> None:
+    detect.system_info()
+    m = _pick_llm()
+    if m:
+        llm_module.warm(m)
+
+
 def _start_llm(model_id: str | None) -> dict:
     rec = _recommendation()
     info = detect.system_info()
     if model_id is None:
-        wanted = rec["llm"]["model_id"]
-        installed = [m["id"] for m in models.catalog() if m["kind"] == "llm" and models.is_installed(m["id"])]
-        if not installed:
+        model_id = _pick_llm()
+        if model_id is None:
             raise RuntimeError("No language model is installed. Install one in the AI Model Manager.")
-        model_id = wanted if wanted in installed else installed[-1]
     runtime_id = models.best_runtime(info)
     if not models.is_installed(runtime_id):
         raise RuntimeError(f"The AI Runtime ({models.spec(runtime_id)['name']}) is not installed.")
@@ -354,6 +369,8 @@ def _performance_payload() -> dict:
 async def lifespan(_app: FastAPI):
     # Hardware + NVENC probing takes a few seconds; do it in the background.
     asyncio.get_running_loop().run_in_executor(None, detect.system_info)
+    # Read the AI model file into spare RAM in the background, so Start AI is quick even on a hard disk.
+    asyncio.get_running_loop().run_in_executor(None, _warm_llm)
     from sx_engine.gpu import workload
     workload.thermal.start()  # temperature watchdog: warns, and slows SX Studio down if the PC gets too hot
     log.info("SX Engine %s listening on 127.0.0.1:%s, data in %s", __version__, settings.port, settings.data_dir)
