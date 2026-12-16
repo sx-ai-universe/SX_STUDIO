@@ -197,7 +197,8 @@ function createWindow() {
       webSecurity: true,
     },
   });
-  mainWindow.once("ready-to-show", () => mainWindow.show());
+  // always open full screen size (maximized) on whatever monitor this is
+  mainWindow.once("ready-to-show", () => { mainWindow.maximize(); mainWindow.show(); });
 
   // Links open in the user's browser, never inside the app window.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

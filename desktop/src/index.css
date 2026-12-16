@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* Screen-size modes, picked automatically by the browser from the window size:
+   fit   = big enough to show the whole dashboard on one screen (laptops 1920x1080 and up)
+   short = shorter screens: same layout, tighter spacing so it still fits */
+@custom-variant fit (@media (min-width: 1280px) and (min-height: 760px));
+@custom-variant short (@media (max-height: 1150px));
+/* tiny = laptop screens (e.g. 1920x1080 at 125%): tighter still */
+@custom-variant tiny (@media (max-height: 900px));
 
 /* ---------- SX design tokens ---------- */
 :root {

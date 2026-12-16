@@ -14,9 +14,9 @@ export function Avatar({ name, size = 44 }: { name: string; size?: number }) {
 
 export function Panel({ title, action, children, className = "" }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`glass p-5 ${className}`}>
+    <section className={`glass p-5 short:p-4 tiny:p-3 ${className}`}>
       {(title || action) && (
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center justify-between mb-3 short:mb-2">
           {title && <h2 className="text-[19px] font-semibold">{title}</h2>}
           {action}
         </div>

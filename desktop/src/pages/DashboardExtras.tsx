@@ -25,7 +25,7 @@ function Ring({ g, value, detail }: { g: Gauge; value: number | null; detail: st
   const hot = v >= 90;
   return (
     <div className="flex flex-col items-center">
-      <div className="relative w-[130px] h-[130px]">
+      <div className="relative w-[130px] h-[130px] short:w-[96px] short:h-[96px] tiny:w-[70px] tiny:h-[70px]">
         <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
           <defs>
             <linearGradient id={`ring-${g.key}`} x1="0" y1="0" x2="1" y2="1">
@@ -45,11 +45,11 @@ function Ring({ g, value, detail }: { g: Gauge; value: number | null; detail: st
             strokeDasharray={`${(v / 100) * C} ${C}`} />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className={`text-3xl font-bold tabular-nums ${hot ? "text-red-400" : ""}`}>{value == null ? "—" : `${Math.round(v)}%`}</span>
+          <span className={`text-3xl short:text-xl tiny:text-base font-bold tabular-nums ${hot ? "text-red-400" : ""}`}>{value == null ? "—" : `${Math.round(v)}%`}</span>
           <span className="text-xs font-semibold tracking-widest" style={{ color: g.from }}>{g.label}</span>
         </div>
       </div>
-      <span className="text-xs text-muted mt-1 tabular-nums">{detail}</span>
+      <span className="text-xs text-muted mt-1 tabular-nums tiny:hidden">{detail}</span>
     </div>
   );
 }
@@ -64,7 +64,7 @@ function Wave({ history }: { history: SystemStats[] }) {
   };
   if (history.length < 2) return <div className="flex-1 min-h-[50px]" />;
   return (
-    <div className="relative flex-1 min-h-[50px]">
+    <div className="relative flex-1 min-h-[50px] short:min-h-[36px]">
     <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 w-full h-full" preserveAspectRatio="none">
       {[25, 50, 75].map((y) => <line key={y} x1="0" x2={W} y1={H - (y / 100) * H} y2={H - (y / 100) * H} stroke="currentColor" strokeOpacity=".07" />)}
       {GAUGES.map((g) => (
@@ -87,7 +87,7 @@ export function SystemPulse() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 justify-items-center">
         {GAUGES.map((g) => <Ring key={g.key} g={g} value={latest ? g.value(latest) : null} detail={latest ? g.detail(latest) : "…"} />)}
       </div>
-      <div className="mt-3 flex-1 flex flex-col rounded-2xl bg-chip px-3 pt-2 pb-1">
+      <div className="mt-3 short:hidden flex-1 flex flex-col rounded-2xl bg-chip px-3 pt-2 pb-1">
         <div className="flex items-center justify-between text-xs text-muted mb-1">
           <span>Last 60 seconds</span>
           <span className="flex gap-3">{GAUGES.map((g) => <span key={g.key} className="flex items-center gap-1"><i className="w-2.5 h-0.5 rounded" style={{ background: g.from }} />{g.label}</span>)}</span>
@@ -144,7 +144,7 @@ export function StudioCube() {
 
   return (
     <Panel className="h-full flex flex-col" title={t("Studio Cube")} action={<span className="text-xs text-muted bg-chip rounded-full px-3 py-1.5">Drag to spin · click a face</span>}>
-      <div className="relative flex-1 min-h-[220px] select-none overflow-hidden rounded-2xl touch-none cursor-grab active:cursor-grabbing"
+      <div className="relative flex-1 min-h-[220px] short:min-h-[130px] tiny:min-h-[96px] select-none overflow-hidden rounded-2xl touch-none cursor-grab active:cursor-grabbing"
         style={{ perspective: "900px", background: "radial-gradient(ellipse at 50% 85%, rgba(168,85,247,.35), transparent 60%)" }}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
         onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, moved: 0 }; run(); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }}
@@ -172,7 +172,7 @@ export function StudioCube() {
           style={{ transform: "rotateX(75deg) rotateY(18deg)" }} />
         {/* floor shadow */}
         <div className="absolute left-1/2 bottom-6 w-[240px] h-[40px] -ml-[120px] rounded-[50%] bg-violet-600/40 blur-2xl" />
-        <div className="absolute left-1/2 top-1/2" style={{ width: S, height: S, marginLeft: -S / 2, marginTop: -S / 2 - 8, transformStyle: "preserve-3d" }}>
+        <div className="absolute left-1/2 top-1/2 short:scale-[.72] tiny:scale-50" style={{ width: S, height: S, marginLeft: -S / 2, marginTop: -S / 2 - 8, transformStyle: "preserve-3d" }}>
           <div ref={cube} className="absolute inset-0" style={{ transformStyle: "preserve-3d" }}>
             {FACES.map((f) => (
               <div key={f.id} data-face={f.id}

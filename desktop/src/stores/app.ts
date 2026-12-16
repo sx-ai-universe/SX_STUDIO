@@ -10,6 +10,7 @@ type AppState = {
   sidebarCollapsed: boolean;
   aiPanelOpen: boolean;
   userName: string;
+  autoFolded: boolean; // the sidebar/AI panel were folded because the screen is small
   lang: "en" | "bn";
   setLang: (l: "en" | "bn") => void;
   notices: Notice[];
@@ -40,6 +41,7 @@ export const useApp = create<AppState>()(
       aiPanelOpen: true,
       userName: "Sakib",
       lang: "en",
+      autoFolded: false,
       setLang: (lang) => set({ lang }),
       notices: [],
       dataVersion: 0,
@@ -65,7 +67,7 @@ export const useApp = create<AppState>()(
     {
       name: "sx-studio-ui",
       // Only preferences are remembered between sessions.
-      partialize: (s) => ({ page: s.page, theme: s.theme, sidebarCollapsed: s.sidebarCollapsed, aiPanelOpen: s.aiPanelOpen, userName: s.userName, lang: s.lang, favoriteFonts: s.favoriteFonts }),
+      partialize: (s) => ({ page: s.page, theme: s.theme, sidebarCollapsed: s.sidebarCollapsed, aiPanelOpen: s.aiPanelOpen, userName: s.userName, lang: s.lang, autoFolded: s.autoFolded, favoriteFonts: s.favoriteFonts }),
     },
   ),
 );

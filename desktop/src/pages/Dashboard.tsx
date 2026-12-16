@@ -12,8 +12,8 @@ import type { PageId } from "../modules/registry";
 export function Dashboard() {
   return (
     // Same layout as before; on a very wide screen (2400px+) the rows shrink/grow so it fits exactly one screen height.
-    <div className="flex-1 min-h-0 grid gap-5 grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,0.62fr)]
-      min-[2400px]:grid-rows-[auto_auto_auto_minmax(0,1fr)_minmax(0,1.5fr)] [&>*]:min-w-0 [&>*]:min-h-0">
+    <div className="flex-1 min-h-0 grid gap-5 short:gap-3.5 tiny:gap-2.5 grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,0.62fr)]
+      fit:grid-rows-[auto_auto_auto_minmax(0,1fr)_minmax(0,1.5fr)] [&>*]:min-w-0 [&>*]:min-h-0">
       <div><Welcome /></div>
       <div><CreativeGrowth /></div>
       <div className="xl:col-span-2"><StatCards /></div>
@@ -32,11 +32,11 @@ function Welcome() {
   const t = useT();
   const { userName, setNewProjectOpen, go } = useApp();
   return (
-    <section className="sx-live glass relative overflow-hidden p-8 min-h-[236px] h-full flex items-center">
-      <div className="relative z-10 max-w-[56%]">
-        <h1 className="text-[38px] font-extrabold leading-tight">{t("Welcome back,")}<br /><span className="grad-text">{userName}</span> 👋</h1>
-        <p className="text-lg text-muted mt-2">{t("Your Creative World. Powered by AI.")}</p>
-        <div className="flex flex-wrap gap-3 mt-6">
+    <section className="sx-live glass relative overflow-hidden p-8 min-h-[236px] short:p-6 short:min-h-[168px] tiny:p-5 tiny:min-h-[140px] h-full flex items-center">
+      <div className="relative z-10 max-w-[56%] short:max-w-[64%]">
+        <h1 className="text-[38px] short:text-[30px] tiny:text-[26px] font-extrabold leading-tight">{t("Welcome back,")}<br className="short:hidden" />{" "}<span className="grad-text">{userName}</span> 👋</h1>
+        <p className="text-lg short:text-base text-muted mt-2 short:mt-1">{t("Your Creative World. Powered by AI.")}</p>
+        <div className="flex flex-wrap gap-3 mt-6 short:mt-3 tiny:mt-2">
           <PrimaryButton onClick={() => setNewProjectOpen(true)}><Plus size={18} /> {t("Start New Project")}</PrimaryButton>
           <GhostButton onClick={() => go("help")}><Play size={16} /> {t("Watch Tutorial")}</GhostButton>
         </div>
@@ -85,7 +85,7 @@ function GrowthChart({ data }: { data: DayCount[] }) {
   const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   const [lx, ly] = pts[pts.length - 1];
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[140px] mt-2" preserveAspectRatio="none">
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[140px] short:h-[86px] tiny:h-[54px] mt-2" preserveAspectRatio="none">
       <defs>
         <linearGradient id="gl" x1="0" x2="1"><stop offset="0" stopColor="#3b82f6" /><stop offset="1" stopColor="#a855f7" /></linearGradient>
         <linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#8b5cf6" stopOpacity=".45" /><stop offset="1" stopColor="#8b5cf6" stopOpacity="0" /></linearGradient>
@@ -111,7 +111,7 @@ function StatCards() {
       <StatCard icon={<Zap size={28} />} color="#22d3ee" value={ready ? `${ready.percent}%` : "–"} label="System Ready"
         hint={ready ? (missing.length ? `Missing: ${missing.join(", ")}` : "Engine, database, FFmpeg, GPU and NVENC all OK") : undefined}
         sub={stats ? `CPU ${Math.round(stats.cpu_percent)}% · RAM ${Math.round(stats.ram_percent)}%${stats.gpu ? ` · GPU ${stats.gpu.util_percent}%` : ""}` : undefined} />
-      <div className="glass p-5 flex items-center gap-4">
+      <div className="glass p-5 short:py-3 tiny:py-2 flex items-center gap-4">
         <IconTile color="#3b82f6"><Database size={28} /></IconTile>
         <div className="flex-1 min-w-0">
           <div className="text-2xl font-bold">{stats ? `${stats.disk.used_gb} GB` : "–"}
@@ -130,17 +130,17 @@ function StatCards() {
 }
 
 function IconTile({ color, children }: { color: string; children: React.ReactNode }) {
-  return <div className="grid place-items-center w-14 h-14 rounded-2xl shrink-0" style={{ background: `${color}22`, color }}>{children}</div>;
+  return <div className="grid place-items-center w-14 h-14 short:w-11 short:h-11 rounded-2xl shrink-0" style={{ background: `${color}22`, color }}>{children}</div>;
 }
 
 function StatCard({ icon, color, value, label, sub, hint }: { icon: React.ReactNode; color: string; value: React.ReactNode; label: string; sub?: string; hint?: string }) {
   return (
-    <div className="glass p-5 flex items-center gap-4" title={hint}>
+    <div className="glass p-5 short:py-3 tiny:py-2 flex items-center gap-4" title={hint}>
       <IconTile color={color}>{icon}</IconTile>
       <div className="min-w-0">
         <div className="text-2xl font-bold">{value}</div>
         <div className="text-sm text-muted">{label}</div>
-        {sub && <div className="text-xs text-faint mt-0.5 truncate">{sub}</div>}
+        {sub && <div className="text-xs text-faint mt-0.5 truncate tiny:hidden">{sub}</div>}
       </div>
     </div>
   );
@@ -181,7 +181,7 @@ function ModuleCard3D({ c, onOpen }: { c: (typeof CARDS)[number]; onOpen: () => 
         setTilt({ x: (0.5 - py) * 10, y: (px - 0.5) * 12, mx: px * 100, my: py * 100, on: true });
       }}
       onPointerLeave={() => setTilt({ x: 0, y: 0, mx: 50, my: 30, on: false })}
-      className="sx-live group relative h-[150px] rounded-2xl p-4 text-left text-white overflow-hidden"
+      className="sx-live group relative h-[150px] short:h-[112px] tiny:h-[86px] rounded-2xl p-4 text-left text-white overflow-hidden"
       style={{
         background: c.grad,
         transform: `perspective(700px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg) translateY(${tilt.on ? -4 : 0}px)`,
@@ -190,10 +190,10 @@ function ModuleCard3D({ c, onOpen }: { c: (typeof CARDS)[number]; onOpen: () => 
       }}>
       <span className="absolute inset-0 pointer-events-none" style={{
         background: `radial-gradient(circle at ${tilt.mx}% ${tilt.my}%, rgba(255,255,255,${tilt.on ? 0.3 : 0.12}), transparent 60%)` }} />
-      <div className="sx-anim sx-idle absolute top-2 left-1/2 -translate-x-1/2">
+      <div className="sx-anim sx-idle absolute top-2 short:top-0 left-1/2 -translate-x-1/2 short:scale-75 tiny:scale-[.55] origin-top">
         <div style={{ animation: "sx-float2 4s ease-in-out infinite", filter: c.extrude }}>{c.icon}</div>
       </div>
-      <div className="absolute bottom-4 left-4 right-14">
+      <div className="absolute bottom-4 short:bottom-3 tiny:bottom-2 left-4 right-14">
         <div className="font-semibold text-[17px]">{c.title}</div>
         <div className="text-sm text-white/80">{c.sub}</div>
       </div>
@@ -222,7 +222,7 @@ function VideoPreview() {
         if (!f) return;
         setSrc(URL.createObjectURL(f)); setName(f.name); setPlaying(false); setT(0);
       }} />
-      <div className="relative flex-1 min-h-[170px] rounded-2xl overflow-hidden"
+      <div className="relative flex-1 min-h-[170px] short:min-h-[110px] tiny:min-h-[70px] rounded-2xl overflow-hidden"
         style={{ background: "linear-gradient(180deg,#6d28d9 0%,#a855f7 45%,#f0abfc 75%,#4c1d95 100%)" }}>
         {src ? (
           <video ref={ref} src={src} className="absolute inset-0 w-full h-full object-contain bg-black"
@@ -272,7 +272,7 @@ function WeeklyStats() {
     <Panel className="h-full flex flex-col" title={t("Statistics")} action={<span className="text-sm text-muted bg-chip rounded-full px-3 py-1.5">Last 7 days</span>}>
       {error ? <ErrorNote message={error} /> : (
         <div className="relative flex-1 flex flex-col">
-          <div className="flex-1 flex items-end justify-between gap-3 min-h-[90px] h-[150px] min-[2400px]:h-auto px-2">
+          <div className="flex-1 flex items-end justify-between gap-3 min-h-[90px] h-[150px] fit:h-auto fit:min-h-[56px] tiny:min-h-[36px] px-2">
             {(data ?? []).map((d) => {
               const day = new Date(d.date + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" });
               return (
