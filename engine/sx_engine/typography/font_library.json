@@ -1,0 +1,539 @@
+{
+ "github": {
+  "repo": "sx-ai-universe/SX_STUDIO",
+  "ref": "font-backup",
+  "folder": "bangla"
+ },
+ "packs": [
+  {
+   "id": "bn-bl-ab-norha-gram-unicode",
+   "name": "BL AB Norha Gram Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "BL AB Norha Gram Italic.ttf",
+     "size": 120632,
+     "sha256": "a70bb93d1f95ba4af429d2e0e6b9192a573e4861859a5184a7680399ca68357c"
+    },
+    {
+     "path": "BL AB Norha Gram Unicode.ttf",
+     "size": 114056,
+     "sha256": "7a81a64002334f172ebcaec39a0345ee3816ec903fa2baa8c47d64916f1abd2b"
+    }
+   ]
+  },
+  {
+   "id": "bn-bl-masud-mosaic-unicode",
+   "name": "BL Masud Mosaic Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "BL Masud Mosaic Unicode Italic.ttf",
+     "size": 2213548,
+     "sha256": "8e2cf560d6dae7da9ccb94ef4b63f5236d11031fe56ca58b3797dee3d75e0523"
+    },
+    {
+     "path": "BL Masud Mosaic Unicode.ttf",
+     "size": 1868484,
+     "sha256": "52891d798e291a392a09e76d13be449427b582272fa8b1dd73354cea42602528"
+    }
+   ]
+  },
+  {
+   "id": "bn-bl-masud-onucched-unicode",
+   "name": "BL Masud Onucched Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "BL Masud Onucched Unicode.ttf",
+     "size": 21501492,
+     "sha256": "25320358bbe106271f8682571d269346b231396dd448a3becaed61451994cd4b"
+    }
+   ]
+  },
+  {
+   "id": "bn-bl-masud-trivubon-unicode",
+   "name": "BL Masud Trivubon Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "BL Masud Trivubon Italic.ttf",
+     "size": 162568,
+     "sha256": "5c4a3acd0d430b0f4340a2721c27d1e120e7c25541e4e12f97bc94a49a842822"
+    },
+    {
+     "path": "BL Masud Trivubon Unicode.ttf",
+     "size": 161560,
+     "sha256": "8d109b79f3abbc5330f47f4db56b46f7631adadaa0747f3cc7c586cdc3b796eb"
+    }
+   ]
+  },
+  {
+   "id": "bn-mayaboti-ansi-v2",
+   "name": "Mayaboti ANSI V2",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "BL Mayaboti ANSI V2 Italic.ttf",
+     "size": 121416,
+     "sha256": "175acf32645653fee00c99eb5a76a0ae04a8f9a88eb6b757ab7e822de90e834c"
+    },
+    {
+     "path": "BL Mayaboti ANSI V2.ttf",
+     "size": 116312,
+     "sha256": "3bc491958a8086a774207fa18a20ed8201a1d9e07fce2a85bab2384cccddf30e"
+    }
+   ]
+  },
+  {
+   "id": "bn-bl-mayaboti-unicode",
+   "name": "BL Mayaboti Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "BL Mayaboti Italic.ttf",
+     "size": 126572,
+     "sha256": "5c1dc806cbefabdd02dbe3714edeb495f63958c79117326e619aea37832dbb77"
+    },
+    {
+     "path": "BL Mayaboti Unicode.ttf",
+     "size": 130480,
+     "sha256": "9f0723e84efcf1de3ab67f35e5c44085aeb31b92bb68068269775cc5f7935121"
+    }
+   ]
+  },
+  {
+   "id": "bn-bl-sahara-mod",
+   "name": "BL Sahara Mod",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "BL Sahara mod.ttf",
+     "size": 236796,
+     "sha256": "bc301ef4b08f4cf4b493dee9ac6c5d7b9ee382b76b77f2811c8ffb3824cc8931"
+    }
+   ]
+  },
+  {
+   "id": "bn-begum-zia",
+   "name": "Begum Zia",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "Begum Zia Italic curve.ttf",
+     "size": 181188,
+     "sha256": "0742698fa6bbd230503fd7927047d090538e983f6d97eb21e5d3034f1ee3abf0"
+    },
+    {
+     "path": "Begum Zia Regular Italic.ttf",
+     "size": 168052,
+     "sha256": "d9382d03ddc9dd7b452c3a22f5dede4844638885408f6a58bf12ef0db48a2526"
+    },
+    {
+     "path": "Begum Zia Regular curve.ttf",
+     "size": 173396,
+     "sha256": "54e95fab5172e47cdea2ea52f730b85e0086ac4d1c86c332f6239980f23f9e7d"
+    },
+    {
+     "path": "Begum Zia Regular.ttf",
+     "size": 159268,
+     "sha256": "5436830723d6bba64a2b6eaf747b34835417accedfed51ad6c34d68664f36847"
+    }
+   ]
+  },
+  {
+   "id": "bn-abu-sayed",
+   "name": "Abu Sayed",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "Codepotro Abu Sayed.ttf",
+     "size": 156988,
+     "sha256": "0c526d825f437bcedee5cd97da5bd7dee2f04a0867543253ef9ca4357ddc90db"
+    }
+   ]
+  },
+  {
+   "id": "bn-fn-mahin-dui-dashok",
+   "name": "FN Mahin Dui Dashok",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "FN Mahin Dui Dashok Italic.ttf",
+     "size": 324720,
+     "sha256": "147c4ee499c4b177fa9b1e480bae27d34bf6eb70f9d96fcae0c2d7e7fea3d798"
+    },
+    {
+     "path": "FN Mahin Dui Dashok Regular.ttf",
+     "size": 312300,
+     "sha256": "f4177ef7346244805c2893e7f4496c3aeab775cab1596e94d8fda67c24582103"
+    }
+   ]
+  },
+  {
+   "id": "bn-fn-mahin-sameya-unicode",
+   "name": "FN Mahin Sameya Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "FN Mahin Sameya Unicode Italic.ttf",
+     "size": 226468,
+     "sha256": "049629ef3e583df964f9821e5debbf2a990e7b2e9be8fd84b643bab79394d2d5"
+    },
+    {
+     "path": "FN Mahin Sameya Unicode.ttf",
+     "size": 206172,
+     "sha256": "6bfa14a7cc8fed1168122d7547326dbfbaf900211239084b90734bc4e360646c"
+    }
+   ]
+  },
+  {
+   "id": "bn-fn-helal-laveriya-unicode",
+   "name": "FN Helal Laveriya Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "FN-Helal-Laveriya-Unicode Italic.otf",
+     "size": 204584,
+     "sha256": "6963579697522596cc25ee7d82ecb31318b44de78de47e166ee35ccdb231af25"
+    },
+    {
+     "path": "FN-Helal-Laveriya-Unicode.otf",
+     "size": 199508,
+     "sha256": "3e0e97a0ef82a1aecd5d63dbf1474699241dcf1aa971ea5e8855d85632dffe96"
+    }
+   ]
+  },
+  {
+   "id": "bn-galada",
+   "name": "Galada",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "Galada-Regular.ttf",
+     "size": 182816,
+     "sha256": "1d9e42b4b1e3c99675780fcb234e37b35c1529690e9a3e79342ecfc6c3c97518"
+    }
+   ]
+  },
+  {
+   "id": "bn-li-kongka-borno-unicode",
+   "name": "Li Kongka Borno Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "Li Kongka Borno Unicode Italic.ttf",
+     "size": 129916,
+     "sha256": "bb9c73d32be878751b67cd00e37001dfcb2374b13fb81933ee8e8f518bb2c226"
+    },
+    {
+     "path": "Li Kongka Borno Unicode.ttf",
+     "size": 221188,
+     "sha256": "ded55073610951d0be0e5aa53915f67d8379db82d1777a4ec93b61921de67ba0"
+    }
+   ]
+  },
+  {
+   "id": "bn-li-mahfuj-ak-unicode",
+   "name": "Li Mahfuj AK Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "Li Mahfuj AK Unicode Italic.ttf",
+     "size": 171284,
+     "sha256": "941eb7c5296e4f197da7e70166ee73be909f3ee7febcc740e399b41e2c0001f8"
+    },
+    {
+     "path": "Li Mahfuj AK Unicode.ttf",
+     "size": 279080,
+     "sha256": "8909f1badfb9608897c4dbba31e0f100659ee2a9fd638230c93bd1e155018c88"
+    }
+   ]
+  },
+  {
+   "id": "bn-li-nahida-bornomala-ansi-v1",
+   "name": "Li Nahida Bornomala ANSI V1",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "Li Nahida Bornomala ANSI V1 Italic.ttf",
+     "size": 154560,
+     "sha256": "14db3f15588e6994a81a181d70c5aa2720c9d1577c288d77d96085965944c987"
+    },
+    {
+     "path": "Li Nahida Bornomala ANSI V1.ttf",
+     "size": 143984,
+     "sha256": "b7ad428863bfdccfffdc1c786fe13f84c1710379679efac61cd8e39c597f646a"
+    }
+   ]
+  },
+  {
+   "id": "bn-li-nahida-bornomala-ansi-v2",
+   "name": "Li Nahida Bornomala ANSI V2",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "Li Nahida Bornomala ANSI V2 Italic.ttf",
+     "size": 154412,
+     "sha256": "9a49f88787ffdd0ac359fff6a0a7fa789277ce1f92e89ec7591994e468eb8c77"
+    },
+    {
+     "path": "Li Nahida Bornomala ANSI V2.ttf",
+     "size": 144032,
+     "sha256": "7f7593ebd386d8a87c395404e7883c968e86a611e744a289971939fcd75f0e6d"
+    }
+   ]
+  },
+  {
+   "id": "bn-li-nahida-bornomala-unicode",
+   "name": "Li Nahida Bornomala Unicode",
+   "lang": "bn",
+   "source": "github",
+   "files": [
+    {
+     "path": "Li Nahida Bornomala Unicode Italic.ttf",
+     "size": 140572,
+     "sha256": "bfc54e0a19ec4bf69fea49dc18ec1232d658546f8606c74bb8fcda781b158bf5"
+    },
+    {
+     "path": "Li Nahida Bornomala Unicode.ttf",
+     "size": 130936,
+     "sha256": "f41e771d958eecd7884be5b2de7c6379d0bbd331bd33ac84b20dbc0651ca6357"
+    }
+   ]
+  },
+  {
+   "id": "en-ayaha-2",
+   "name": "Ayaha",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/1207z",
+   "zip_sha256": "407dbd11a4bbafa515014424f7bb892e9d904f2009a0393766abbd2dfe3b57a5",
+   "page": "https://www.fontspace.com/ayaha-2-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "AyahaRegularDemowthswshes-7OLKK.ttf",
+     "zip_path": "AyahaRegularDemowthswshes-7OLKK.ttf",
+     "size": 403016,
+     "sha256": "8a14edc57de87283af53954ef97f380772a3156890fea72a1f3a672f5f651ccf"
+    }
+   ]
+  },
+  {
+   "id": "en-berscare",
+   "name": "Berscare",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/opg1e",
+   "zip_sha256": "1b8c96210a414f66b14c467ab17d1f0b66bd3d79035a5885702d3c81e8209069",
+   "page": "https://www.fontspace.com/berscare-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "Berscare-lx5a5.otf",
+     "zip_path": "Berscare-lx5a5.otf",
+     "size": 2830236,
+     "sha256": "5f73bcad9817b55b5c43f688b7fb78324ef523070e1b5b14814b2a3916868d0c"
+    }
+   ]
+  },
+  {
+   "id": "en-bold-uo",
+   "name": "Boldµo Demo",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/j63nw",
+   "zip_sha256": "d8c81f1d5de93a383291f9f8ce256aa6cd7901dec3bd2f3e5eab0a2f580f36fb",
+   "page": "https://www.fontspace.com/bold-uo-font",
+   "licence": "Free · donation for commercial use",
+   "files": [
+    {
+     "path": "BoldodemoRegular-Wp6wE.otf",
+     "zip_path": "BoldodemoRegular-Wp6wE.otf",
+     "size": 158816,
+     "sha256": "b8d459f6d3395b6b11221fc0a2a888323889790e3c64d3fb61eb4cf4190fe2d6"
+    }
+   ]
+  },
+  {
+   "id": "en-flanders-script",
+   "name": "Flanders Script DEMO",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/nm289",
+   "zip_sha256": "f443f153460d172394e435ff3de6f7e4205e76687bc25da510811ffa7850a9b0",
+   "page": "https://www.fontspace.com/flanders-script-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "FlandersScriptDemo-p7BpO.otf",
+     "zip_path": "FlandersScriptDemo-p7BpO.otf",
+     "size": 15660,
+     "sha256": "88ca5207f49f9b8ca2be0683157ee19d54b25b47b55f1b90020bafbd3a347cc8"
+    }
+   ]
+  },
+  {
+   "id": "en-glast-blitch",
+   "name": "Glast Blitch",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/xw3zj",
+   "zip_sha256": "18e205ebfe9583de5cad26c0696e40b6bdd9b06c76b332d44f58bcd5f1f7b36a",
+   "page": "https://www.fontspace.com/glast-blitch-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "GlastBlitchRegular-8Oprn.otf",
+     "zip_path": "GlastBlitchRegular-8Oprn.otf",
+     "size": 164716,
+     "sha256": "2bdaa304541d4e95bd739ea2e3a4d2ab1ec4881685a75f86998882634966bcf7"
+    }
+   ]
+  },
+  {
+   "id": "en-goodbye-reality",
+   "name": "Goodbye Reality DEMO",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/9jo71",
+   "zip_sha256": "14c28c91b6db723a25a72bceda67a8b95b6782a4383de8f093edf66292340c51",
+   "page": "https://www.fontspace.com/goodbye-reality-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "GoodbyeRealityDemoRegular-rvp6A.otf",
+     "zip_path": "GoodbyeRealityDemoRegular-rvp6A.otf",
+     "size": 21912,
+     "sha256": "cf75a2d524d596ca2ed4fe27239c69451c8db1d0733008fe3057b54fbdee9ff6"
+    }
+   ]
+  },
+  {
+   "id": "en-hello-christmas",
+   "name": "Hello Christmas",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/jzgn1",
+   "zip_sha256": "d9904719cc6f92677145806ba062ed8ad1f37af914459bc50024b33986486b2f",
+   "page": "https://www.fontspace.com/hello-christmas-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "HelloChristmas-nRjqV.otf",
+     "zip_path": "HelloChristmas-nRjqV.otf",
+     "size": 316024,
+     "sha256": "3baac5238fa8a0843fe81074c129406bc7d56324146a0a8b99fb589f095fed04"
+    }
+   ]
+  },
+  {
+   "id": "en-meyzie",
+   "name": "Meyzie",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/rnzx2",
+   "zip_sha256": "49c74c58c83d95348d8e7c37a9b11d53dc39ec1ca2033001956ee1f4222233f7",
+   "page": "https://www.fontspace.com/meyzie-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "Meyzie-zr5DG.otf",
+     "zip_path": "Meyzie-zr5DG.otf",
+     "size": 24192,
+     "sha256": "e3674a42d2c9a0b3cb281911c1f2e0a11068db1f448395df26ab8b3d64485ba0"
+    }
+   ]
+  },
+  {
+   "id": "en-paintscratch",
+   "name": "PaintScratch",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/8wxqp",
+   "zip_sha256": "b8e5c79f4459c53d2d0482b8d6b3d5c39109582c787afba115046e722cb9ee8a",
+   "page": "https://www.fontspace.com/paintscratch-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "Paintscratch-DKrE.ttf",
+     "zip_path": "Paintscratch-DKrE.ttf",
+     "size": 505880,
+     "sha256": "ed3b646bbb3c8e92d0bb9077dcc1c401faef3b6e90e219756bd82e8fca337b65"
+    }
+   ]
+  },
+  {
+   "id": "en-party-story",
+   "name": "Party Story",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/n2239",
+   "zip_sha256": "9bdc30f25a1e3739a684094dd8fa422fdeead181e2553914d735dc9ba79dd4a5",
+   "page": "https://www.fontspace.com/party-story-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "PartyStory-ZVA6z.ttf",
+     "zip_path": "PartyStory-ZVA6z.ttf",
+     "size": 81620,
+     "sha256": "0f1d219c3339196bf2582d4ed8b09d630dda8ee5c55872466facadc3d37a4551"
+    }
+   ]
+  },
+  {
+   "id": "en-runtime",
+   "name": "Runtime",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/7zrng",
+   "zip_sha256": "429c9e52389df63bda6560282cf0960797915b328441a204557c6a5212658d72",
+   "page": "https://www.fontspace.com/runtime-font",
+   "licence": "Personal use",
+   "files": [
+    {
+     "path": "RuntimeRegular-m2Odx.otf",
+     "zip_path": "RuntimeRegular-m2Odx.otf",
+     "size": 38592,
+     "sha256": "93dac95e618624436558aa51a3dfd588779dba2db872ab0a0d8c817ae724b385"
+    }
+   ]
+  },
+  {
+   "id": "en-super-adorable",
+   "name": "Super Adorable",
+   "lang": "en",
+   "source": "fontspace",
+   "url": "https://www.fontspace.com/get/family/eympz",
+   "zip_sha256": "ae6a2c6b8e38acbc384b326293bfcbdfe3aa96beba477999ebc0ce642a5024fb",
+   "page": "https://www.fontspace.com/super-adorable-font",
+   "licence": "Free",
+   "files": [
+    {
+     "path": "SuperAdorable-MAvyp.ttf",
+     "zip_path": "SuperAdorable-MAvyp.ttf",
+     "size": 266084,
+     "sha256": "ceeeb932b4603d98c7c4f40cbc4d715a1ee2b573caa7c1ea7f687f53eb64f1ca"
+    }
+   ]
+  }
+ ]
+}

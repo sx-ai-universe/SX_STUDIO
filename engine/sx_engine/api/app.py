@@ -1234,6 +1234,8 @@ def create_app() -> FastAPI:
     audio_api.mount(app, auth, _cap_errors)
     from sx_engine.voice import api as voice_api
     voice_api.mount(app, auth, _cap_errors)
+    from sx_engine.typography import library as font_library
+    font_library.mount(app, auth, _cap_errors)
 
     # ---------------- Jobs ----------------
     @app.get("/jobs", dependencies=auth)

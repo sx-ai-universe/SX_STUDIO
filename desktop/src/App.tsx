@@ -9,6 +9,7 @@ import { TopBar } from "./components/TopBar";
 import { moduleById } from "./modules/registry";
 import { ComingSoon } from "./pages/ComingSoon";
 import { AIModels } from "./pages/AIModels";
+import { DownloadLibrary } from "./pages/DownloadLibrary";
 import { Assets } from "./pages/Assets";
 import { CaptionStudio } from "./pages/CaptionStudio";
 import { SilenceCut } from "./pages/SilenceCut";
@@ -40,6 +41,7 @@ function Page() {
   if (page === "typography") return <Typography />;
   if (page === "font-manager") return <FontManager />;
   if (page === "ai-models") return <AIModels />;
+  if (page === "download-library") return <DownloadLibrary />;
   if (page === "assets") return <Assets />;
   if (page === "caption-studio") return <CaptionStudio key="captions" mode="captions" />;
   if (page === "silence-cut") return <SilenceCut />;

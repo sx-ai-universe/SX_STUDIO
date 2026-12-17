@@ -106,6 +106,9 @@ export type ModelsResponse = {
   recommended: { asr: string; llm: string; runtime: string };
   recommendation: { transcription: { model: string; device: string; compute_type: string; why: string }; llm: { model_id: string; device: string; why: string } };
 };
+export type FontPack = { id: string; name: string; lang: "bn" | "en"; source: "github" | "fontspace"; page?: string; licence?: string;
+  files: number; bytes: number; installed: boolean };
+export type FontLibrary = { packs: FontPack[]; folder: string; github: { set: boolean; hint: string | null; error?: string } };
 export type Word = { start: number; end: number; word: string; probability: number };
 export type Transcript = {
   file: string; model_id: string; device: string; compute_type: string; language: string; language_probability: number;
@@ -708,6 +711,10 @@ export const Engine = {
     api<Template>("/templates", { method: "POST", body: JSON.stringify({ name, category, data }) }),
   deleteTemplate: (id: string) => api<{ ok: boolean }>(`/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
   makeProxy: (id: string) => api<JobInfo>(`/assets/${id}/proxy`, { method: "POST" }),
+  fontLibrary: () => api<FontLibrary>("/library/fonts"),
+  downloadFonts: (ids: string[]) => api<JobInfo>("/library/fonts/download", { method: "POST", body: JSON.stringify({ ids }) }),
+  setGithubToken: (token: string) => api<{ set: boolean; hint: string | null }>("/library/github-token", { method: "PUT", body: JSON.stringify({ token }) }),
+  deleteGithubToken: () => api<{ set: boolean }>("/library/github-token", { method: "DELETE" }),
   installModel: (id: string) => api<JobInfo>(`/models/${id}/install`, { method: "POST" }),
   verifyModel: (id: string) => api<JobInfo>(`/models/${id}/verify`, { method: "POST" }),
   removeModel: (id: string) => api<void>(`/models/${id}`, { method: "DELETE" }),

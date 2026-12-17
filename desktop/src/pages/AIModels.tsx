@@ -44,6 +44,10 @@ export function AIModels() {
   if (!data) return <Panel title="AI Model Manager"><p className="text-sm text-muted">Loading…</p></Panel>;
 
   const rec = data.recommended;
+  // what to download on a new PC: one model for each job, with what it is for
+  const recFor: Record<string, string> = { [rec.runtime]: "for SX AI", [rec.llm]: "SX AI Assistant", [rec.asr]: "captions",
+    "whisper-bn-medium": "Bangla captions", "whisper-en-distil": "English captions" };
+  const missingRec = data.models.filter((m) => recFor[m.id] && !m.installed && !m.job && m.compatible);
   const canStart = data.models.some((m) => m.kind === "llm" && m.installed) && data.models.some((m) => m.id === rec.runtime && m.installed);
 
   return (
@@ -59,6 +63,12 @@ export function AIModels() {
           <Info label="Recommended for this PC" value={`${name(data, rec.asr)} · ${name(data, rec.llm)}`} />
         </div>
         <p className="text-xs text-faint mt-2">{data.recommendation.llm.why} Change it in Settings → Performance mode.</p>
+        {missingRec.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-violet-400/40 bg-violet-500/5 px-3 py-2.5 text-sm">
+            <span className="flex-1 min-w-[200px]">{missingRec.length} recommended model{missingRec.length > 1 ? "s are" : " is"} not installed: {missingRec.map((m) => m.name).join(", ")}</span>
+            <PrimaryButton onClick={() => act(async () => { for (const m of missingRec) await Engine.installModel(m.id); }, "Downloading the recommended models")}>
+              <Download size={15} /> Install all recommended</PrimaryButton>
+          </div>)}
       </Panel>
 
       <Panel title="SX AI status" action={
@@ -79,7 +89,7 @@ export function AIModels() {
           <p className="text-sm text-muted mb-3">{g.text}</p>
           <div className="grid gap-3 xl:grid-cols-2">
             {g.items.map((m) => (
-              <ModelCard key={m.id} m={m} recommended={[rec.asr, rec.llm, rec.runtime].includes(m.id)}
+              <ModelCard key={m.id} m={m} recommended={recFor[m.id]}
                 onInstall={() => act(() => Engine.installModel(m.id))}
                 onCancel={() => m.job && act(() => Engine.cancelJob(m.job!.id), "Download paused — press Install to continue")}
                 onVerify={() => act(() => Engine.verifyModel(m.id))}
@@ -114,7 +124,7 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 function ModelCard({ m, recommended, onInstall, onCancel, onVerify, onRemove }:
-  { m: ModelInfo; recommended: boolean; onInstall: () => void; onCancel: () => void; onVerify: () => void; onRemove: () => void }) {
+  { m: ModelInfo; recommended?: string; onInstall: () => void; onCancel: () => void; onVerify: () => void; onRemove: () => void }) {
   const j = m.job;
   return (
     <div className={`rounded-2xl border px-4 py-3.5 ${recommended ? "border-violet-400/60 bg-violet-500/5" : "border-line bg-chip"}`}>
@@ -122,7 +132,7 @@ function ModelCard({ m, recommended, onInstall, onCancel, onVerify, onRemove }:
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold">{m.name}</span>
-            {recommended && <span className="text-[11px] px-2 py-0.5 rounded-full grad-accent text-white">Recommended</span>}
+            {recommended && <span className="text-[11px] px-2 py-0.5 rounded-full grad-accent text-white">{`Recommended · ${recommended}`}</span>}
             {m.installed && <span className="text-xs text-ok flex items-center gap-1"><CheckCircle2 size={13} /> Installed</span>}
           </div>
           <p className="text-sm text-muted mt-0.5">{m.description}</p>
