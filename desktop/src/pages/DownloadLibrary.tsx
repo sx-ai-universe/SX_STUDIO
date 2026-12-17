@@ -5,7 +5,10 @@ import { Engine, type FontInfo } from "../services/engine";
 import { useApp } from "../stores/app";
 
 const mb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
-const REC_ASR = ["whisper-bn-medium", "whisper-en-distil"];
+// besides the PC's recommended runtime / assistant / captions model: what the caption tools use
+// (Bangla and English captions; Gemma writes English words in English in Bangla captions and fixes them,
+//  large-v3 is the second listen of the caption AI fix)
+const REC_ASR = ["whisper-bn-medium", "whisper-en-distil", "gemma3-12b", "whisper-large-v3"];
 
 /** Everything to get back on a new PC: the recommended AI models (downloaded here) and the caption fonts,
  *  which are built into the app and need no download. */

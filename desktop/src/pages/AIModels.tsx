@@ -46,7 +46,8 @@ export function AIModels() {
   const rec = data.recommended;
   // what to download on a new PC: one model for each job, with what it is for
   const recFor: Record<string, string> = { [rec.runtime]: "for SX AI", [rec.llm]: "SX AI Assistant", [rec.asr]: "captions",
-    "whisper-bn-medium": "Bangla captions", "whisper-en-distil": "English captions" };
+    "whisper-bn-medium": "Bangla captions", "whisper-en-distil": "English captions",
+    "gemma3-12b": "Bangla caption AI", "whisper-large-v3": "Bangla caption check" };
   const missingRec = data.models.filter((m) => recFor[m.id] && !m.installed && !m.job && m.compatible);
   const canStart = data.models.some((m) => m.kind === "llm" && m.installed) && data.models.some((m) => m.id === rec.runtime && m.installed);
 

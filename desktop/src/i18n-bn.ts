@@ -456,6 +456,8 @@ export const BN_UI: Record<string, string> = {
   "This token works but cannot see the SX_STUDIO repository. Make a classic token with the “repo” box ticked (a fine-grained token must have sx-ai-universe as its owner and access to SX_STUDIO).": "টোকেনটা ঠিক আছে, কিন্তু এটা দিয়ে SX_STUDIO repository দেখা যায় না। “repo” বক্সে টিক দিয়ে একটা classic টোকেন বানান (fine-grained টোকেন হলে তার owner হতে হবে sx-ai-universe, আর SX_STUDIO-তে access থাকতে হবে)।",
   "On a new PC, get everything back from here. AI models download once and go to the AI Model Manager. The caption fonts are built into SX Studio: they are in Caption Studio as soon as the app is installed.": "নতুন পিসিতে এখান থেকেই সব ফিরিয়ে আনুন। AI মডেল একবার ডাউনলোড হয়ে AI মডেল ম্যানেজারে চলে যায়। ক্যাপশনের ফন্টগুলো SX Studio-র ভেতরেই আছে: অ্যাপ ইনস্টল করলেই ক্যাপশন স্টুডিওতে পাবেন।",
   "Bangla and English caption fonts built into the app": "অ্যাপের ভেতরেই বাংলা আর ইংরেজি ক্যাপশন ফন্ট",
+  "Recommended · Bangla caption AI": "রেকমেন্ডেড · বাংলা ক্যাপশনের AI",
+  "Recommended · Bangla caption check": "রেকমেন্ডেড · বাংলা ক্যাপশন যাচাই",
 };
 // changing parts (numbers, names) — [English pattern, Bangla]
 export const BN_PATTERNS: [RegExp, string][] = [
