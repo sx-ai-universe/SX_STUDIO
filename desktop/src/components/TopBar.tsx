@@ -37,7 +37,7 @@ export function TopBar() {
   }, [goBack, goForward]);
   const [, bump] = useState(0);
   useEffect(() => onHistory(() => bump((n) => n + 1)), []);
-  const ownHistory = page === "caption-studio" || page === "srt-editor" || page === "motion-graphics" || page === "silence-cut" || page === "auto-cut";   // editors with their own undo
+  const ownHistory = page === "caption-studio" || page === "srt-editor" || page === "motion-graphics";   // editors with their own undo
   const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const bellRef = useClickAway(() => setBellOpen(false));

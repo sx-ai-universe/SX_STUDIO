@@ -2,6 +2,7 @@ import { Check, ChevronLeft, ChevronRight, CircleHelp, FileCode2, FileJson, File
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, GhostButton, Panel, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
+import { canRedo, canUndo, onHistory, sendUndoKey } from "../../lib/fieldHistory";
 import { isActive, useJob } from "../../hooks/useJob";
 import { Engine, mediaUrl, type Asset, type CutEdit, type CutEdl, type JobInfo, type Waveform } from "../../services/engine";
 import { useApp } from "../../stores/app";
@@ -104,26 +105,15 @@ export function CutWorkbench({ module, title, icon, intro, settings, analyze, an
   }, [edits]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const commit = (next: CutEdit[]) => { hist.current.past.push(edits); if (hist.current.past.length > 200) hist.current.past.shift(); hist.current.future = []; setEdits(next); };
-  const undo = () => { const p = hist.current.past.pop(); if (!p) return; hist.current.future.push(edits); setEdits(p); };
-  const redo = () => { const f = hist.current.future.pop(); if (!f) return; hist.current.past.push(edits); setEdits(f); };
   const setStatus = (ids: Set<string>, st: Status) => commit(edits.map((e) => (ids.has(e.id) ? { ...e, status: st } : e)));
   const nudge = (id: string, side: "start" | "end", d: number) => commit(edits.map((e) => {
     if (e.id !== id) return e;
     const v = Math.max(0, +(e[side] + d).toFixed(3));
     return side === "start" ? { ...e, start: Math.min(v, e.end - 0.05) } : { ...e, end: Math.max(v, e.start + 0.05) };
   }));
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (!edl || e.defaultPrevented || !e.ctrlKey) return;
-      if ((e.target as HTMLElement)?.closest?.("input[type=text],textarea")) return;
-      const z = e.key.toLowerCase();
-      // the review history goes first; settings sliders still use the app-wide field undo when it is empty
-      if (z === "z" && !e.shiftKey && hist.current.past.length) { e.preventDefault(); undo(); }
-      else if (z === "z" && e.shiftKey && hist.current.future.length) { e.preventDefault(); redo(); }
-    };
-    window.addEventListener("keydown", k, true);
-    return () => window.removeEventListener("keydown", k, true);
-  });
+  // Undo / Redo: the app-wide history (lib/fieldHistory) — Keep / Remove, adjustments, which region you were on,
+  // where the video was, Settings / Review: every step, back and forward, in the order you did them
+  useEffect(() => onHistory(() => bump((n) => n + 1)), []);
 
   const [job, setJob] = useJob((j) => {
     if (j.status === "done" && asset) { load(asset.id); notify(`${title}: analysis ready`, "success"); }
@@ -190,8 +180,8 @@ export function CutWorkbench({ module, title, icon, intro, settings, analyze, an
         }}><Search size={15} /> {isActive(job) ? "Analysing…" : analyzeLabel}</PrimaryButton>
         {job && isActive(job) && <div className="flex-1 min-w-[220px] flex items-center gap-2"><div className="flex-1 -mt-3"><JobBar j={job} /></div><button className="text-xs underline text-muted" onClick={() => Engine.cancelJob(job.id)}>Cancel</button></div>}
         <div className="ml-auto flex items-center gap-1">
-          <button title="Undo (Ctrl+Z)" disabled={!hist.current.past.length} onClick={undo} className="w-9 h-9 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30"><Undo2 size={17} /></button>
-          <button title="Redo (Ctrl+Shift+Z)" disabled={!hist.current.future.length} onClick={redo} className="w-9 h-9 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30"><Redo2 size={17} /></button>
+          <button title="Undo (Ctrl+Z)" disabled={!canUndo()} onMouseDown={(e) => e.preventDefault()} onClick={() => sendUndoKey(false)} className="w-9 h-9 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30"><Undo2 size={17} /></button>
+          <button title="Redo (Ctrl+Shift+Z)" disabled={!canRedo()} onMouseDown={(e) => e.preventDefault()} onClick={() => sendUndoKey(true)} className="w-9 h-9 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30"><Redo2 size={17} /></button>
         </div>
       </div>
       {!asset && <Panel title={title}><p className="text-sm text-muted">{intro}</p><p className="text-xs text-faint mt-2">Choose a file above. Your original is never changed: every result is a new file.</p></Panel>}
