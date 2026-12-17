@@ -39,6 +39,7 @@ def to_dict(t: CaptionTrack, with_cues: bool = True) -> dict:
     d = {"id": t.id, "asset_id": t.asset_id, "name": t.name, "language": t.language, "source": t.source,
          "model_id": t.model_id, "count": len(cues), "style": cburn.CaptionStyle.from_dict(json.loads(t.style_json or "{}")).to_dict(),
          "created_at": t.created_at.isoformat(), "updated_at": t.updated_at.isoformat() if t.updated_at else None}
+    d["layers"] = json.loads(t.layers_json or "[]")
     if with_cues:
         d["cues"] = cues
     return d
@@ -75,7 +76,8 @@ def _save_new(asset_id: str, cues: list[dict], name: str, source: str, language:
         return to_dict(t)
 
 
-def update(track_id: str, *, cues: list[dict] | None = None, style: dict | None = None, name: str | None = None) -> dict:
+def update(track_id: str, *, cues: list[dict] | None = None, style: dict | None = None, name: str | None = None,
+           layers: list[dict] | None = None) -> dict:
     with SessionLocal() as s:
         t = s.get(CaptionTrack, track_id)
         if t is None:
@@ -88,6 +90,10 @@ def update(track_id: str, *, cues: list[dict] | None = None, style: dict | None 
             t.style_json = json.dumps(cburn.CaptionStyle.from_dict(style).to_dict())
         if name:
             t.name = name[:200]
+        if layers is not None:
+            from sx_engine.captions import layers as L
+            a = s.get(Asset, t.asset_id)
+            t.layers_json = json.dumps(L.clean(layers, a.duration if a else None), ensure_ascii=False)
         t.updated_at = utcnow()
         s.commit()
         return to_dict(t)
@@ -323,8 +329,8 @@ def start_burn(track_id: str, encoding: dict, hw_decode: bool, folder: str | Non
     p, info, a = _source(tr["asset_id"])
     if info.get("kind") != "video":
         raise ValueError("Captions can only be burned into a video.")
-    if not tr["cues"]:
-        raise ValueError("There are no caption lines yet.")
+    if not tr["cues"] and not tr.get("layers"):
+        raise ValueError("There are no caption lines or layers yet.")
     existing = jobs.active_for(f"burn:{track_id}")
     if existing:
         return existing
@@ -333,7 +339,7 @@ def start_burn(track_id: str, encoding: dict, hw_decode: bool, folder: str | Non
 
     def run(job: Job) -> dict:
         t0 = time.time()
-        r = cburn.burn(p, info, tr["cues"], st, out, encoding, hw_decode=hw_decode,
+        r = cburn.burn(p, info, tr["cues"], st, out, encoding, layers=tr.get("layers"), hw_decode=hw_decode,
                        on_progress=lambda x, msg: job.update(x, msg), cancelled=lambda: job.cancelled)
         r["seconds"] = round(time.time() - t0, 1)
         r["realtime_x"] = round(float(info["duration"]) / max(r["seconds"], 0.01), 2)

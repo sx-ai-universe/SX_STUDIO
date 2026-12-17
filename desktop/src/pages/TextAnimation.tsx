@@ -1,3 +1,4 @@
+import { GoToCaptionStudio } from "../components/GoToCaptionStudio";
 import { Captions, Pause, Play, Type } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Panel, PrimaryButton } from "../components/ui";
@@ -110,7 +111,10 @@ export function TextAnimation() {
             </div>
             <div className="rounded-xl bg-chip p-3 text-xs text-muted space-y-2">
               <p>To use it on a video: open Caption Studio, pick your captions, and choose the same <b>Animation</b> under Caption style. The highlight follows Whisper's word timings; if you edit a line, timing is spread over the line.</p>
-              <PrimaryButton onClick={() => go("caption-studio")}><Captions size={15} /> Open Caption Studio</PrimaryButton>
+              <div className="flex flex-wrap gap-2">
+                <PrimaryButton onClick={() => go("caption-studio")}><Captions size={15} /> Open Caption Studio</PrimaryButton>
+                <GoToCaptionStudio as="layer" label="Put this text on my video" layer={{ kind: "text", name: text.slice(0, 40) || "Text", text, style: { font_id: fontId ?? undefined, size, color, stroke_width: 6, stroke_color: "#000000" } }} />
+              </div>
             </div>
           </div>
         </div>

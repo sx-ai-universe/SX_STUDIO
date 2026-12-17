@@ -183,6 +183,7 @@ class CaptionPatch(BaseModel):
     cues: list[CueIn] | None = Field(None, max_length=20000)
     style: dict | None = None
     name: str | None = Field(None, max_length=200)
+    layers: list[dict] | None = Field(None, max_length=60)
 
 
 class SilenceDetect(BaseModel):
@@ -779,7 +780,8 @@ def create_app() -> FastAPI:
     @app.put("/captions/{track_id}", dependencies=auth)
     def put_captions(track_id: str, body: CaptionPatch) -> dict:
         cues = [c.model_dump() for c in body.cues] if body.cues is not None else None
-        return _cap_errors(lambda: captions.update(track_id, cues=cues, style=body.style, name=body.name))
+        return _cap_errors(lambda: captions.update(track_id, cues=cues, style=body.style, name=body.name, layers=body.layers))
+
 
     @app.delete("/captions/{track_id}", dependencies=auth, status_code=204, response_class=Response)
     def delete_captions(track_id: str) -> Response:

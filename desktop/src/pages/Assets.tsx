@@ -1,3 +1,4 @@
+import { GoToCaptionStudio } from "../components/GoToCaptionStudio";
 import { useToolStep } from "../lib/toolSteps";
 import { AlertTriangle, AudioLines, Film, FolderOpen, FolderSearch, Image as ImageIcon, Link2, Plus, Scissors, Search, Trash2, Upload, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -286,7 +287,8 @@ function AssetDetail({ id, projects, onChanged, onRemoved }: { id: string; proje
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
-        <div className="flex justify-end mt-2">
+        <div className="flex justify-end gap-2 mt-2">
+          <GoToCaptionStudio path={a.path} as={a.kind === "video" ? "main" : "layer"} label={a.kind === "video" ? "Go to Caption Studio" : "Put on a video in Caption Studio"} />
           <GhostButton onClick={() => setConfirmRemove(true)}><Trash2 size={15} /> Remove from library</GhostButton>
         </div>
       </Panel>

@@ -1,3 +1,4 @@
+import { GoToCaptionStudio } from "../components/GoToCaptionStudio";
 import { useToolStep } from "../lib/toolSteps";
 import { AudioLines, FolderOpen, Gauge, Headphones, Play, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -135,7 +136,8 @@ export function AudioStudio() {
                 <div className="rounded-xl bg-chip px-3 py-2 text-sm space-y-1">
                   <div>Loudness {result.before.input_i.toFixed(1)} → <b>{result.after.input_i.toFixed(1)} LUFS</b>, peak {result.after.input_tp.toFixed(1)} dBTP</div>
                   <div className="flex items-center gap-3"><span className="flex-1 break-all text-xs">{result.output}</span>
-                    {window.sx && <GhostButton onClick={() => window.sx!.showInFolder(result.output)}><FolderOpen size={15} /> Show</GhostButton>}</div>
+                    {window.sx && <GhostButton onClick={() => window.sx!.showInFolder(result.output)}><FolderOpen size={15} /> Show</GhostButton>}
+                    <GoToCaptionStudio path={result.output} as="main" /></div>
                 </div>
               )}
               <p className="text-xs text-faint">Saved to Videos\SX Studio as a new file. Video is copied without re-encoding, so picture quality stays exactly the same.</p>

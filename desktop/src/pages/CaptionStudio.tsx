@@ -9,6 +9,7 @@ import { useApp } from "../stores/app";
 import { JobBar } from "./AIModels";
 import { fmtDur } from "./Assets";
 import { CaptionEditor } from "./captions/CaptionEditor";
+import { clearIncoming, hasIncomingLayer, readIncoming } from "../components/GoToCaptionStudio";
 
 const remember = (k: string, v: string | null) => { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); };
 
@@ -50,6 +51,18 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
     if (window.sx) { const p = await window.sx.pickMedia(); if (p) importVideo([p]); }
     else notify("In the browser preview paste the file path below; the desktop app opens a file picker.", "info");
   };
+  // a result sent from another tool ("Go to Caption Studio")
+  const [waiting, setWaiting] = useState<string | null>(null);
+  useEffect(() => {
+    const inc = readIncoming();
+    if (!inc) return;
+    if ("main" in inc) {
+      clearIncoming(); reloadAssets();
+      setAssetId(inc.main); setTrackId(null); setSetup(true);
+      notify(`“${inc.label}” opened — make or import its captions, then add layers`, "success");
+    } else setWaiting(inc.label);       // put on a video as a layer as soon as its captions are open
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const media = (assets ?? []).filter((a) => a.kind !== "image");
   const asset = media.find((a) => a.id === assetId) ?? null;
   const { data: tracks, reload: reloadTracks } = useEngineData(() => (assetId ? Engine.captionTracks(assetId) : Promise.resolve([])), [assetId]);
@@ -138,6 +151,12 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
       )}
       {(!open || setup) && <Panel title={<span className="flex items-center gap-2"><Icon size={18} className="text-violet-400" /> {title}</span>}>
         {returnBar}
+        {waiting && hasIncomingLayer() && (
+          <div className="flex flex-wrap items-center gap-3 mb-3 rounded-2xl border border-violet-400/40 bg-violet-500/10 px-4 py-3 text-sm">
+            <span className="flex-1 min-w-0"><b>“{waiting}”</b> is ready to go on a video: choose the video and open its captions (or press <b>Start empty</b>) — it is added as a layer.</span>
+            <GhostButton onClick={() => { clearIncoming(); setWaiting(null); }}>Not now</GhostButton>
+          </div>
+        )}
         {(asset || setup) && (
           <div className="flex items-center gap-2 mb-3">
             {open && setup

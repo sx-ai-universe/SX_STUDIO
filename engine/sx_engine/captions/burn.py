@@ -498,7 +498,7 @@ def _write_alpha(lst: Path, fps: float, dur: float, tmp: Path, work: Path, progr
 
 
 def burn(src: Path, info: dict, cues: list[dict], st: CaptionStyle, out: Path, encoding: dict, *,
-         hw_decode: bool = False, on_progress: Callable[[float, str], None] | None = None,
+         layers: list[dict] | None = None, hw_decode: bool = False, on_progress: Callable[[float, str], None] | None = None,
          cancelled: Callable[[], bool] | None = None) -> dict:
     if out.resolve() == src.resolve():
         raise ValueError("The output must be a new file; the original is never overwritten.")
@@ -510,11 +510,30 @@ def burn(src: Path, info: dict, cues: list[dict], st: CaptionStyle, out: Path, e
     tmp = out.with_name(out.stem + ".part.mp4")
     try:
         say = on_progress or (lambda *_: None)
-        lst, missing = _overlay_list(cues, st, W, H, dur, work, lambda x: say(0.05 * x, "Drawing captions…"),
-                                     float(info.get("fps") or 30.0))
-        fc = "[0:v][1:v]overlay=0:0:format=auto:eof_action=pass:repeatlast=0,format=yuv420p[v]"
-        base = ["-i", str(src), "-f", "concat", "-safe", "0", "-i", str(lst), "-filter_complex", fc,
-                "-map", "[v]", "-map", "0:a?", "-c:a", "copy", "-movflags", "+faststart", "-shortest", str(tmp)]
+        from sx_engine.captions import layers as L
+        fps = float(info.get("fps") or 30.0)
+        inputs = ["-i", str(src)]
+        missing = 0
+        if cues:
+            lst, missing = _overlay_list(cues, st, W, H, dur, work, lambda x: say(0.05 * x, "Drawing captions…"), fps)
+            inputs += ["-f", "concat", "-safe", "0", "-i", str(lst)]
+        # extra layers (videos, pictures, sounds, text) go under the captions
+        largs, chains, audio, cur = L.graph(layers or [], W, H, fps, work / "layers", 2 if cues else 1)
+        inputs += largs
+        fc = ["[0:v]null[base]", *chains]
+        if cues:
+            fc.append(f"{cur}[1:v]overlay=0:0:format=auto:eof_action=pass:repeatlast=0[capv]")
+            cur = "[capv]"
+        fc.append(f"{cur}format=yuv420p[v]")
+        amap = ["-map", "0:a?", "-c:a", "copy"]
+        if audio:
+            own = ["[0:a]"] if info.get("has_audio") else []
+            mix = own + audio
+            fc.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration={'first' if own else 'longest'}:normalize=0[aout]"
+                      if len(mix) > 1 else f"{mix[0]}anull[aout]")
+            amap = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
+        base = [*inputs, "-filter_complex", ";".join(fc), "-map", "[v]", *amap, "-movflags", "+faststart",
+                "-t", f"{dur:.3f}", str(tmp)]
         attempts = []
         if encoding.get("hardware") and encoding.get("video_codec") == "h264_nvenc":
             attempts.append(("h264_nvenc", ["-hwaccel", "cuda"] if hw_decode else [],

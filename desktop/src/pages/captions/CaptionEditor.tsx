@@ -6,7 +6,9 @@ import { Dialog, GhostButton, PrimaryButton } from "../../components/ui";
 import { useEngineData } from "../../hooks/useEngineData";
 import { isActive, useJob } from "../../hooks/useJob";
 import { readPendingTemplate } from "../MotionGraphics";
-import { Engine, captionPreview, mediaUrl, renderCue, type Asset, type CaptionAnimation, type CaptionStyle, type CaptionTrack, type AiSuggestion, type Cue, type CuePos, type CueWord, type SpellingChange } from "../../services/engine";
+import { LayersOnPicture, LayersPanel, newLayer } from "./Layers";
+import { clearIncoming, readIncoming } from "../../components/GoToCaptionStudio";
+import { Engine, captionPreview, mediaUrl, renderCue, type Asset, type CaptionAnimation, type CaptionStyle, type CaptionTrack, type CapLayer, type AiSuggestion, type Cue, type CuePos, type CueWord, type SpellingChange } from "../../services/engine";
 import { useApp } from "../../stores/app";
 import { JobBar } from "../AIModels";
 
@@ -50,6 +52,9 @@ export function animState(c: Cue, t: number, anim: string | undefined): { key: s
   const s1 = k + 1 < wt.length ? Math.max(c.start, wt[k + 1][0]) : c.end;
   return { key: `w${k}`, t: (s0 + s1) / 2 };
 }
+
+/** One Undo / Redo step: the caption lines and the layers together. */
+type Snap = { c: Cue[]; l: CapLayer[] };
 
 function useCueImage(cue: Cue | null, style: CaptionStyle, w: number, h: number, time: number) {
   const text = cue?.text ?? null;
@@ -118,8 +123,10 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const { notify } = useApp();
   const [cues, setCues] = useState<Cue[]>(track.cues ?? []);
   const [style, setStyle] = useState<CaptionStyle>(track.style);
-  const [past, setPast] = useState<Cue[][]>([]);
-  const [future, setFuture] = useState<Cue[][]>([]);
+  const [layers, setLayers] = useState<CapLayer[]>(track.layers ?? []);
+  const [selLayer, setSelLayer] = useState<string | null>(null);
+  const [past, setPast] = useState<Snap[]>([]);
+  const [future, setFuture] = useState<Snap[]>([]);
   const [dirty, setDirty] = useState(0);
   const [saved, setSaved] = useState<"saved" | "saving" | "error">("saved");
   const lastKey = useRef<{ key: string; at: number } | null>(null);
@@ -135,6 +142,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   const [exact, setExact] = useState<string | null>(null);
   const [exported, setExported] = useState<string | null>(null);
   const { data: fontData } = useEngineData(Engine.fonts);
+  const { data: allAssets, reload: reloadAllAssets } = useEngineData(() => Engine.assets(), []);
   const [spell, setSpell] = useState<SpellingChange[] | null>(null);
   const [fixList, setFixList] = useState<Record<string, string> | null>(null);
   const [safe, setSafe] = useState(false);
@@ -149,11 +157,19 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     const now = Date.now();
     const coalesce = key && lastKey.current?.key === key && now - lastKey.current.at < 1500;
     lastKey.current = key ? { key, at: now } : null;
-    if (!coalesce) { setPast((p) => [...p.slice(-99), cues]); setFuture([]); }
+    if (!coalesce) { setPast((p) => [...p.slice(-99), { c: cues, l: layers }]); setFuture([]); }
     setCues(next); setDirty((d) => d + 1);
-  }, [cues]);
-  const undo = () => { if (!past.length) return; setFuture((f) => [cues, ...f]); setCues(past[past.length - 1]); setPast((p) => p.slice(0, -1)); lastKey.current = null; setDirty((d) => d + 1); };
-  const redo = () => { if (!future.length) return; setPast((p) => [...p, cues]); setCues(future[0]); setFuture((f) => f.slice(1)); lastKey.current = null; setDirty((d) => d + 1); };
+  }, [cues, layers]);
+  /** Layers share the same Undo / Redo as the caption lines (a drag is one step). */
+  const commitLayers = useCallback((next: CapLayer[], key?: string) => {
+    const now = Date.now();
+    const coalesce = key && lastKey.current?.key === key && now - lastKey.current.at < 1500;
+    lastKey.current = key ? { key, at: now } : null;
+    if (!coalesce) { setPast((p) => [...p.slice(-99), { c: cues, l: layers }]); setFuture([]); }
+    setLayers(next); setDirty((d) => d + 1);
+  }, [cues, layers]);
+  const undo = () => { if (!past.length) return; const s = past[past.length - 1]; setFuture((f) => [{ c: cues, l: layers }, ...f]); setCues(s.c); setLayers(s.l); setPast((p) => p.slice(0, -1)); lastKey.current = null; setDirty((d) => d + 1); };
+  const redo = () => { if (!future.length) return; const s = future[0]; setPast((p) => [...p, { c: cues, l: layers }]); setCues(s.c); setLayers(s.l); setFuture((f) => f.slice(1)); lastKey.current = null; setDirty((d) => d + 1); };
   const editStyle = (patch: Partial<CaptionStyle>) => { setStyle((s) => ({ ...s, ...patch })); setDirty((d) => d + 1); };
   // a caption template chosen in Templates is applied to this track once
   useEffect(() => {
@@ -165,6 +181,20 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // something sent from another tool ("Go to Caption Studio") is put on this video as a layer
+  useEffect(() => {
+    const inc = readIncoming();
+    if (!inc || !("layer" in inc)) return;
+    clearIncoming();
+    (async () => {
+      const a = inc.layer.asset_id ? (await Engine.assets().catch(() => [])).find((x) => x.id === inc.layer.asset_id) : undefined;
+      const l = newLayer({ ...inc.layer, path: inc.layer.path ?? a?.path }, 0, asset.duration ?? 1, inc.layer.kind === "image" || inc.layer.kind === "text" ? null : a?.duration);
+      setLayers((ls) => [...ls, l]); setSelLayer(l.id); setDirty((d) => d + 1); reloadAllAssets();
+      notify(`“${inc.label}” added as a layer — drag it on the picture, resize from the corner, change it under Layers`, "success");
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /* ---- autosave ---- */
   useEffect(() => {
     if (!dirty) return;
@@ -172,7 +202,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     const t = setTimeout(async () => {
       try {
         const sent = dirty;
-        const r = await Engine.saveCaptions(track.id, { cues, style });
+        const r = await Engine.saveCaptions(track.id, { cues, style, layers });
         if (sent === dirty) { setStyle(r.style); }
         setSaved("saved"); onChanged();
       } catch (e) { setSaved("error"); notify(`Captions not saved: ${e instanceof Error ? e.message : e}`, "error"); }
@@ -303,7 +333,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   /* ---- spelling ---- */
   const checkSpelling = async () => {
     try {
-      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style });
+      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style, layers });
       setSpell((await Engine.fixSpelling(track.id, false)).changes);
     } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
   };
@@ -337,7 +367,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     cues.forEach((c, i) => { const d = c.words.filter(isDoubt).map((w) => w.word); if ((only === undefined && d.length) || only === i) lines[i] = d; });
     if (!Object.keys(lines).length) { notify("No doubtful lines to check", "info"); return; }
     try {
-      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style });
+      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style, layers });
       setAiJob(await Engine.aiFixCaptions(track.id, lines));
     } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
   };
@@ -405,7 +435,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
   });
   const saveFile = async (fmt: "srt" | "vtt" | "json" | "txt", folder: string | null) => {
     try {
-      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style });
+      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style, layers });
       const r = await Engine.exportCaptionsFile(track.id, fmt, folder); setExported(r.path); notify(`${fmt.toUpperCase()} saved`, "success");
     }
     catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
@@ -503,6 +533,8 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
                   <div className="absolute border border-dashed border-amber-300/40" style={{ left: "5.5%", top: "5.5%", right: "5.5%", bottom: "5.5%" }} />
                 </div>
               )}
+              <LayersOnPicture layers={layers} assets={allAssets ?? []} rect={rect} W={asset.width || 1920} H={asset.height || 1080} time={time} playing={playing}
+                selected={selLayer} onSelect={setSelLayer} onChange={(id, p, key) => commitLayers(layers.map((l) => (l.id === id ? { ...l, ...p } : l)), key)} />
               {overlay && <img src={overlay.url} alt="" draggable={false} className="absolute pointer-events-none select-none"
                 style={{ left: rect.x + overlay.pos.x, top: rect.y + overlay.pos.y, width: overlay.pos.w, height: overlay.pos.h }} />}
             </div>
@@ -531,6 +563,11 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
             <CaptionTimeline cues={cues} duration={asset.duration ?? 1} time={time} active={activeIdx} wave={wave} isDoubt={isDoubt}
               onSeek={seek} onSelect={(i) => { seek(cues[i].start + 0.001); scrollToRow(i, true); }}
               onRetime={(i, a, b) => commit(cues.map((c, j) => (j === i ? { ...c, start: a, end: b, words: shiftWords(c, a, b) } : c)))} />
+            <LayersPanel layers={layers} assets={allAssets ?? []} fonts={fonts} total={asset.duration ?? 1} time={time} selected={selLayer} onSelect={setSelLayer}
+              onChange={(id, p, key) => commitLayers(layers.map((l) => (l.id === id ? { ...l, ...p } : l)), key)}
+              onAdd={(l) => { commitLayers([...layers, l]); setSelLayer(l.id); }}
+              onRemove={(id) => { commitLayers(layers.filter((l) => l.id !== id)); if (selLayer === id) setSelLayer(null); }}
+              onReloadAssets={reloadAllAssets} />
           </div>
         </section>
 

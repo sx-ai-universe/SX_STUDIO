@@ -1,3 +1,4 @@
+import { GoToCaptionStudio } from "../../components/GoToCaptionStudio";
 import { Download, FolderOpen, X } from "lucide-react";
 import { useState } from "react";
 import { GhostButton, PrimaryButton } from "../../components/ui";
@@ -66,7 +67,8 @@ export function ExportDialog({ comp, onClose }: { comp: MgComp; onClose: () => v
         </div>
         {job && isActive(job) && <JobBar j={job} />}
         {output && <div className="rounded-xl bg-chip px-3 py-2 flex items-center gap-3"><span className="flex-1 break-all text-xs">{output}</span>
-          {window.sx && <GhostButton onClick={() => window.sx!.showInFolder(output)}><FolderOpen size={15} /> Show</GhostButton>}</div>}
+          {window.sx && <GhostButton onClick={() => window.sx!.showInFolder(output)}><FolderOpen size={15} /> Show</GhostButton>}
+          {/\.(mov|webm|mp4)$/i.test(output) && <GoToCaptionStudio path={output} as={/\.mp4$/i.test(output) && onVideo ? "main" : "layer"} layer={{ kind: "video" }} />}</div>}
       </div>
     </div>
   );

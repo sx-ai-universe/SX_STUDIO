@@ -18,7 +18,7 @@ const PARTS: { id: CleanupPart; label: string; hint: string; on: boolean }[] = [
   { id: "media", label: "All videos & audio in every tool", hint: "Every file you worked on leaves the app: Assets, Caption Studio, SRT Editor, Silence & Cut, Auto Cut, Audio Studio… with their captions, cut analysis and previews. Your original files on disk and your exports stay. Off by default", on: false },
 ];
 /** Browser-side work (not settings): last opened files, recent items, the work clock. */
-const WORK_KEYS = ["sx-work-minutes", "sx-cap-last", "sx-cap-asset", "sx-cap-track", "sx-audio-asset", "sx-silence-asset", "sx-autocut-asset", "sx-mg-recent", "sx-pending-template"];
+const WORK_KEYS = ["sx-work-minutes", "sx-cap-last", "sx-cap-asset", "sx-cap-track", "sx-audio-asset", "sx-silence-asset", "sx-autocut-asset", "sx-mg-recent", "sx-pending-template", "sx-cap-incoming"];
 
 /** Settings ▸ Clean up & reset: free memory / GPU, clear caches, reset your work. App settings never change. */
 export function CleanupPanel() {

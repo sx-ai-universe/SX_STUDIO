@@ -137,6 +137,14 @@ export type ImportResult = {
   updated: { id: string; name: string }[]; skipped: { path: string; reason: string }[]; errors: { path: string; reason: string }[];
 };
 
+/** An extra layer in Caption Studio: a video, picture, sound or text on the video (engine captions/layers.py).
+ *  x / y = centre as a part of the frame, w = width as a part of the frame (null = natural size, text). */
+export type LayerKind = "video" | "image" | "audio" | "text";
+export type CapLayer = {
+  id: string; kind: LayerKind; name: string; path?: string; asset_id?: string; start: number; end: number; src_in: number;
+  x: number; y: number; w: number | null; opacity: number; volume: number; hidden?: boolean; text?: string; style?: Partial<CaptionStyle>;
+};
+
 export type CueWord = { start: number; end: number; word: string; p?: number };
 export type SpellingChange = { id: string; start: number; before: string; after: string; changes: { from: string; to: string }[] };
 export type Cue = { id: string; start: number; end: number; text: string; words: CueWord[] };
@@ -151,6 +159,7 @@ export type CaptionAnimation = "none" | "karaoke" | "reveal" | "pop" | "fade" | 
 export type CaptionTrack = {
   id: string; asset_id: string; name: string; language: string | null; source: "whisper" | "srt" | "manual";
   model_id: string | null; count: number; style: CaptionStyle; created_at: string; updated_at: string | null; cues?: Cue[];
+  layers?: CapLayer[];
 };
 export type SilencePlan = {
   duration: number; padding: number; min_cut: number; noise_db: number; min_silence: number;
@@ -481,7 +490,7 @@ export const Engine = {
   importCaptions: (assetId: string, text: string, name: string) =>
     api<CaptionTrack>("/captions/import", { method: "POST", body: JSON.stringify({ asset_id: assetId, text, name }) }),
   blankCaptions: (assetId: string) => api<CaptionTrack>("/captions/blank", { method: "POST", body: JSON.stringify({ asset_id: assetId }) }),
-  saveCaptions: (id: string, body: { cues?: Cue[]; style?: CaptionStyle; name?: string }) =>
+  saveCaptions: (id: string, body: { cues?: Cue[]; style?: CaptionStyle; name?: string; layers?: CapLayer[] }) =>
     api<CaptionTrack>(`/captions/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   removeCaptions: (id: string) => api<void>(`/captions/${id}`, { method: "DELETE" }),
   spellingFixes: () => api<{ fixes: Record<string, string>; builtin: number }>("/captions-spelling"),

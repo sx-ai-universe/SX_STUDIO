@@ -1,3 +1,4 @@
+import { GoToCaptionStudio } from "../../components/GoToCaptionStudio";
 import { useToolStep } from "../../lib/toolSteps";
 import { Check, ChevronLeft, ChevronRight, CircleHelp, FileCode2, FileJson, FileText, Film, FolderOpen, Minus, Pause, Play, Plus, Redo2, Search, SkipForward, Undo2, X, ZoomIn } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -241,6 +242,7 @@ export function CutWorkbench({ module, title, icon, intro, settings, analyze, an
                   <div className="rounded-xl bg-chip px-3 py-2 text-sm flex items-center gap-3 mt-3">
                     <span className="flex-1 break-all text-xs">{output}{check && <span className="block text-emerald-300 mt-0.5">{check}</span>}</span>
                     {window.sx && <GhostButton onClick={() => window.sx!.showInFolder(output)}><FolderOpen size={15} /> Show</GhostButton>}
+                    {/\.(mp4|mov|mkv|webm|m4a|wav|mp3)$/i.test(output) && <GoToCaptionStudio path={output} as="main" />}
                   </div>
                 )}
                 <p className="text-xs text-faint mt-2">Only parts marked <b>Remove</b> are cut. Parts that need review stay in until you approve them. Saved to your exports folder as new files.</p>

@@ -75,6 +75,7 @@ class CaptionTrack(Base):
     model_id: Mapped[str | None] = mapped_column(String(60), nullable=True)
     cues_json: Mapped[str] = mapped_column(Text, default="[]")
     style_json: Mapped[str] = mapped_column(Text, default="{}")
+    layers_json: Mapped[str | None] = mapped_column(Text, nullable=True, default="[]")   # extra layers (captions/layers.py)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -105,10 +106,12 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 def _migrate() -> None:
     """Additive migrations only (new nullable columns): existing data is never dropped or rewritten."""
     with engine.begin() as c:
-        have = {r[1] for r in c.execute(text("PRAGMA table_info(assets)"))}
-        for col in Asset.__table__.columns:
-            if col.name not in have:
-                c.execute(text(f"ALTER TABLE assets ADD COLUMN {col.name} {col.type.compile(engine.dialect)}"))
+        for model in (Asset, CaptionTrack):
+            tbl = model.__tablename__
+            have = {r[1] for r in c.execute(text(f"PRAGMA table_info({tbl})"))}
+            for col in model.__table__.columns:
+                if col.name not in have:
+                    c.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}"))
 
 
 def init_db() -> None:
