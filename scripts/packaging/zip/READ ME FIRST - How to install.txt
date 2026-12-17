@@ -2,7 +2,7 @@
 ==========================
 
 Inside this zip:
-  * SX-Studio-Setup-1.0.0.exe   — the installer
+  * SX Studio Setup.exe   — the installer
   * READ ME FIRST - How to install.txt   — this file
   * আগে পড়ুন - কিভাবে ইনস্টল করবেন.txt   — the same in Bangla
 
@@ -22,7 +22,7 @@ Right-click the zip ▸ "Extract All…" ▸ Extract.
 
 Step 2 — Run the setup
 ----------------------
-Double-click SX-Studio-Setup-1.0.0.exe.
+Double-click SX Studio Setup.exe.
 
 A blue "Windows protected your PC" box may appear. This is normal for a new app that Windows
 does not know yet.
