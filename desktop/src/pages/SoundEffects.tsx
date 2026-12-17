@@ -98,6 +98,8 @@ export function SoundEffects() {
   }
 
   const editAsset = (assets ?? []).find((a) => a.id === editId) ?? null;
+  // a sound opened with Edit may have been added to the library after the list was loaded: load it again
+  useEffect(() => { if (mode === "edit" && editId && assets && !editAsset) reloadAssets(); }, [mode, editId, assets]);
   return (
     <div className="space-y-4">
       <Panel title={title} action={tabs}><p className="text-xs text-muted">{MODES.find((m) => m.id === mode)?.text}</p></Panel>

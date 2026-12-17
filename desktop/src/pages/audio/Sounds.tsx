@@ -1,4 +1,4 @@
-import { Activity, ChevronDown, ChevronRight, Clock, Folder, FolderPlus, Heart, Layers, Music2, Pencil, Play, Search, Sparkles, Square, Tag, Trash2, Wand2 } from "lucide-react";
+import { Activity, ChevronDown, Download, ChevronRight, Clock, Folder, FolderPlus, Heart, Layers, Music2, Pencil, Play, Search, Sparkles, Square, Tag, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Panel } from "../../components/ui";
 import { isActive, useJob } from "../../hooks/useJob";
@@ -61,6 +61,14 @@ export function Sounds({ onSendToMix, onEdit }: { onSendToMix: (assetId: string,
       load();
     } catch (e) { notify(errText(e), "error"); } finally { setBusy(null); }
   };
+  /** a copy of the sound in a folder you choose (same format; the original stays where it is) */
+  const exportSound = async (s: Sound) => {
+    if (!window.sx) { notify("Choosing a folder works in the desktop app", "info"); return; }
+    const folder = await window.sx.pickFolder(); if (!folder) return;
+    const f = (s.format ?? "").toLowerCase();
+    try { setBjob(await Sfx.batch([s.id], { format: ["wav", "flac", "mp3", "aac", "m4a"].includes(f) ? f : "wav", folder } as never, "{name}", {})); }
+    catch (e) { notify(errText(e), "error"); }
+  };
   const toggle = (id: string) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const side = (key: string, label: React.ReactNode, n?: number) => (
     <button key={key} onClick={() => setView(key)} className={`w-full text-left px-2 h-7 rounded-lg text-[13px] flex items-center gap-1.5 ${view === key ? "bg-violet-500/20 text-white" : "text-muted hover:bg-chip"}`}>
@@ -103,6 +111,7 @@ export function Sounds({ onSendToMix, onEdit }: { onSendToMix: (assetId: string,
         </div>
         {busy && <p className="text-xs text-muted mb-2">{busy}</p>}
         {info && <p className="text-xs text-amber-300 mb-2">{info}</p>}
+        {sel.size === 0 && isActive(bjob) && <p className="text-xs text-muted mb-2">{bjob!.message} {Math.round((bjob!.progress ?? 0) * 100)}%</p>}
         {sel.size > 0 && (
           <div className="mb-3 p-2 rounded-xl border border-violet-500/40 bg-violet-500/5 text-xs space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -153,6 +162,7 @@ export function Sounds({ onSendToMix, onEdit }: { onSendToMix: (assetId: string,
                   : s.duration > 3 && <button className={btn} title="Find tempo and beats" onClick={async () => { setBusy(`Finding the beat of ${s.name}…`); try { await Audio.soundBeats(s.id); load(); } catch (e) { notify(errText(e), "error"); } finally { setBusy(null); } }}><Activity size={13} /> Beats</button>}
                 <button className={btn} title="Tags (comma separated)" onClick={() => { const t = prompt("Tags, separated by commas", s.tags.join(", ")); if (t !== null) patch(s, { tags: t.split(",").map((x) => x.trim()).filter(Boolean) }); }}><Tag size={13} /></button>
                 {onEdit && s.asset_id && <button className={btn} onClick={() => { Audio.updateSound(s.id, { used: true }).catch(() => {}); onEdit(s); }} title="Trim, fade, pitch, speed, reverb, EQ… (makes a new file)"><Pencil size={13} /> Edit</button>}
+                <button className={btn} disabled={s.missing || isActive(bjob)} onClick={() => exportSound(s)} title="Save a copy of this sound in a folder you choose"><Download size={13} /> Export</button>
                 {s.asset_id && <button className={btn} onClick={() => { Audio.updateSound(s.id, { used: true }).catch(() => {}); onSendToMix(s.asset_id!, s.beats); }} title={s.beats ? "Adds the sound and its beat markers to the open mix" : "Adds the sound to the open mix"}><Layers size={13} /> Mix</button>}
                 <button title="Remove from library (your file is kept)" className="text-faint hover:text-rose-400" onClick={async () => { await Audio.deleteSound(s.id); load(); }}><Trash2 size={13} /></button>
               </div>

@@ -409,6 +409,8 @@ export const BN_UI: Record<string, string> = {
   "Realistic": "বাস্তব",
   "Sci-Fi": "সাই-ফাই",
   "Fantasy": "ফ্যান্টাসি",
+  "Save a copy of this sound in a folder you choose": "এই সাউন্ডের একটি কপি আপনার বাছাই করা ফোল্ডারে সেভ করুন",
+  "Choosing a folder works in the desktop app": "ফোল্ডার বাছাই ডেস্কটপ অ্যাপে কাজ করে",
 };
 // changing parts (numbers, names) — [English pattern, Bangla]
 export const BN_PATTERNS: [RegExp, string][] = [
