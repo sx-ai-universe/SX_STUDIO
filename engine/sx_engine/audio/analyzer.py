@@ -26,7 +26,7 @@ NFFT = 8192
 
 def _cache(p: Path) -> Path:
     st = p.stat()
-    key = hashlib.sha1(f"v1|{p}|{st.st_size}|{st.st_mtime}".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"v2|{p}|{st.st_size}|{st.st_mtime}".encode()).hexdigest()[:16]
     return A.home() / "analysis" / f"{key}.json"
 
 
@@ -189,6 +189,10 @@ def analyze(src: dict, cancelled: Callable[[], bool] | None = None, say: Callabl
          **_r128_and_stats(p, dur, cancelled, say)}
     say and say(0.5, "Measuring spectrum, stereo and clipping…")
     r |= _stream(p, dur, cancelled, say, int(info.get("sample_rate") or 48000), int(info.get("channels") or 2))
+    if r.get("dynamic_range") is None and r.get("peak") is not None and r.get("noise_floor") is not None:
+        r["dynamic_range"] = round(r["peak"] - r["noise_floor"], 1)       # peak to noise floor
+    if r.get("crest") is None and r.get("peak") is not None and r.get("rms") is not None:
+        r["crest"] = round(r["peak"] - r["rms"], 1)                       # in dB
     r["plr"] = round(r["true_peak"] - r["integrated"], 1) if r.get("true_peak") is not None and r.get("integrated") is not None else None
     r["notes"] = notes(r)
     c.parent.mkdir(parents=True, exist_ok=True)

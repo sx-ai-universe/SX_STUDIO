@@ -1228,6 +1228,8 @@ def create_app() -> FastAPI:
     # ---------------- Shared SX Audio Engine (Audio Studio + Voice Studio) ----------------
     from sx_engine.audio import api as audio_api
     audio_api.mount(app, auth, _cap_errors)
+    from sx_engine.voice import api as voice_api
+    voice_api.mount(app, auth, _cap_errors)
 
     # ---------------- Jobs ----------------
     @app.get("/jobs", dependencies=auth)

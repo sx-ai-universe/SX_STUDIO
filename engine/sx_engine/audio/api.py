@@ -20,6 +20,10 @@ DELETE /audio/v2/projects/{id}
 POST   /audio/v2/projects/preview           {project, start, dur} → WAV of the real mix with every effect
 POST   /audio/v2/projects/export            {project, out, start?, end?} → job
 POST   /audio/v2/record?name=               body: WAV bytes → saved in Recordings, added to the library
+GET    /audio/v2/stems                      stem separation: installed?, size, GPU
+POST   /audio/v2/stems/install              {gpu?} → job (private Python + PyTorch + Demucs in the models folder)
+DELETE /audio/v2/stems                      remove it all
+POST   /audio/v2/stems/separate             {source, model, two, device} → job (WAV stems, added to the library)
 GET    /audio/v2/status                     GPU / CUDA availability and what runs where
 """
 from __future__ import annotations
@@ -84,6 +88,17 @@ class ProjPreview(BaseModel):
     project: dict
     start: float = 0.0
     dur: float = Field(15.0, ge=1, le=60)
+
+
+class StemsInstall(BaseModel):
+    gpu: bool | None = None
+
+
+class StemsRun(BaseModel):
+    source: Source
+    model: str = "htdemucs"
+    two: bool = True
+    device: str = Field("auto", pattern="^(auto|cpu|cuda)$")
 
 
 class ProjExport(BaseModel):
@@ -184,6 +199,25 @@ def mount(app: FastAPI, auth: list, wrap: Callable) -> None:
         if len(data) > 2_000_000_000:
             return wrap(lambda: (_ for _ in ()).throw(ValueError("Recording too large")))
         return ok(lambda: A.save_recording(data, name))
+
+    from sx_engine.audio import stems as S
+
+    @app.get("/audio/v2/stems", dependencies=auth)
+    def stems_status() -> dict:
+        return S.status()
+
+    @app.post("/audio/v2/stems/install", dependencies=auth)
+    def stems_install(body: StemsInstall) -> dict:
+        return ok(lambda: S.start_install(body.gpu).to_dict())
+
+    @app.delete("/audio/v2/stems", dependencies=auth, status_code=204, response_class=Response)
+    def stems_remove() -> Response:
+        ok(S.remove)
+        return Response(status_code=204)
+
+    @app.post("/audio/v2/stems/separate", dependencies=auth)
+    def stems_separate(body: StemsRun) -> dict:
+        return ok(lambda: S.start_separate(body.source, body.model, body.two, body.device).to_dict())
 
     @app.get("/audio/v2/status", dependencies=auth)
     def status() -> dict:
