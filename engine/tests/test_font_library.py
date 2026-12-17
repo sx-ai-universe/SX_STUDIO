@@ -22,7 +22,19 @@ def test_wrong_file_is_refused():
         L._check(b"not a font", {"path": "x.ttf", "sha256": "0" * 64})
 
 
-def test_bangla_needs_token(monkeypatch, tmp_path):
+def test_bangla_public_first_then_token():
+    """A public backup downloads with no token; a private one (404 to anyone without a token) asks for it."""
+    import hashlib
+    import httpx
     p = next(x for x in L.library()["packs"] if x["source"] == "github")
+    body = b"font"
+    pk = {**p, "files": [{**p["files"][0], "sha256": hashlib.sha256(body).hexdigest()}]}
+    public = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=body)))
+    assert list(L._fetch(public, pk, None).values()) == [body]
+    def private(r):
+        ok = r.headers.get("Authorization") == "Bearer good"
+        return httpx.Response(200 if ok else 404, content=body)
+    c = httpx.Client(transport=httpx.MockTransport(private))
     with pytest.raises(RuntimeError, match="token"):
-        L._fetch(None, p, None)
+        L._fetch(c, pk, None)
+    assert list(L._fetch(c, pk, "good").values()) == [body]

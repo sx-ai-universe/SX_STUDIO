@@ -2,7 +2,7 @@
 
 English fonts come from their page on FontSpace (the same zip the user downloaded). The Bangla fonts have no
 direct public download, so they come from the user's own private backup (a branch of their GitHub repository),
-read with a GitHub token the user gives once (kept encrypted with DPAPI on this PC, like the voice keys).
+downloaded with no token while that backup is public, else read with a GitHub token the user gives once (kept encrypted with DPAPI on this PC, like the voice keys).
 Every file is checked with SHA-256; a font is installed only when it matches exactly.
 """
 from __future__ import annotations
@@ -63,15 +63,19 @@ def _fetch(client: httpx.Client, pack: dict, token: str | None) -> dict[str, byt
         r.raise_for_status()
         z = zipfile.ZipFile(io.BytesIO(r.content))
         return {f["path"]: _check(z.read(f["zip_path"]), f) for f in pack["files"]}
-    if not token:
-        raise RuntimeError("Bangla fonts come from your GitHub backup: add your GitHub token first.")
     g = library()["github"]
     out = {}
     for f in pack["files"]:
-        url = f"https://api.github.com/repos/{g['repo']}/contents/{quote(g['folder'] + '/' + f['path'])}?ref={g['ref']}"
-        r = client.get(url, headers={**UA, "Authorization": f"Bearer {token}", "Accept": "application/vnd.github.raw"})
-        if r.status_code in (401, 403, 404):
-            raise RuntimeError("GitHub refused the download: check that the token can read the SX_STUDIO repository.")
+        path = quote(g["folder"] + "/" + f["path"])
+        # a public backup downloads with no token at all; a private one needs the token
+        r = client.get(f"https://raw.githubusercontent.com/{g['repo']}/{g['ref']}/{path}", headers=UA)
+        if r.status_code == 404:
+            if not token:
+                raise RuntimeError("Your GitHub backup is private: add your GitHub token first (or make the backup public).")
+            r = client.get(f"https://api.github.com/repos/{g['repo']}/contents/{path}?ref={g['ref']}",
+                           headers={**UA, "Authorization": f"Bearer {token}", "Accept": "application/vnd.github.raw"})
+            if r.status_code in (401, 403, 404):
+                raise RuntimeError("GitHub refused the download: check that the token can read the SX_STUDIO repository.")
         r.raise_for_status()
         out[f["path"]] = _check(r.content, f)
     return out

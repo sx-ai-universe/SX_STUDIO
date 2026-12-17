@@ -40,12 +40,12 @@ export function DownloadLibrary() {
   const recModels = (models?.models ?? []).filter((m) => rec.includes(m.id));
   const missingModels = recModels.filter((m) => !m.installed && !m.job && m.compatible);
 
-  const fontPanel = (title: string, icon: typeof Type, packs: FontPack[], text: string, locked = false) => {
+  const fontPanel = (title: string, icon: typeof Type, packs: FontPack[], text: string) => {
     const Icon = icon;
     const missing = packs.filter((p) => !p.installed);
     return (
       <Panel title={<span className="flex items-center gap-2"><Icon size={18} className="text-violet-400" /> {title}</span>}
-        action={<PrimaryButton disabled={busy || locked || !missing.length} onClick={() => get(missing)}>
+        action={<PrimaryButton disabled={busy || !missing.length} onClick={() => get(missing)}>
           <Download size={15} /> {missing.length ? `Download all (${missing.length})` : "All downloaded"}</PrimaryButton>}>
         <p className="text-sm text-muted mb-3">{text}</p>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -57,7 +57,7 @@ export function DownloadLibrary() {
               </div>
               {p.installed
                 ? <span className="text-xs text-ok flex items-center gap-1 shrink-0"><CheckCircle2 size={14} /> Installed</span>
-                : <GhostButton disabled={busy || locked} onClick={() => get([p])}><Download size={14} /> Download</GhostButton>}
+                : <GhostButton disabled={busy} onClick={() => get([p])}><Download size={14} /> Download</GhostButton>}
             </div>
           ))}
         </div>
@@ -101,10 +101,10 @@ export function DownloadLibrary() {
 
       {fontPanel("English caption fonts", Type, en, "Downloaded from their page on FontSpace into the English list of Caption Studio's fonts.")}
 
-      <Panel title={<span className="flex items-center gap-2"><KeyRound size={18} className="text-violet-400" /> GitHub token (for the Bangla fonts)</span>}>
+      <Panel title={<span className="flex items-center gap-2"><KeyRound size={18} className="text-violet-400" /> GitHub token (only if the backup is private)</span>}>
         <p className="text-sm text-muted">
-          The Bangla fonts are kept in your private SX_STUDIO backup on GitHub. Paste a GitHub token that can read that repository once;
-          it is kept encrypted on this PC only.
+          The Bangla fonts are kept in your SX_STUDIO backup on GitHub. If that repository is public they download with no token.
+          If it is private, paste a GitHub token that can read it once; it is kept encrypted on this PC only.
         </p>
         {data.github.set ? (
           <div className="flex items-center gap-3 mt-3 text-sm">
@@ -121,7 +121,7 @@ export function DownloadLibrary() {
         {data.github.error && <p className="text-xs text-amber-400 mt-2">{data.github.error}</p>}
       </Panel>
 
-      {fontPanel("Bangla caption fonts", Languages, bn, "Downloaded from your GitHub backup into the Bangla list of Caption Studio's fonts.", !data.github.set)}
+      {fontPanel("Bangla caption fonts", Languages, bn, "Downloaded from your GitHub backup into the Bangla list of Caption Studio's fonts.")}
 
       <p className="text-xs text-faint">Fonts are saved in <code data-no-translate>{data.folder}</code></p>
     </div>

@@ -449,6 +449,9 @@ export const BN_UI: Record<string, string> = {
   "Recommended · captions": "রেকমেন্ডেড · ক্যাপশন",
   "Recommended · SX AI Assistant": "রেকমেন্ডেড · SX AI সহকারী",
   "Recommended · for SX AI": "রেকমেন্ডেড · SX AI-এর জন্য",
+  "GitHub token (only if the backup is private)": "GitHub টোকেন (শুধু ব্যাকআপ প্রাইভেট হলে)",
+  "The Bangla fonts are kept in your SX_STUDIO backup on GitHub. If that repository is public they download with no token. If it is private, paste a GitHub token that can read it once; it is kept encrypted on this PC only.": "বাংলা ফন্টগুলো GitHub-এ আপনার SX_STUDIO ব্যাকআপে রাখা আছে। repository পাবলিক থাকলে টোকেন ছাড়াই নামবে। প্রাইভেট থাকলে ওটা পড়তে পারে এমন একটা GitHub টোকেন একবার দিন; এটা শুধু এই পিসিতে এনক্রিপ্ট করে রাখা হয়।",
+  "Your GitHub backup is private: add your GitHub token first (or make the backup public).": "আপনার GitHub ব্যাকআপ প্রাইভেট: আগে GitHub টোকেন দিন (অথবা ব্যাকআপ পাবলিক করুন)।",
 };
 // changing parts (numbers, names) — [English pattern, Bangla]
 export const BN_PATTERNS: [RegExp, string][] = [
