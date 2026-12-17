@@ -1,4 +1,4 @@
-SX Studio — How to install
+﻿SX Studio — How to install
 ==========================
 
 Inside this zip:
@@ -9,7 +9,7 @@ Inside this zip:
 You need:
   * Windows 10 or 11 (64-bit)
   * 8 GB RAM at least (16 GB is better)
-  * About 3 GB for the app, plus 5–20 GB for AI models (a drive other than C: is best)
+  * About 1.2 GB for the app, plus 5–20 GB for AI models (a drive other than C: is best)
   * Internet to download the models (first time only)
   * An NVIDIA graphics card makes everything much faster; without one it still works, slower
 
