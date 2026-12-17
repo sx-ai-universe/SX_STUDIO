@@ -116,7 +116,10 @@ function useFace(f: FontInfo | undefined) {
 export function TextPanel({ style, set, bangla, other, sample }: { style: CaptionStyle; set: Set; bangla: FontInfo[]; other: FontInfo[]; sample: string }) {
   const [q, setQ] = useState("");
   const [showOther, setShowOther] = useState(false);
-  const list = (showOther ? [...bangla, ...other] : bangla).filter((f) => `${f.family} ${f.style}`.toLowerCase().includes(q.toLowerCase()));
+  const list = (showOther ? [...bangla, ...other] : bangla).filter((f) => `${f.family} ${f.style} ${f.file}`.toLowerCase().includes(q.toLowerCase()));
+  // fonts whose files carry the same name (e.g. several "Begum Zia Regular"): show the file name to tell them apart
+  const sameName: Record<string, number> = {};
+  for (const f of [...bangla, ...other]) sameName[`${f.family} ${f.style}`] = (sameName[`${f.family} ${f.style}`] ?? 0) + 1;
   return (
     <div className="flex flex-col gap-3 min-h-0 h-full">
       <div className="flex items-center gap-2">
@@ -127,7 +130,7 @@ export function TextPanel({ style, set, bangla, other, sample }: { style: Captio
         <label className="text-[11px] text-faint flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked={showOther} onChange={(e) => setShowOther(e.target.checked)} className="accent-violet-500" /> English-only too</label>
       </div>
       <div className="grid grid-cols-2 gap-2 overflow-y-auto scroll-thin pr-1 min-h-[180px] flex-1 content-start">
-        {list.map((f) => <FontCard key={f.id} f={f} st={style} on={style.font_id === f.id} sample={sample} onPick={() => set({ font_id: f.id })} />)}
+        {list.map((f) => <FontCard key={f.id} f={f} same={(sameName[`${f.family} ${f.style}`] ?? 0) > 1} st={style} on={style.font_id === f.id} sample={sample} onPick={() => set({ font_id: f.id })} />)}
         {list.length === 0 && <p className="text-sm text-muted col-span-2">No font matches “{q}”.</p>}
       </div>
       <div className="shrink-0 space-y-2">
@@ -148,14 +151,14 @@ export function TextPanel({ style, set, bangla, other, sample }: { style: Captio
     </div>
   );
 }
-function FontCard({ f, st, on, sample, onPick }: { f: FontInfo; st: CaptionStyle; on: boolean; sample: string; onPick: () => void }) {
+function FontCard({ f, st, on, sample, onPick, same = false }: { f: FontInfo; st: CaptionStyle; on: boolean; sample: string; onPick: () => void; same?: boolean }) {
   const fam = useFace(f);
   return (
     <button onClick={onPick} title={`${f.family} ${f.style}`}
       className={`relative text-left rounded-xl p-3 h-[104px] flex flex-col justify-between overflow-hidden transition ${on ? "ring-2 ring-violet-400 bg-violet-500/15" : "bg-gradient-to-br from-zinc-800/80 to-black/70 hover:ring-1 ring-violet-400/60"}`}>
       <div className="truncate"><Sample st={{ ...st, size: 64, background_color: null, animation: "none" }} family={fam} font={f} text={sample} px={24} /></div>
       <div className="flex items-center gap-1.5 text-[11px]">
-        <span className="truncate text-muted">{f.family} <span className="text-faint">{f.style}</span></span>
+        <span className="truncate text-muted" data-no-translate>{same ? f.file.split(/[\\/]/).pop()!.replace(/\.(ttf|otf|ttc)$/i, "") : <>{f.family} <span className="text-faint">{f.style}</span></>}</span>
         {f.source === "user" && <span className="ml-auto px-1.5 rounded bg-fuchsia-500/20 text-fuchsia-200 shrink-0">yours</span>}
       </div>
       {on && <Check size={14} className="absolute top-2 right-2 text-violet-300" />}
