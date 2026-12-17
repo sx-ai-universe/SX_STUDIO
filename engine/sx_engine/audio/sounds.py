@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import threading
 import time
 import uuid
 import wave
@@ -84,8 +85,26 @@ def _peaks(p: Path, n: int = 120) -> list[float]:
     return np.round(np.maximum.reduceat(x, e[:-1]), 3).tolist()
 
 
+_first_run = threading.Lock()
+
+
+def _first_library() -> None:
+    """A new data folder (new PC, reinstalled Windows, another data drive) has no library yet: put the SX sound pack
+    in it straight away, so the Sound library is never empty. Runs once; after that sounds.json exists."""
+    if _db().exists():
+        return
+    with _first_run:
+        if _db().exists():
+            return
+        try:
+            make_sx_pack()
+        except Exception:  # noqa: BLE001 - the "Add SX sound pack" button still works
+            pass
+
+
 def listing() -> dict:
     from sx_engine.media import library
+    _first_library()
     items = _load()
     fixed = False
     for x in items:
