@@ -116,7 +116,15 @@ function useFace(f: FontInfo | undefined) {
 export function TextPanel({ style, set, bangla, other, sample }: { style: CaptionStyle; set: Set; bangla: FontInfo[]; other: FontInfo[]; sample: string }) {
   const [q, setQ] = useState("");
   const [showOther, setShowOther] = useState(false);
-  const list = (showOther ? [...bangla, ...other] : bangla).filter((f) => `${f.family} ${f.style} ${f.file}`.toLowerCase().includes(q.toLowerCase()));
+  // Bangla fonts (default, unchanged) or English fonts — colours, effects, size… stay as they are; only the font list changes
+  // (Bijoy / ANSI Bangla fonts draw Bangla shapes on English letters: not English fonts)
+  const english = other.filter((f) => f.latin_coverage >= 0.9 && !/\b(ANSI|Bijoy|SutonnyMJ)/i.test(`${f.family} ${f.file}`));
+  const [lang, setLangState] = useState<"bn" | "en">(() =>
+    english.some((f) => f.id === style.font_id) ? "en" : bangla.some((f) => f.id === style.font_id) ? "bn" : ((localStorage.getItem("sx-cap-fontlang") as "bn" | "en") || "bn"));
+  const setLang = (l: "bn" | "en") => { setLangState(l); localStorage.setItem("sx-cap-fontlang", l); setQ(""); };
+  const base = lang === "en" ? english : showOther ? [...bangla, ...other] : bangla;
+  const list = base.filter((f) => `${f.family} ${f.style} ${f.file}`.toLowerCase().includes(q.toLowerCase()));
+  const shownSample = lang === "en" && /[\u0980-\u09FF]/.test(sample) ? "Hello everyone" : sample;
   // fonts whose files carry the same name (e.g. several "Begum Zia Regular"): show the file name to tell them apart
   const sameName: Record<string, number> = {};
   for (const f of [...bangla, ...other]) sameName[`${f.family} ${f.style}`] = (sameName[`${f.family} ${f.style}`] ?? 0) + 1;
@@ -125,12 +133,18 @@ export function TextPanel({ style, set, bangla, other, sample }: { style: Captio
       <div className="flex items-center gap-2">
         <div className="flex items-center gap-2 flex-1 bg-chip border border-line rounded-full px-3 h-9">
           <Search size={14} className="text-faint" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${bangla.length} Bangla fonts`} className="flex-1 min-w-0 bg-transparent text-sm outline-none" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={lang === "en" ? `Search ${english.length} English fonts` : `Search ${bangla.length} Bangla fonts`} className="flex-1 min-w-0 bg-transparent text-sm outline-none" />
         </div>
-        <label className="text-[11px] text-faint flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked={showOther} onChange={(e) => setShowOther(e.target.checked)} className="accent-violet-500" /> English-only too</label>
+        {lang === "bn" && <label className="text-[11px] text-faint flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked={showOther} onChange={(e) => setShowOther(e.target.checked)} className="accent-violet-500" /> English-only too</label>}
+        <div className="flex shrink-0 rounded-full bg-chip border border-line p-0.5 text-xs font-medium" role="tablist" data-no-translate>
+          {([["bn", "বাংলা"], ["en", "English"]] as const).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={lang === k} onClick={() => setLang(k)}
+              className={`px-3 h-7 rounded-full transition ${lang === k ? "grad-accent text-white shadow" : "text-muted hover:text-fg"}`}>{l}</button>
+          ))}
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-2 overflow-y-auto scroll-thin pr-1 min-h-[180px] flex-1 content-start">
-        {list.map((f) => <FontCard key={f.id} f={f} same={(sameName[`${f.family} ${f.style}`] ?? 0) > 1} st={style} on={style.font_id === f.id} sample={sample} onPick={() => set({ font_id: f.id })} />)}
+        {list.map((f) => <FontCard key={f.id} f={f} same={(sameName[`${f.family} ${f.style}`] ?? 0) > 1} st={style} on={style.font_id === f.id} sample={shownSample} onPick={() => set({ font_id: f.id })} />)}
         {list.length === 0 && <p className="text-sm text-muted col-span-2">No font matches “{q}”.</p>}
       </div>
       <div className="shrink-0 space-y-2">

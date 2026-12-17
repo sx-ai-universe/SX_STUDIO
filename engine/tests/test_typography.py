@@ -160,3 +160,19 @@ def test_api_check(client):
     fid = fonts.default_bengali().id
     r = client.post("/typography/check", headers=H, json={"font_id": fid, "texts": samples.SENTENCES}).json()
     assert all(x["notdef"] == 0 for x in r["results"])
+
+
+def test_english_font_missing_a_comma_keeps_its_design(monkeypatch):
+    """A demo English font without ',' : only the comma uses the fallback font, the letters keep the chosen font.
+    Bangla runs are not split (one font for the whole run, so conjuncts shape)."""
+    fb = fonts.default_latin()
+    primary_info = next(f for f in fonts.scan() if f.latin_coverage > 0.9 and f.id != fb.id)
+    primary = shaping.load(primary_info.id, 48, None)
+    real = shaping.LoadedFont.has_char
+    monkeypatch.setattr(shaping.LoadedFont, "has_char", lambda self, cp: False if (self is primary and cp == ord(",")) else real(self, cp))
+    gl = shaping.shape("Hello, world", primary)
+    used = {g.cluster: g.font.info.id for g in gl}
+    assert used[0] == primary_info.id and used[7] == primary_info.id     # H, w
+    assert used[5] != primary_info.id                                     # the comma
+    bn = shaping.shape("কৃষ্ণ", shaping.load(next(f for f in fonts.scan() if f.bengali_shaping).id, 48, None))
+    assert len({g.font.info.id for g in bn}) == 1
