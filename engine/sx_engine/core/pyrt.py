@@ -42,7 +42,10 @@ def _state_file() -> Path:
 
 def state() -> dict:
     try:
-        return json.loads(_state_file().read_text()) if python().exists() else {}
+        st = json.loads(_state_file().read_text()) if python().exists() else {}
+        if st.get("torch") and not st.get("python"):
+            st["python"] = "3.11.9"          # made by an older version
+        return st
     except Exception:  # noqa: BLE001
         return {}
 
@@ -129,12 +132,12 @@ def download(url: str, dest: Path, job: Job, msg: str, p0: float, p1: float) -> 
     tmp.replace(dest)
 
 
-def ensure(job: Job, gpu: bool | None, packages: list[str], name: str, p_end: float = 0.97) -> dict:
-    """Python + pip + PyTorch (once), then `packages`; marks feature `name` as installed."""
+def ensure(job: Job, gpu: bool | None, packages: list[str], name: str, p_end: float = 0.97, torch: bool = True) -> dict:
+    """Python + pip (once), PyTorch (once, when `torch`), then `packages`; marks feature `name` as installed."""
     gpu = has_cuda() if gpu is None else gpu
     r = root()
     st = state()
-    if not st.get("torch"):
+    if not python().exists() or not st.get("python"):
         if r.exists():
             shutil.rmtree(r, ignore_errors=True)
         (r / "py").mkdir(parents=True)
@@ -147,11 +150,14 @@ def ensure(job: Job, gpu: bool | None, packages: list[str], name: str, p_end: fl
         download(GETPIP_URL, r / "get-pip.py", job, "Downloading pip…", 0.03, 0.04)
         run([str(python()), str(r / "get-pip.py"), "--no-warn-script-location"], job, "Installing pip…", 0.04, 0.06)
         (r / "get-pip.py").unlink(missing_ok=True)
+        st = {"python": "3.11.9", "features": {}}
+        _state_file().write_text(json.dumps(st))
+    if torch and not st.get("torch"):
         index = "https://download.pytorch.org/whl/cu121" if gpu else "https://download.pytorch.org/whl/cpu"
         run([str(python()), "-m", "pip", "install", "--no-warn-script-location", "--progress-bar", "raw", *TORCH, "--index-url", index],
             job, f"Installing PyTorch ({'NVIDIA GPU' if gpu else 'CPU'})…", 0.06, 0.75)
         out = run([str(python()), "-c", "import torch; print('CUDA', torch.cuda.is_available())"], job, "Checking…", 0.75, 0.76)
-        st = {"torch": TORCH[0], "gpu_build": gpu, "cuda": "CUDA True" in out, "features": {}}
+        st = {**state(), "torch": TORCH[0], "gpu_build": gpu, "cuda": "CUDA True" in out}
         _state_file().write_text(json.dumps(st))
     run([str(python()), "-m", "pip", "install", "--no-warn-script-location", "--progress-bar", "raw", *packages], job,
         f"Installing {name}…", 0.76, p_end)

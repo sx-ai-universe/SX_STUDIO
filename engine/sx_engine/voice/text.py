@@ -87,9 +87,18 @@ def _lex_file() -> Path:
     return d / "lexicon.json"
 
 
+STARTER = [{"word": "SX Studio", "say": "এস এক্স স্টুডিও", "lang": "bn"}, {"word": "Premiere Pro", "say": "প্রিমিয়ার প্রো", "lang": "bn"},
+           {"word": "NVIDIA", "say": "এনভিডিয়া", "lang": "bn"}, {"word": "YouTube", "say": "ইউটিউব", "lang": "bn"},
+           {"word": "Facebook", "say": "ফেসবুক", "lang": "bn"}, {"word": "AI", "say": "এআই", "lang": "bn"}]
+
+
 def lexicon() -> list[dict]:
+    """Your saved words; the first time, a few common ones to start with (you can change or delete them)."""
+    f = _lex_file()
+    if not f.exists():
+        return [dict(x, case=False) for x in STARTER]
     try:
-        return json.loads(_lex_file().read_text(encoding="utf-8"))
+        return json.loads(f.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
         return []
 
@@ -99,24 +108,71 @@ def save_lexicon(items: list[dict]) -> list[dict]:
     for x in items[:2000]:
         w, say = str(x.get("word") or "").strip()[:80], str(x.get("say") or "").strip()[:200]
         if w and say:
-            clean.append({"word": w, "say": say, "case": bool(x.get("case"))})
+            clean.append({"word": w, "say": say, "case": bool(x.get("case")), "lang": x.get("lang") if x.get("lang") in ("bn", "en") else "all"})
     _lex_file().write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
     return clean
 
 
-def apply_lexicon(text: str, items: list[dict] | None = None) -> str:
+def apply_lexicon(text: str, items: list[dict] | None = None, language: str | None = None) -> str:
+    """Your words → how to say them. An entry for one language (profile) is used only for voices of that language."""
     for x in sorted(items if items is not None else lexicon(), key=lambda x: -len(x["word"])):
+        if x.get("lang", "all") not in ("all", None) and language and x["lang"] != language:
+            continue
         flags = 0 if x.get("case") else re.IGNORECASE
         # whole words; Bengali has no \\b between letters, so look at the neighbours
         text = re.sub(rf"(?<![\wঀ-৿]){re.escape(x['word'])}(?![\wঀ-৿])", x["say"], text, flags=flags)
     return text
 
 
-def prepare(text: str, language: str | None, read_numbers: bool = True, use_lexicon: bool = True) -> str:
-    """What is sent to the voice: dictionary first, then Bengali numbers (when the language is Bengali)."""
-    t = apply_lexicon(text) if use_lexicon else text
-    if read_numbers and (language == "bn" or (language is None and is_bengali(t))):
+BN_LETTERS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ["এ", "বি", "সি", "ডি", "ই", "এফ", "জি", "এইচ", "আই", "জে", "কে", "এল", "এম", "এন", "ও",
+                                                      "পি", "কিউ", "আর", "এস", "টি", "ইউ", "ভি", "ডাবলিউ", "এক্স", "ওয়াই", "জেড"]))
+EN_0_19 = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+EN_TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def en_int(n: int) -> str:
+    if n < 20:
+        return EN_0_19[n]
+    if n < 100:
+        return EN_TENS[n // 10] + ("-" + EN_0_19[n % 10] if n % 10 else "")
+    for size, word in ((10 ** 9, "billion"), (10 ** 6, "million"), (1000, "thousand"), (100, "hundred")):
+        if n >= size:
+            rest = n % size
+            return f"{en_int(n // size)} {word}" + (f" {en_int(rest)}" if rest else "")
+    return str(n)
+
+
+def en_normalize(text: str) -> str:
+    """English numbers → words (1,250 → one thousand two hundred fifty; 15% → fifteen percent; 3.5 → three point five)."""
+    def num(m: re.Match) -> str:
+        raw = m.group(0).replace(",", "")
+        if "." in raw:
+            a, b = raw.split(".", 1)
+            return f"{en_int(int(a or 0))} point {' '.join(EN_0_19[int(d)] for d in b)}"
+        return " ".join(EN_0_19[int(d)] for d in raw) if len(raw) > 9 else en_int(int(raw))
+    text = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*%", lambda m: m.group(1) + " percent", text)
+    text = re.sub(r"\$\s*(\d[\d,]*(?:\.\d+)?)", lambda m: m.group(1) + " dollars", text)
+    return re.sub(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?", num, text)
+
+
+def abbreviations(text: str, language: str | None) -> str:
+    """Capital-letter abbreviations are spelled out: SX → এস এক্স in Bengali text, S X in English."""
+    def spell(m: re.Match) -> str:
+        w = m.group(0)
+        return " ".join(BN_LETTERS[c] for c in w) if language == "bn" else " ".join(w)
+    return re.sub(r"(?<![A-Za-z])[A-Z]{2,6}(?![a-z])", spell, text)
+
+
+def prepare(text: str, language: str | None, read_numbers: bool = True, use_lexicon: bool = True, spell_abbr: bool = True) -> str:
+    """What is sent to the voice: your dictionary first, then abbreviations, then numbers in the voice's language."""
+    lang = language or ("bn" if is_bengali(text) else None)
+    t = apply_lexicon(text, None, lang) if use_lexicon else text
+    if spell_abbr and lang in ("bn", "en"):
+        t = abbreviations(t, lang)
+    if read_numbers and lang == "bn":
         t = bn_normalize(t)
+    elif read_numbers and lang == "en":
+        t = en_normalize(t)
     return re.sub(r"[ \t]+", " ", t).strip()
 
 

@@ -63,8 +63,12 @@ export function Param({ name, p, v, set }: { name: string; p: FxDef["params"][st
 }
 
 /* ---------- the effect chain ---------- */
-export function FxRack({ chain, setChain, groups, compact = false }: {
+export function FxRack({ chain, setChain, groups, compact = false, trial = false, audition, auditioning }: {
   chain: Fx[]; setChain: (c: Fx[] | ((o: Fx[]) => Fx[]), merge?: boolean) => void; groups?: string[]; compact?: boolean;
+  /** new effects start as a trial: Apply keeps them, Cancel takes them away */
+  trial?: boolean;
+  /** before / after of one effect: play the chain with this effect off (false) or on (true) */
+  audition?: (i: number, on: boolean) => void; auditioning?: { i: number; on: boolean } | null;
 }) {
   const reg = useFxRegistry();
   const [open, setOpen] = useState<number | null>(chain.length ? 0 : null);
@@ -88,9 +92,19 @@ export function FxRack({ chain, setChain, groups, compact = false }: {
                 <span className="text-[10px] text-faint ml-1.5">{reg.groups[d.group]}</span></button>
               <button title="Up" onClick={() => move(i, -1)} className="text-muted"><ChevronUp size={14} /></button>
               <button title="Down" onClick={() => move(i, 1)} className="text-muted"><ChevronDown size={14} /></button>
+              {audition && <>
+                <button title="Before: this effect off" onClick={() => audition(i, false)} className={`text-[10px] px-1 rounded ${auditioning?.i === i && !auditioning.on ? "bg-white text-black" : "bg-black/30 text-muted"}`}>A</button>
+                <button title="After: this effect on" onClick={() => audition(i, true)} className={`text-[10px] px-1 rounded ${auditioning?.i === i && auditioning.on ? "bg-violet-500 text-white" : "bg-black/30 text-muted"}`}>B</button></>}
               <button title="Reset to default" onClick={() => upd(i, () => ({ ...newFx(d), on: fx.on }))} className="text-muted"><RotateCcw size={13} /></button>
               <button title="Remove" onClick={() => setChain((c) => c.filter((_, j) => j !== i))} className="text-muted hover:text-rose-400"><X size={14} /></button>
             </div>
+            {fx.trial && (
+              <div className="flex items-center gap-2 px-2 pb-1.5 text-xs">
+                <span className="text-amber-300 flex-1">Trying — listen with A / B</span>
+                <button className="px-2 h-6 rounded bg-emerald-500/80 text-white" onClick={() => upd(i, (x) => ({ ...x, trial: false }))}>Apply</button>
+                <button className="px-2 h-6 rounded bg-chip border border-line" onClick={() => setChain((c) => c.filter((_, j) => j !== i))}>Cancel</button>
+              </div>
+            )}
             {open === i && (
               <div className="px-2 pb-2 space-y-1">
                 {!compact && <p className="text-[11px] text-faint pb-1">{d.help}</p>}
@@ -107,7 +121,7 @@ export function FxRack({ chain, setChain, groups, compact = false }: {
           {Object.entries(reg.groups).filter(([g]) => shown.some((e) => e.group === g)).map(([g, label]) => (
             <div key={g} className="mb-1.5"><div className="text-[11px] uppercase tracking-wide text-faint mb-1">{label}</div>
               <div className="flex flex-wrap gap-1">{shown.filter((e) => e.group === g).map((e) => (
-                <button key={e.id} title={e.help} onClick={() => { setChain((c) => [...c, newFx(e)]); setOpen(chain.length); setAdding(false); }}
+                <button key={e.id} title={e.help} onClick={() => { setChain((c) => [...c, { ...newFx(e), trial }]); setOpen(chain.length); setAdding(false); }}
                   className="px-2 h-7 rounded-lg bg-chip border border-line text-xs hover:border-violet-400">{e.name}</button>))}</div>
             </div>
           ))}
@@ -184,6 +198,10 @@ export function ExportBox({ out, setOut, video = false }: { out: AudioOut; setOu
         onChange={(e) => s("normalize", e.target.checked)} /> Peak-normalize (when loudness is "Keep")</label>
       {video && <label className="col-span-2 flex items-center gap-2"><input type="checkbox" className="accent-violet-500" checked={!!out.keep_video}
         onChange={(e) => setOut({ ...out, keep_video: e.target.checked, format: e.target.checked ? "aac" : out.format })} /> Keep the picture (new video file, picture copied untouched)</label>}
+      <div className="col-span-2 space-y-0.5"><span className="text-muted">Export location</span>
+        <div className="flex gap-1"><span className="flex-1 truncate bg-chip border border-line rounded-lg px-2 h-8 leading-8" title={out.folder ?? ""}>{out.folder || "Default (Videos\\SX Studio)"}</span>
+          <button type="button" className="px-2 h-8 rounded-lg bg-chip border border-line" onClick={async () => { const f = window.sx ? await window.sx.pickFolder() : null; if (f) setOut({ ...out, folder: f }); }}>Choose…</button>
+          {out.folder && <button type="button" className="px-2 h-8 rounded-lg bg-chip border border-line" onClick={() => setOut({ ...out, folder: null })}>Default</button>}</div></div>
       <label className="col-span-2 space-y-0.5"><span className="text-muted">File name (optional)</span>
         <input type="text" value={out.name ?? ""} onChange={(e) => s("name", e.target.value)} placeholder="automatic" className={`${sel} w-full`} /></label>
     </div>

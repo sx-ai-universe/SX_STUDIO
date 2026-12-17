@@ -24,6 +24,12 @@ GET    /audio/v2/stems                      stem separation: installed?, size, G
 POST   /audio/v2/stems/install              {gpu?} → job (private Python + PyTorch + Demucs in the models folder)
 DELETE /audio/v2/stems                      remove it all
 POST   /audio/v2/stems/separate             {source, model, two, device} → job (WAV stems, added to the library)
+GET    /audio/v2/sounds                     sound library (categories, your sounds, SX-made sounds)
+POST   /audio/v2/sounds/import              {paths, category} → your sounds (referenced, not copied)
+POST   /audio/v2/sounds/sx-pack             synthesise the SX sound-effect pack
+PATCH  /audio/v2/sounds/{id}                {favorite?, category?, name?}
+DELETE /audio/v2/sounds/{id}
+POST   /audio/v2/sounds/{id}/beats          tempo + beat times
 GET    /audio/v2/status                     GPU / CUDA availability and what runs where
 """
 from __future__ import annotations
@@ -99,6 +105,11 @@ class StemsRun(BaseModel):
     model: str = "htdemucs"
     two: bool = True
     device: str = Field("auto", pattern="^(auto|cpu|cuda)$")
+
+
+class SoundImport(BaseModel):
+    paths: list[str] = Field(..., max_length=500)
+    category: str = "Foley"
 
 
 class ProjExport(BaseModel):
@@ -200,6 +211,33 @@ def mount(app: FastAPI, auth: list, wrap: Callable) -> None:
             return wrap(lambda: (_ for _ in ()).throw(ValueError("Recording too large")))
         return ok(lambda: A.save_recording(data, name))
 
+    from sx_engine.audio import sounds as SND
+
+    @app.get("/audio/v2/sounds", dependencies=auth)
+    def sounds() -> dict:
+        return SND.listing()
+
+    @app.post("/audio/v2/sounds/import", dependencies=auth)
+    def sounds_import(body: SoundImport) -> list[dict]:
+        return ok(lambda: SND.import_sounds(body.paths, body.category))
+
+    @app.post("/audio/v2/sounds/sx-pack", dependencies=auth)
+    def sounds_pack() -> list[dict]:
+        return ok(SND.make_sx_pack)
+
+    @app.patch("/audio/v2/sounds/{sid}", dependencies=auth)
+    def sounds_patch(sid: str, body: dict) -> dict:
+        return ok(lambda: SND.update(sid, body))
+
+    @app.delete("/audio/v2/sounds/{sid}", dependencies=auth, status_code=204, response_class=Response)
+    def sounds_del(sid: str) -> Response:
+        SND.remove(sid)
+        return Response(status_code=204)
+
+    @app.post("/audio/v2/sounds/{sid}/beats", dependencies=auth)
+    def sounds_beats(sid: str) -> dict:
+        return ok(lambda: SND.detect_beats(sid))
+
     from sx_engine.audio import stems as S
 
     @app.get("/audio/v2/stems", dependencies=auth)
@@ -221,5 +259,5 @@ def mount(app: FastAPI, auth: list, wrap: Callable) -> None:
 
     @app.get("/audio/v2/status", dependencies=auth)
     def status() -> dict:
-        return {"cuda": T.has_cuda(), "dsp": "cpu", "note": "Effects, mixing and analysis run on the CPU (fast for audio). "
+        return {"cuda": T.has_cuda(), "gpu": T.gpu_info(), "dsp": "cpu", "note": "Effects, mixing and analysis run on the CPU (fast for audio). "
                 "AI models use the GPU when CUDA is found, otherwise the CPU."}

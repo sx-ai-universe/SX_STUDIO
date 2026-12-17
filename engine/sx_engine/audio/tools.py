@@ -150,3 +150,14 @@ def has_cuda() -> bool:
         return r.returncode == 0 and "GPU" in r.stdout
     except Exception:  # noqa: BLE001
         return False
+
+
+def gpu_info() -> dict | None:
+    """Name and VRAM use of the NVIDIA GPU (nvidia-smi), or None."""
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=5, creationflags=ff.NO_WINDOW)
+        name, used, total, util = [x.strip() for x in r.stdout.splitlines()[0].split(",")]
+        return {"name": name, "vram_used_mb": int(used), "vram_total_mb": int(total), "util": int(util)}
+    except Exception:  # noqa: BLE001
+        return None

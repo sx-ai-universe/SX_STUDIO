@@ -307,6 +307,18 @@ export function Multitrack({ initial, assets, onClose }: { initial: AudioProject
         <Panel title={selClip ? "Clip" : sel?.kind === "track" ? "Track" : sel?.kind === "master" ? "Master" : "Inspector"} className="min-w-0">
           {!sel && <p className="text-xs text-faint">Select a clip, a track name or Master. Drag clips to move them, their edges to trim. Space = play, S = split, M = marker, Del = delete.</p>}
           {selClip && sel?.kind === "clip" && <ClipInspector c={selClip} tracks={p.tracks} ti={sel.t} set={(f, m) => updClip(sel.t, sel.c, f, m)}
+            sync={async () => {
+              // line this clip up with the clip on another track that shares the same sound (e.g. camera audio vs. recorder)
+              const refs = p.tracks.flatMap((t, i) => (i === sel.t ? [] : t.clips)).filter((c) => !c.reverse && c.speed === 1 && c.loop === 1);
+              if (!refs.length || selClip.speed !== 1 || selClip.reverse) { notify("Sync needs a clip on another track (normal speed, not reversed)", "info"); return; }
+              const ref = refs.reduce((b, c) => (Math.abs(c.start - selClip.start) < Math.abs(b.start - selClip.start) ? c : b));
+              try {
+                const r = await Audio.sync(ref, selClip);
+                if (r.confidence < 0.2) { notify(`No clear match with "${ref.name}" (confidence ${r.confidence})`, "error"); return; }
+                updClip(sel.t, sel.c, (c) => ({ ...c, start: Math.max(0, ref.start + r.offset) }));
+                notify(`Synced to "${ref.name}" (moved to ${tcs(Math.max(0, ref.start + r.offset))}, confidence ${r.confidence})`, "success");
+              } catch (e) { notify(errText(e), "error"); }
+            }}
             moveTo={(to) => { upd((o) => { const tr = o.tracks.map((t) => ({ ...t, clips: [...t.clips] })); const [c] = tr[sel.t].clips.splice(sel.c, 1); tr[to].clips.push(c); return { ...o, tracks: tr }; }); setSel(null); }} />}
           {sel?.kind === "track" && p.tracks[sel.t] && <TrackInspector t={p.tracks[sel.t]} ph={ph} groups={p.groups} set={(f, m) => updTrack(sel.t, f, m)}
             del={() => { upd((o) => ({ ...o, tracks: o.tracks.filter((_, i) => i !== sel.t) })); setSel(null); }}
@@ -351,7 +363,7 @@ function Num({ label, v, set, min, max, step = 0.1, unit = "" }: { label: string
   );
 }
 
-function ClipInspector({ c, tracks, ti, set, moveTo }: { c: AudioClip; tracks: AudioTrack[]; ti: number; set: (f: (c: AudioClip) => AudioClip, merge?: boolean) => void; moveTo: (t: number) => void }) {
+function ClipInspector({ c, tracks, ti, set, moveTo, sync }: { c: AudioClip; tracks: AudioTrack[]; ti: number; set: (f: (c: AudioClip) => AudioClip, merge?: boolean) => void; moveTo: (t: number) => void; sync: () => void }) {
   const s = (k: keyof AudioClip) => (v: number, m: boolean) => set((x) => ({ ...x, [k]: v }), m);
   return (
     <div className="space-y-1.5">
@@ -371,6 +383,7 @@ function ClipInspector({ c, tracks, ti, set, moveTo }: { c: AudioClip; tracks: A
       </div>
       <label className="flex items-center gap-2 text-xs"><span className="text-muted">Track</span>
         <select value={ti} onChange={(e) => moveTo(+e.target.value)} className="flex-1 bg-chip border border-line rounded h-7">{tracks.map((t, i) => <option key={t.id} value={i}>{t.name}</option>)}</select></label>
+      <button className={btn} onClick={sync} title="Moves this clip so its sound lines up with the nearest clip on another track"><ArrowLeftRight size={13} /> Sync to other track</button>
       <p className="text-[10px] text-faint">Speed keeps the pitch and pitch keeps the speed (Rubber Band, formants kept).</p>
     </div>
   );

@@ -3,7 +3,9 @@ shared SX Audio Engine (format, loudness, effects), into the library and the sha
 from __future__ import annotations
 
 import json
+import hashlib
 import re
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -65,6 +67,8 @@ def _clean_voice(v: dict) -> dict:
 def _speak(job: Job, v: dict, text: str, p0: float, p1: float, language: str | None) -> tuple[Path, float]:
     """One voice reads `text` → a WAV (several parts joined, 0.25 s between them)."""
     lang = language or (local.MODELS[v["model"]]["language"] if v["provider"] == "local" else None)
+    if not (v["provider"] == "elevenlabs" and str(v.get("model", "")).startswith("eleven_v3")):
+        text = re.sub(r"\[[A-Za-z][A-Za-z \-]{1,30}\]", " ", text)    # expression tags only work with Eleven v3; never read them out
     t = T.prepare(text, lang, v.get("read_numbers", True), v.get("use_lexicon", True))
     if not t:
         raise ValueError("The text is empty")
@@ -73,7 +77,7 @@ def _speak(job: Job, v: dict, text: str, p0: float, p1: float, language: str | N
     tag = uuid.uuid4().hex[:8]
     files = [_tmp() / f"{tag}-{i}.{'wav' if v['provider'] == 'local' else 'mp3'}" for i in range(len(parts))]
     if v["provider"] == "local":
-        local.synth(v["model"], [{"text": s, "out": str(f)} for s, f in zip(parts, files)], v.get("params") or {}, job, p0, p0 + (p1 - p0) * 0.9)
+        local.synth(v["model"], [{"text": s, "out": str(f)} for s, f in zip(parts, files)], v.get("params") or {}, job, p0, p0 + (p1 - p0) * 0.9, v.get("voice"))
     else:
         for i, (s, f) in enumerate(zip(parts, files)):
             if job.cancelled:
@@ -126,7 +130,10 @@ def start_speak(text: str, voice: dict, out: dict, chain: list[dict] | None = No
     return jobs.submit("voice-tts", f"Speak: {text[:40]}", run, target=f"voice:{uuid.uuid4().hex[:6]}")
 
 
-def start_dialogue(lines: list[dict], speakers: dict[str, dict], out: dict, gap: float = 0.35, name: str = "Dialogue") -> Job:
+def start_dialogue(lines: list[dict], speakers: dict[str, dict], out: dict, gap: float = 0.35, name: str = "Dialogue",
+                   volumes: dict[str, float] | None = None, stems: bool = False, regenerate: list[int] | None = None) -> Job:
+    """lines: [{speaker, text, pause?}] — pause = seconds after that line (else `gap`). volumes: dB per speaker.
+    stems: also export each speaker alone (same timing, silence where the others talk)."""
     if not lines:
         raise ValueError("Write the dialogue first")
     sp = {k: _clean_voice(v) for k, v in speakers.items()}
@@ -137,18 +144,30 @@ def start_dialogue(lines: list[dict], speakers: dict[str, dict], out: dict, gap:
 
     def run(job: Job) -> dict:
         order = list(dict.fromkeys(ln["speaker"] for ln in lines))
-        tracks = {s: {"id": uuid.uuid4().hex[:8], "name": s, "voice": True, "clips": []} for s in order}
+        tracks = {s: {"id": uuid.uuid4().hex[:8], "name": s, "voice": True, "clips": [], "volume_db": float((volumes or {}).get(s, 0))} for s in order}
         keep = settings.data_dir / "voice" / "dialogue" / uuid.uuid4().hex[:10]
         keep.mkdir(parents=True, exist_ok=True)
         t = 0.0
+        cache = settings.data_dir / "voice" / "dialogue" / "lines"
+        cache.mkdir(parents=True, exist_ok=True)
+        timeline = []
         for i, ln in enumerate(lines):
-            wav, dur = _speak(job, sp[ln["speaker"]], ln["text"], 0.02 + 0.8 * i / len(lines), 0.02 + 0.8 * (i + 1) / len(lines), None)
+            # a line already spoken with the same voice and text is reused, unless you asked to regenerate it
+            key = hashlib.sha1(json.dumps([sp[ln["speaker"]], ln["text"]], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+            cached = cache / f"{key}.wav"
+            if cached.exists() and i not in (regenerate or []):
+                dur = float(A.info_of(cached)["duration"])
+                job.update(0.02 + 0.8 * (i + 1) / len(lines), f"Line {i + 1}: already spoken")
+            else:
+                wav, dur = _speak(job, sp[ln["speaker"]], ln["text"], 0.02 + 0.8 * i / len(lines), 0.02 + 0.8 * (i + 1) / len(lines), None)
+                wav.replace(cached)
             who = re.sub(r"[^\w ]+", "", ln["speaker"])[:20]
             dest = keep / f"{i + 1:03d} {who}.wav"
-            wav.replace(dest)
+            shutil.copyfile(cached, dest)
+            timeline.append({"line": i, "speaker": ln["speaker"], "start": round(t, 3), "duration": round(dur, 3)})
             tracks[ln["speaker"]]["clips"].append({"path": str(dest), "name": f"{ln['speaker']}: {ln['text'][:30]}", "start": t,
                                                    "src_in": 0, "src_out": dur})
-            t += dur + gap
+            t += dur + (float(ln["pause"]) if ln.get("pause") is not None else gap)
         proj = P.save({"name": name, "tracks": list(tracks.values())})
         job.update(0.85, "Mixing the dialogue…")
         tmp = _tmp() / f"dlg-{uuid.uuid4().hex[:6]}.wav"
@@ -160,15 +179,36 @@ def start_dialogue(lines: list[dict], speakers: dict[str, dict], out: dict, gap:
             tmp.unlink(missing_ok=True)
         aid = A.add_to_library(dest)
         after = A.measure(dest, A.info_of(dest))
+        singles = []
+        if stems:
+            for k, tr in enumerate(proj["tracks"]):
+                job.update(0.9 + 0.09 * k / len(proj["tracks"]), f"Exporting {tr['name']} alone…")
+                solo = {**proj, "tracks": [{**x, "mute": x["id"] != tr["id"]} for x in proj["tracks"]]}
+                tmp = _tmp() / f"dlg-{uuid.uuid4().hex[:6]}.wav"
+                try:
+                    P.mixdown(solo, tmp, cancelled=lambda: job.cancelled)
+                    one = A.unique(dest.parent, f"{dest.stem} - {tr['name']}", dest.suffix)
+                    A.write(tmp, A.info_of(tmp), [], {**o, "lufs": None}, one, cancelled=lambda: job.cancelled)
+                finally:
+                    tmp.unlink(missing_ok=True)
+                singles.append({"speaker": tr["name"], "output": str(one), "asset_id": A.add_to_library(one)})
         A.remember({"module": "voice", "kind": "dialogue", "output": str(dest), "asset_id": aid, "provider": "mixed",
                     "text": " / ".join(f"{ln['speaker']}: {ln['text']}" for ln in lines)[:500], "project": proj["id"], "after": after})
-        return {"output": str(dest), "asset_id": aid, "project_id": proj["id"], "after": after, "lines": len(lines)}
+        return {"output": str(dest), "asset_id": aid, "project_id": proj["id"], "after": after, "lines": len(lines), "speakers": singles, "timeline": timeline}
     return jobs.submit("voice-dialogue", f"Dialogue: {name}", run, target=f"dialogue:{uuid.uuid4().hex[:6]}")
 
 
 # ---------------------------------------------------------------- cloning, only with consent
 def _consents() -> Path:
     return settings.data_dir / "voice" / "consents.json"
+
+
+def clone_profiles() -> list[dict]:
+    """Voices you cloned through SX Studio, with the consent record saved for each."""
+    try:
+        return json.loads(_consents().read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def clone(name: str, paths: list[str], consent: dict, description: str = "", remove_noise: bool = False) -> dict:
@@ -188,3 +228,35 @@ def clone(name: str, paths: list[str], consent: dict, description: str = "", rem
     _consents().parent.mkdir(parents=True, exist_ok=True)
     _consents().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"voice_id": r.get("voice_id"), "consent": rec}
+
+
+def sample_check(path: str) -> dict:
+    """Real checks of a cloning sample: format, length, loudness, background noise, clipping."""
+    from sx_engine.audio import analyzer
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError("File not found")
+    r = analyzer.analyze({"path": str(p)})
+    notes, ok = [], True
+    if r["duration"] < 10:
+        notes.append(("bad", f"Only {r['duration']:.0f} s — use at least 30 s (1–3 minutes is best)."))
+        ok = False
+    elif r["duration"] < 30:
+        notes.append(("warn", f"{r['duration']:.0f} s — more speech (1–3 minutes) gives a closer voice."))
+    else:
+        notes.append(("ok", f"Length {r['duration'] / 60:.1f} min"))
+    bg = r.get("background")
+    if bg is not None and bg > -45:
+        notes.append(("warn" if bg < -35 else "bad", f"Background noise {bg:.0f} dB — clean it in Audio Studio (Noise removal) first."))
+        ok = ok and bg < -35
+    else:
+        notes.append(("ok", "Quiet background"))
+    if r.get("clipped_runs"):
+        notes.append(("bad", f"{r['clipped_runs']} clipped spots — the recording was too loud."))
+        ok = False
+    i = r.get("integrated")
+    if i is not None and i < -35:
+        notes.append(("warn", f"Very quiet ({i:.0f} LUFS)."))
+    return {"ok": ok, "duration": r["duration"], "integrated": i, "background": bg, "clipped": r.get("clipped_runs"),
+            "sample_rate": r.get("sample_rate"), "channels": r.get("channels"), "codec": r.get("codec"),
+            "notes": [{"level": a, "text": b} for a, b in notes]}

@@ -1,6 +1,7 @@
 """Shared SX Audio Engine: every effect runs and changes the sound; exports, loudness and history are real."""
 import subprocess
 import wave
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -181,3 +182,21 @@ def test_beat_detection(tmp_path):
         w.writeframes((x * 30000).astype("<i2").tobytes())
     r = T.beats(str(p), 0, 10)
     assert abs(r["bpm"] - 120) < 3 and len(r["beats"]) >= 15
+
+
+def test_sound_library(tmp_path, monkeypatch, voice):
+    from sx_engine.audio import sounds as SND
+    monkeypatch.setattr(SND, "_dir", lambda: tmp_path)
+    pack = SND.make_sx_pack()
+    assert len(pack) == 12 and all(Path(x["path"]).exists() and x["duration"] > 0.05 and x["asset_id"] for x in pack)
+    assert SND.make_sx_pack() == []                                      # not made twice
+    for x in pack:                                                       # real sound, not silence, no clipping
+        a = _read(Path(x["path"]))
+        assert 0.01 < np.abs(a).max() <= 0.9, x["name"]
+    mine = SND.import_sounds([str(voice), str(tmp_path / "nope.wav")], "Podcast")
+    assert len(mine) == 1 and mine[0]["source"] == "user"
+    SND.update(mine[0]["id"], {"favorite": True})
+    lst = SND.listing()["sounds"]
+    assert any(x["favorite"] for x in lst) and len(lst) == 13
+    SND.remove(mine[0]["id"])
+    assert voice.exists()                                                 # your file is never deleted

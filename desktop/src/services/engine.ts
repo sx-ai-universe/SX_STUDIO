@@ -344,7 +344,7 @@ export async function captionPreview(trackId: string, t: number, style: Partial<
 /* ---------------- Shared SX Audio Engine (Audio Studio + Voice Studio) ---------------- */
 export type FxParam = { label: string; default: number | string; min?: number; max?: number; step?: number; unit?: string; choices?: string[] };
 export type FxDef = { id: string; name: string; group: string; params: Record<string, FxParam>; help: string };
-export type Fx = { id: string; on: boolean; params: Record<string, number | string> };
+export type Fx = { id: string; on: boolean; params: Record<string, number | string>; trial?: boolean };
 export type AudioFormat = "wav" | "flac" | "mp3" | "aac" | "m4a";
 export type AudioOut = { format: AudioFormat; sample_rate?: number | null; bit_depth?: 16 | 24 | 32; bitrate?: number; channels?: 1 | 2 | null;
   lufs?: number | null; true_peak?: number; normalize?: boolean; folder?: string | null; name?: string; keep_video?: boolean };
@@ -359,16 +359,18 @@ export type AudioProject = { id: string; name: string; tracks: AudioTrack[]; gro
   master: { volume_db: number; effects: Fx[] }; ducking: { amount_db: number; threshold_db: number; attack: number; release: number };
   markers: { t: number; name: string }[]; updated?: string };
 export type AudioHistory = { id: string; at: string; module: "audio" | "voice"; kind: string; output: string; asset_id?: string | null;
-  source?: string; name?: string; before?: Loud; after?: Loud; duration?: number; text?: string; voice?: string; provider?: string };
+  source?: string; name?: string; before?: Loud; after?: Loud; duration?: number; text?: string; voice?: string; provider?: string;
+  settings?: Record<string, unknown>; project?: string };
 export type AudioAnalysis = { duration: number; sample_rate: number; channels: number; integrated: number | null; lra: number | null;
   true_peak: number | null; sample_peak: number | null; rms: number | null; peak: number | null; noise_floor: number | null;
   dynamic_range: number | null; crest: number | null; dc_offset: number | null; plr: number | null; background: number | null;
   curve: [number, number | null, number | null][]; spectrum: [number, number][]; phase: number | null; phase_curve: [number, number | null][];
   clips: [number, number][]; clipped_runs: number; scope: [number, number][]; notes: { level: "ok" | "warn" | "bad"; text: string }[] };
 
-async function apiBlob(path: string, body: unknown): Promise<string> {
+async function apiBlob(path: string, body?: unknown): Promise<string> {
   if (!conn) await connect();
-  const res = await fetch(`${conn!.url}${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-SX-Token": conn!.token }, body: JSON.stringify(body) });
+  const res = await fetch(`${conn!.url}${path}`, body === undefined ? { headers: { "X-SX-Token": conn!.token } }
+    : { method: "POST", headers: { "Content-Type": "application/json", "X-SX-Token": conn!.token }, body: JSON.stringify(body) });
   if (!res.ok) {
     let d = res.statusText;
     try { const b = await res.json(); d = typeof b.detail === "string" ? b.detail : JSON.stringify(b.detail); } catch { /* */ }
@@ -376,6 +378,9 @@ async function apiBlob(path: string, body: unknown): Promise<string> {
   }
   return URL.createObjectURL(await res.blob());
 }
+
+export type Sound = { id: string; name: string; path: string; category: string; source: "user" | "sx"; licence: string; favorite: boolean;
+  duration: number; asset_id: string | null; bpm: number | null; beats: number[] | null; beat_confidence?: number; missing?: boolean };
 
 export const Audio = {
   effects: () => api<{ groups: Record<string, string>; effects: FxDef[] }>("/audio/v2/effects"),
@@ -408,7 +413,13 @@ export const Audio = {
     if (!res.ok) { let d = res.statusText; try { d = (await res.json()).detail; } catch { /* */ } throw new EngineError(String(d), res.status); }
     return res.json() as Promise<{ path: string; asset_id: string; duration: number }>;
   },
-  status: () => api<{ cuda: boolean; dsp: string; note: string }>("/audio/v2/status"),
+  status: () => api<{ cuda: boolean; gpu: { name: string; vram_used_mb: number; vram_total_mb: number; util: number } | null; dsp: string; note: string }>("/audio/v2/status"),
+  sounds: () => api<{ categories: string[]; sounds: Sound[] }>("/audio/v2/sounds"),
+  importSounds: (paths: string[], category: string) => api<Sound[]>("/audio/v2/sounds/import", { method: "POST", body: JSON.stringify({ paths, category }) }),
+  makeSxPack: () => api<Sound[]>("/audio/v2/sounds/sx-pack", { method: "POST" }),
+  updateSound: (id: string, patch: Partial<Sound>) => api<Sound>(`/audio/v2/sounds/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteSound: (id: string) => api<void>(`/audio/v2/sounds/${id}`, { method: "DELETE" }),
+  soundBeats: (id: string) => api<Sound>(`/audio/v2/sounds/${id}/beats`, { method: "POST" }),
   stems: () => api<unknown>("/audio/v2/stems"),
   stemsInstall: (gpu: boolean) => api<JobInfo>("/audio/v2/stems/install", { method: "POST", body: JSON.stringify({ gpu }) }),
   stemsRemove: () => api<void>("/audio/v2/stems", { method: "DELETE" }),
@@ -417,18 +428,23 @@ export const Audio = {
 };
 
 /* ---------------- Voice Studio ---------------- */
-export type LocalVoiceModel = { id: string; name: string; language: string; size_mb: number; licence: string; voices: { id: string; name: string; gender: string }[];
+export type LocalVoiceModel = { id: string; name: string; engine: string; language: string; languages: string[]; size_mb: number; licence: string;
+  voices: { id: string; name: string; gender: string; accent?: string }[]; quality: string; ram: string; vram: string; offline: boolean; controls: string[];
   installed?: boolean; verified?: boolean; verified_at?: string };
 export type VoiceCtl = { label: string; min: number; max: number; default: number; step: number; help?: string };
 export type VoiceProviders = {
-  local: { runtime: boolean; torch_ready: boolean; cuda: boolean | null; cuda_available: boolean; folder: string; models: LocalVoiceModel[]; controls: Record<string, VoiceCtl> };
+  local: { runtime: boolean; torch_ready: boolean; cuda: boolean | null; cuda_available: boolean; folder: string; models: LocalVoiceModel[]; controls: Record<string, VoiceCtl>;
+    evaluated: { name: string; why: string }[]; gpu: { name: string; vram_used_mb: number; vram_total_mb: number; util: number } | null };
   elevenlabs: { set: boolean; hint: string | null; error?: string };
 };
-export type ElevenModel = { id: string; name: string; description: string; languages: { id: string; name: string }[]; style: boolean; speaker_boost: boolean; max_chars: number | null };
+export type ElevenModel = { id: string; name: string; description: string; languages: { id: string; name: string }[]; style: boolean; speaker_boost: boolean; max_chars: number | null; audio_tags?: boolean };
 export type ElevenVoice = { id: string; name: string; category: string; preview: string | null; gender?: string; accent?: string; age?: string; use?: string; language?: string; description?: string };
 export type VoiceChoice = { provider: "local" | "elevenlabs"; model: string; voice?: string; label?: string; language?: string | null;
   params?: Record<string, number | boolean>; read_numbers?: boolean; use_lexicon?: boolean };
-export type LexItem = { word: string; say: string; case?: boolean };
+export type LexItem = { word: string; say: string; case?: boolean; lang?: "all" | "bn" | "en" };
+export type SampleCheck = { ok: boolean; duration: number; integrated: number | null; background: number | null; clipped: number | null;
+  sample_rate?: number; channels?: number; codec?: string; notes: { level: "ok" | "warn" | "bad"; text: string }[] };
+export type Segment = { index: number; text: string; take: number; path: string; duration: number; peaks: number[]; voice: string; at: string };
 
 export const Voice = {
   providers: () => api<VoiceProviders>("/voice/providers"),
@@ -442,8 +458,16 @@ export const Voice = {
   removeLocal: (model: string) => api<void>(`/voice/local/${model}`, { method: "DELETE" }),
   speak: (text: string, voice: VoiceChoice, out: AudioOut, chain: Fx[] = [], language?: string | null) =>
     api<JobInfo>("/voice/speak", { method: "POST", body: JSON.stringify({ text, voice, out, chain, language }) }),
-  dialogue: (lines: { speaker: string; text: string }[], speakers: Record<string, VoiceChoice>, out: AudioOut, gap: number, name: string) =>
-    api<JobInfo>("/voice/dialogue", { method: "POST", body: JSON.stringify({ lines, speakers, out, gap, name }) }),
+  dialogue: (lines: { speaker: string; text: string; pause?: number | null }[], speakers: Record<string, VoiceChoice>, out: AudioOut, gap: number, name: string,
+    volumes: Record<string, number> = {}, stems = false, regenerate: number[] = []) =>
+    api<JobInfo>("/voice/dialogue", { method: "POST", body: JSON.stringify({ lines, speakers, out, gap, name, volumes, stems, regenerate }) }),
+  clones: () => api<{ at: string; voice_id: string; name: string; speaker: string; statement: string; files: string[] }[]>("/voice/clones"),
+  segments: (session: string | null, items: { index: number; text: string }[], voice: VoiceChoice, language?: string | null) =>
+    api<JobInfo>("/voice/segments", { method: "POST", body: JSON.stringify({ session, items, voice, language }) }),
+  segmentUrl: (path: string) => apiBlob(`/voice/segments/file?path=${encodeURIComponent(path)}`),
+  build: (segments: Record<string, unknown>[], out: AudioOut, name: string, text: string) =>
+    api<JobInfo>("/voice/build", { method: "POST", body: JSON.stringify({ segments, out, name, text }) }),
+  sampleCheck: (path: string) => api<SampleCheck>("/voice/sample-check", { method: "POST", body: JSON.stringify({ path }) }),
   clone: (name: string, paths: string[], consent: { speaker: string; own_voice_or_permission: boolean; no_impersonation: boolean }, description = "", remove_noise = false) =>
     api<{ voice_id: string }>("/voice/clone", { method: "POST", body: JSON.stringify({ name, paths, consent, description, remove_noise }) }),
   lexicon: () => api<LexItem[]>("/voice/lexicon"),
@@ -668,6 +692,7 @@ export const Engine = {
   installModel: (id: string) => api<JobInfo>(`/models/${id}/install`, { method: "POST" }),
   verifyModel: (id: string) => api<JobInfo>(`/models/${id}/verify`, { method: "POST" }),
   removeModel: (id: string) => api<void>(`/models/${id}`, { method: "DELETE" }),
+  jobs: () => api<JobInfo[]>("/jobs"),
   job: (id: string) => api<JobInfo>(`/jobs/${id}`),
   cancelJob: (id: string) => api<{ cancelled: boolean }>(`/jobs/${id}/cancel`, { method: "POST" }),
   llmStatus: () => api<LlmStatus>("/llm/status"),

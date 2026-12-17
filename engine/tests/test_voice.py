@@ -19,11 +19,12 @@ def test_bengali_numbers():
 
 def test_dictionary_and_prepare(tmp_path, monkeypatch):
     monkeypatch.setattr(T, "_lex_file", lambda: tmp_path / "lex.json")
-    T.save_lexicon([{"word": "SX", "say": "এস এক্স"}, {"word": "", "say": "x"}])
+    T.save_lexicon([{"word": "YouTube", "say": "ইউটিউব", "lang": "bn"}, {"word": "", "say": "x"}])
     assert len(T.lexicon()) == 1
-    assert T.prepare("SX স্টুডিও ২ টি", "bn") == "এস এক্স স্টুডিও দুই টি"
-    assert T.prepare("SX has 2 cats", "en") == "এস এক্স has 2 cats"           # numbers in English text are left to the voice
+    assert T.prepare("SX স্টুডিও YouTube ২ টি", "bn") == "এস এক্স স্টুডিও ইউটিউব দুই টি"    # abbreviation in Bengali letters
+    assert T.prepare("SX on YouTube has 1,250 cats, 15% off", "en") == "S X on YouTube has one thousand two hundred fifty cats, fifteen percent off"
     assert T.unreadable("এস এক্স Studio", "bn") == ["Studio"]
+    assert T.en_int(1_000_021) == "one million twenty-one"
 
 
 def test_split_long_text():
@@ -43,9 +44,9 @@ def test_api_without_key_is_honest(tmp_path, monkeypatch):
     with TestClient(create_app()) as c:
         p = c.get("/voice/providers", headers=H).json()
         assert p["elevenlabs"] == {"set": False, "hint": None}
-        assert {m["id"] for m in p["local"]["models"]} == {"mms-ben", "mms-eng"}
+        assert {m["id"] for m in p["local"]["models"]} == {"mms-ben", "mms-eng", "kokoro-en"}
         r = c.get("/voice/eleven/voices", headers=H)
         assert r.status_code == 409 and "API key" in r.json()["detail"]
         assert c.post("/voice/clone", headers=H, json={"name": "x", "paths": [], "consent": {}}).status_code == 422
         r = c.post("/voice/prepare", headers=H, json={"text": "SX ১০%", "language": "bn"}).json()
-        assert r["text"].endswith("দশ শতাংশ") and r["unreadable"] == ["SX"]
+        assert r["text"] == "এস এক্স দশ শতাংশ" and r["unreadable"] == []

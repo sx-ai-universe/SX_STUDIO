@@ -28,10 +28,21 @@ def _key() -> str:
 
 
 def _req(method: str, path: str, *, timeout: float = 60, **kw) -> httpx.Response:
-    try:
-        r = httpx.request(method, API + path, headers={"xi-api-key": _key(), **kw.pop("headers", {})}, timeout=timeout, **kw)
-    except httpx.HTTPError as e:
-        raise ElevenError(f"Could not reach ElevenLabs: {e}") from e
+    """One request; network errors, rate limits (429) and busy servers (5xx) are tried again up to 3 times."""
+    import time
+    headers = {"xi-api-key": _key(), **kw.pop("headers", {})}
+    for attempt in range(4):
+        try:
+            r = httpx.request(method, API + path, headers=headers, timeout=timeout, **kw)
+        except httpx.HTTPError as e:
+            if attempt == 3:
+                raise ElevenError(f"Could not reach ElevenLabs: {e}") from e
+            time.sleep(2 ** attempt)
+            continue
+        if r.status_code in (429, 500, 502, 503, 504) and attempt < 3:
+            time.sleep(float(r.headers.get("retry-after") or 2 ** (attempt + 1)))
+            continue
+        break
     if r.status_code >= 400:
         try:
             d = r.json().get("detail")
@@ -64,7 +75,9 @@ def models() -> list[dict]:
         out.append({"id": m["model_id"], "name": m.get("name"), "description": m.get("description"),
                     "languages": [{"id": l.get("language_id"), "name": l.get("name")} for l in m.get("languages") or []],
                     "style": bool(m.get("can_use_style")), "speaker_boost": bool(m.get("can_use_speaker_boost")),
-                    "max_chars": m.get("maximum_text_length_per_request")})
+                    "max_chars": m.get("maximum_text_length_per_request"),
+                    # Eleven v3 reads expression tags such as [whispers] or [excited] in the text
+                    "audio_tags": str(m["model_id"]).startswith("eleven_v3")})
     return out
 
 

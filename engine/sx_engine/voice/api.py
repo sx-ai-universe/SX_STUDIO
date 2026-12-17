@@ -11,16 +11,21 @@ POST   /voice/speak                     {text, voice, out, chain?, language?} �
 POST   /voice/dialogue                  {lines, speakers, out, gap, name} → job (mix + an Audio Studio multitrack project)
 POST   /voice/clone                     {name, paths, consent, description, remove_noise} → ElevenLabs voice id
 GET    /voice/lexicon  PUT /voice/lexicon       pronunciation dictionary
+POST   /voice/segments                  {session?, items:[{index,text}], voice, language?} → job (a new take per sentence; old takes kept)
+GET    /voice/segments/file?path=       a take's WAV (only files inside the voice segments folder)
+POST   /voice/build                     {segments, out, name, text} → job (joined file + Audio Studio project)
+POST   /voice/sample-check              {path} → is this recording good enough for cloning? (real measurements)
 POST   /voice/prepare                   {text, language} → exactly what the voice will read (numbers, dictionary)
 """
 from __future__ import annotations
 
 from typing import Callable
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from sx_engine.voice import eleven, keys, local, service as S, text as T
+from sx_engine.voice import editor as ED, eleven, keys, local, service as S, text as T
 
 
 class KeyBody(BaseModel):
@@ -46,6 +51,9 @@ class Dialogue(BaseModel):
     out: dict = Field(default_factory=dict)
     gap: float = Field(0.35, ge=0, le=5)
     name: str = Field("Dialogue", max_length=80)
+    volumes: dict[str, float] = Field(default_factory=dict)
+    stems: bool = False
+    regenerate: list[int] = Field(default_factory=list)
 
 
 class Clone(BaseModel):
@@ -58,6 +66,24 @@ class Clone(BaseModel):
 
 class Lexicon(BaseModel):
     items: list[dict] = Field(default_factory=list, max_length=2000)
+
+
+class Segments(BaseModel):
+    session: str | None = None
+    items: list[dict] = Field(..., max_length=300)
+    voice: dict
+    language: str | None = None
+
+
+class Build(BaseModel):
+    segments: list[dict] = Field(..., max_length=300)
+    out: dict = Field(default_factory=dict)
+    name: str = Field("Voice edit", max_length=80)
+    text: str = Field("", max_length=50_000)
+
+
+class PathBody(BaseModel):
+    path: str
 
 
 class Prepare(BaseModel):
@@ -122,11 +148,34 @@ def mount(app: FastAPI, auth: list, wrap: Callable) -> None:
 
     @app.post("/voice/dialogue", dependencies=auth)
     def dialogue(body: Dialogue) -> dict:
-        return ok(lambda: S.start_dialogue(body.lines, body.speakers, body.out, body.gap, body.name).to_dict())
+        return ok(lambda: S.start_dialogue(body.lines, body.speakers, body.out, body.gap, body.name, body.volumes, body.stems, body.regenerate).to_dict())
 
     @app.post("/voice/clone", dependencies=auth)
     def clone(body: Clone) -> dict:
         return ok(lambda: S.clone(body.name, body.paths, body.consent, body.description, body.remove_noise))
+
+    @app.post("/voice/segments", dependencies=auth)
+    def segments(body: Segments) -> dict:
+        return ok(lambda: ED.start_segments(body.session, body.items, body.voice, body.language).to_dict())
+
+    @app.get("/voice/segments/file", dependencies=auth)
+    def segment_file(path: str) -> FileResponse:
+        try:
+            return FileResponse(ED.file_for(path), media_type="audio/wav")
+        except KeyError:
+            raise HTTPException(404, "Not found")
+
+    @app.post("/voice/build", dependencies=auth)
+    def build(body: Build) -> dict:
+        return ok(lambda: ED.start_build(body.segments, body.out, body.name, body.text).to_dict())
+
+    @app.get("/voice/clones", dependencies=auth)
+    def clones() -> list[dict]:
+        return S.clone_profiles()
+
+    @app.post("/voice/sample-check", dependencies=auth)
+    def sample_check(body: PathBody) -> dict:
+        return ok(lambda: S.sample_check(body.path))
 
     @app.get("/voice/lexicon", dependencies=auth)
     def get_lex() -> list[dict]:
