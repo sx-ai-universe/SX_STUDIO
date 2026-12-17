@@ -454,6 +454,8 @@ export const BN_UI: Record<string, string> = {
   "Your GitHub backup is private: add your GitHub token first (or make the backup public).": "আপনার GitHub ব্যাকআপ প্রাইভেট: আগে GitHub টোকেন দিন (অথবা ব্যাকআপ পাবলিক করুন)।",
   "GitHub did not accept this token: it is wrong, expired or deleted. Make a new one and paste it again.": "GitHub এই টোকেন মানেনি: টোকেনটা ভুল, মেয়াদ শেষ বা মুছে ফেলা। নতুন একটা বানিয়ে আবার পেস্ট করুন।",
   "This token works but cannot see the SX_STUDIO repository. Make a classic token with the “repo” box ticked (a fine-grained token must have sx-ai-universe as its owner and access to SX_STUDIO).": "টোকেনটা ঠিক আছে, কিন্তু এটা দিয়ে SX_STUDIO repository দেখা যায় না। “repo” বক্সে টিক দিয়ে একটা classic টোকেন বানান (fine-grained টোকেন হলে তার owner হতে হবে sx-ai-universe, আর SX_STUDIO-তে access থাকতে হবে)।",
+  "On a new PC, get everything back from here. AI models download once and go to the AI Model Manager. The caption fonts are built into SX Studio: they are in Caption Studio as soon as the app is installed.": "নতুন পিসিতে এখান থেকেই সব ফিরিয়ে আনুন। AI মডেল একবার ডাউনলোড হয়ে AI মডেল ম্যানেজারে চলে যায়। ক্যাপশনের ফন্টগুলো SX Studio-র ভেতরেই আছে: অ্যাপ ইনস্টল করলেই ক্যাপশন স্টুডিওতে পাবেন।",
+  "Bangla and English caption fonts built into the app": "অ্যাপের ভেতরেই বাংলা আর ইংরেজি ক্যাপশন ফন্ট",
 };
 // changing parts (numbers, names) — [English pattern, Bangla]
 export const BN_PATTERNS: [RegExp, string][] = [
@@ -466,4 +468,5 @@ export const BN_PATTERNS: [RegExp, string][] = [
   [/^Up to (\d+) s per sound · (.+)$/, "প্রতি সাউন্ড সর্বোচ্চ $1 সে · $2"], [/^Saved in (.+)$/, "সেভ হয়েছে: $1"], [/^(\d+) done, (\d+) failed → (.+)$/, "$1টি হয়েছে, $2টি ব্যর্থ → $3"],
   [/^(\d+) sound\(s\) made and added to the library$/, "$1টি সাউন্ড বানানো হয়ে লাইব্রেরিতে যোগ হয়েছে"], [/^"(.+)" placed on (.+) at (.+)$/, "\"$1\" বসানো হয়েছে $2-এ, $3-তে"],
   [/^Download all \((\d+)\)$/, "সব ডাউনলোড করুন ($1)"], [/^Install all \((\d+)\)$/, "সব ইনস্টল করুন ($1)"], [/^Recommended · (.+)$/, "রেকমেন্ডেড · $1"], [/^(\d+) fonts? downloaded — ready in Caption Studio$/, "$1টি ফন্ট ডাউনলোড হয়েছে — ক্যাপশন স্টুডিওতে তৈরি"], [/^Downloading (.+)… \((\d+)\/(\d+)\)$/, "ডাউনলোড হচ্ছে: $1… ($2/$3)"], [/^(\d+) recommended models? (?:are|is) not installed: (.+)$/, "$1টি রেকমেন্ডেড মডেল ইনস্টল করা নেই: $2"],
+  [/^Built into the app · (\d+)$/, "অ্যাপের ভেতরেই আছে · $1টি"],
 ];

@@ -55,7 +55,7 @@ export const MODULES = [
   { id: "ai-models", label: "AI Model Manager", icon: Boxes, status: "ready", phase: 5, description: "Download, verify and run local AI models",
     features: ["Whisper speech-to-text", "Local language models", "SHA-256 verified downloads"] },
   { id: "download-library", label: "Download Library", icon: Download, status: "ready", phase: 5, description: "Get every AI model and caption font back on a new PC",
-    features: ["Recommended AI models", "English caption fonts", "Bangla caption fonts from your GitHub backup"] },
+    features: ["Recommended AI models", "Bangla and English caption fonts built into the app"] },
   { id: "font-manager", label: "Font Manager", icon: Baseline, status: "ready", phase: 4, description: "Internal fonts without installing them in Windows",
     features: ["Scans assets/fonts", "Preview, search, favourites", "Glyph coverage validation"] },
   { id: "render-export", label: "Render & Export", icon: Upload, status: "planned", phase: 11, description: "Render queue with NVENC",
