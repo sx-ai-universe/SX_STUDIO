@@ -22,6 +22,29 @@ const TOOL_LABEL: Record<string, (a: Record<string, unknown>) => string> = {
   set_performance_mode: (a) => `Switch performance mode to ${a.mode}`,
 };
 
+/** A soft two-note chime (synthesised, no file) when the AI answers. */
+let chimeCtx: AudioContext | null = null;
+function playChime() {
+  try {
+    chimeCtx ??= new AudioContext();
+    const ctx = chimeCtx, t0 = ctx.currentTime + 0.01;
+    const out = ctx.createGain();
+    out.gain.value = 0.18;
+    out.connect(ctx.destination);
+    ([[880, 0], [1318.5, 0.11]] as const).forEach(([f, d]) => {        // A5 → E6, bell-like
+      for (const [mult, amp] of [[1, 1], [2.01, 0.25], [3.02, 0.08]] as const) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sine"; o.frequency.value = f * mult;
+        g.gain.setValueAtTime(0, t0 + d);
+        g.gain.linearRampToValueAtTime(amp, t0 + d + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.9);
+        o.connect(g).connect(out);
+        o.start(t0 + d); o.stop(t0 + d + 0.95);
+      }
+    });
+  } catch { /* no audio device */ }
+}
+
 export function AIPanel() {
   const { userName, go, notify, refresh } = useApp();
   const { data: ai, reload } = useEngineData(Engine.aiStatus, [], 4000);
@@ -56,6 +79,7 @@ export function AIPanel() {
       if (nav?.navigate) go(nav.navigate);
       if (r.tool_call?.result && !nav) refresh();
       setMsgs((m) => [...m, { from: "ai", text: r.reply, tool: r.tool_call }]);
+      playChime();
     } catch (e) {
       setMsgs((m) => [...m, { from: "system", text: `AI error: ${e instanceof Error ? e.message : e}` }]);
     } finally {
