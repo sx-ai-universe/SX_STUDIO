@@ -415,6 +415,14 @@ export const BN_UI: Record<string, string> = {
   "Bangla / English transcription from a video": "ভিডিও থেকে বাংলা / ইংরেজি লেখা", "Export SRT, VTT, JSON, TXT, ASS, CSV, MP3, WAV": "SRT, VTT, JSON, TXT, ASS, CSV, MP3, WAV এক্সপোর্ট",
   "Choose where each file is saved": "প্রতিটি ফাইল কোথায় সেভ হবে বেছে নিন", "Edit, retime, split, merge, search & replace": "এডিট, সময় ঠিক, ভাগ, জোড়া, খুঁজে বদল",
   "Export:": "এক্সপোর্ট:", "VTT (web)": "VTT (ওয়েব)", "The video's sound as an audio file": "ভিডিওর শব্দ অডিও ফাইল হিসেবে", "Subtitle / text file": "সাবটাইটেল / টেক্সট ফাইল",
+  "Stopping…": "বন্ধ হচ্ছে…",
+  "Online": "অনলাইন",
+  "Offline": "অফলাইন",
+  "Turn the AI off (frees memory and the GPU)": "AI বন্ধ করুন (মেমরি ও GPU খালি হয়)",
+  "Turn the AI on": "AI চালু করুন",
+  "Install an AI model first": "আগে একটি AI মডেল ইনস্টল করুন",
+  "ON": "চালু",
+  "OFF": "বন্ধ",
 };
 // changing parts (numbers, names) — [English pattern, Bangla]
 export const BN_PATTERNS: [RegExp, string][] = [

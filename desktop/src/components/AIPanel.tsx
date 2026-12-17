@@ -1,4 +1,4 @@
-import { Boxes, Brain, Check, Clapperboard, Loader2, MessageSquareText, Play, Send, Sparkles, Wand2, X } from "lucide-react";
+import { Boxes, Brain, Check, Clapperboard, Loader2, MessageSquareText, Power, Send, Sparkles, Wand2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useEngineData } from "../hooks/useEngineData";
 import { Engine, type ToolCall } from "../services/engine";
@@ -84,6 +84,16 @@ export function AIPanel() {
   };
 
   const loading = ai?.state === "starting" || starting;
+  const [stopping, setStopping] = useState(false);
+  const toggleAi = async () => {
+    if (loading || stopping || !ai) return;
+    if (online) {
+      setStopping(true);
+      try { await Engine.llmStop(); } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); } finally { setStopping(false); reload(); }
+    } else if (ai.can_start) startAi();
+    else go("ai-models");
+  };
+  const on = online || loading;
 
   return (
     <aside className="glass h-full flex flex-col p-5 gap-4 min-h-0">
@@ -96,9 +106,19 @@ export function AIPanel() {
           <div className="text-lg font-semibold">SX AI Assistant</div>
           <div className="flex items-center gap-2 text-sm text-muted">
             <span className={`w-2.5 h-2.5 rounded-full ${online ? "bg-ok" : loading ? "bg-amber-400 animate-pulse" : "bg-faint"}`} />
-            <span className="truncate">{ai === null ? "Checking…" : online ? `Online · ${ai.models[0]}` : loading ? "Starting…" : "Offline"}</span>
+            <span className="truncate">{ai === null ? "Checking…" : stopping ? "Stopping…" : online ? "Online" : loading ? "Starting…" : "Offline"}</span>
           </div>
         </div>
+        <button onClick={toggleAi} disabled={!ai || loading || stopping} role="switch" aria-checked={on}
+          title={online ? "Turn the AI off (frees memory and the GPU)" : ai?.can_start ? "Turn the AI on" : "Install an AI model first"}
+          className={`ml-auto shrink-0 relative w-[76px] h-9 rounded-full border transition-all duration-300 disabled:cursor-wait ${on
+            ? "border-emerald-400/50 bg-gradient-to-r from-emerald-500/30 to-teal-400/20 shadow-[0_0_16px_rgba(52,211,153,.35)]"
+            : "border-line bg-black/30 hover:border-violet-400/60"}`}>
+          <span className={`absolute top-1/2 -translate-y-1/2 text-[11px] font-bold tracking-wider transition-all duration-300 ${on ? "left-3 text-emerald-300" : "right-3 text-faint"}`}>{on ? "ON" : "OFF"}</span>
+          <span className={`absolute top-1 w-7 h-7 rounded-full grid place-items-center transition-all duration-300 shadow-md ${on ? "left-[44px] bg-emerald-400 text-black" : "left-1 bg-white/90 text-violet-600"}`}>
+            {loading || stopping ? <Loader2 size={14} className="animate-spin" /> : <Power size={14} strokeWidth={2.5} />}
+          </span>
+        </button>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto scroll-thin space-y-3 pr-1">
@@ -109,7 +129,7 @@ export function AIPanel() {
           <div className="text-xs text-muted rounded-xl px-3 py-2 border border-dashed border-line space-y-2">
             <div>{ai.reason}</div>
             {ai.can_start
-              ? <button onClick={startAi} className="flex items-center gap-1.5 text-violet-300 hover:text-violet-200"><Play size={13} /> Start AI</button>
+              ? <button onClick={startAi} className="flex items-center gap-2 px-4 h-9 rounded-full grad-accent text-white text-sm font-medium shadow-[0_0_18px_rgba(168,85,247,.45)] hover:brightness-110 transition"><Power size={15} /> Start AI</button>
               : <button onClick={() => go("ai-models")} className="flex items-center gap-1.5 text-violet-300 hover:text-violet-200"><Boxes size={13} /> Open AI Model Manager</button>}
           </div>
         )}
