@@ -13,6 +13,12 @@ from sx_engine.media import ff
 pytestmark = pytest.mark.skipif(not settings.ffmpeg, reason="FFmpeg not installed")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _db():
+    from sx_engine.projects.db import init_db
+    init_db()
+
+
 def _ff(*a):
     subprocess.run([settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", *a], check=True, creationflags=ff.NO_WINDOW)
 
@@ -105,3 +111,73 @@ def test_bad_input_is_refused(voice):
     with pytest.raises(ValueError):
         A.write(voice, A.info_of(voice), [], A.clean_out({}), voice)   # never overwrite the source
     assert E.clean_params("compressor", {"ratio": 999})["ratio"] == 20
+
+
+def test_analyzer_measures_real_numbers(voice, tmp_path):
+    from sx_engine.audio import analyzer
+    r = analyzer.analyze({"path": str(voice)})
+    assert -40 < r["integrated"] < -5 and r["true_peak"] is not None and r["rms"] < 0
+    assert r["spectrum"] and max(r["spectrum"], key=lambda b: b[1])[0] < 300   # the voice's 220 Hz is the loudest band
+    assert 0.8 < r["phase"] <= 1.0                                            # left and right are nearly the same
+    assert r["curve"] and r["scope"] and r["notes"]
+    # a clipped file is found
+    clipped = tmp_path / "clip.wav"
+    _ff("-f", "lavfi", "-i", "sine=f=440:d=2", "-af", "volume=20dB", "-c:a", "pcm_s16le", str(clipped))
+    r2 = analyzer.analyze({"path": str(clipped)})
+    assert r2["clipped_runs"] > 0 and any(n["level"] == "bad" for n in r2["notes"])
+
+
+def test_multitrack_mix_ducking_and_export(voice, tmp_path):
+    from sx_engine.audio import project as P
+    music = tmp_path / "music.wav"
+    _ff("-f", "lavfi", "-i", "sine=f=1234:d=8", "-af", "volume=-12dB", "-ac", "2", str(music))
+    proj = {"name": "Test mix", "tracks": [
+        {"name": "Voice", "voice": True, "clips": [{"path": str(voice), "start": 2, "src_in": 0, "src_out": 3, "fade_in": 0.1}],
+         "effects": [{"id": "compressor"}, {"id": "reverb", "params": {"mix": 0.1}}]},
+        {"name": "Music", "duck": True, "volume_db": -3, "automation": [[0, 0], [7, -12]],
+         "clips": [{"path": str(music), "start": 0, "src_in": 0, "src_out": 4, "loop": 2},
+                   {"path": str(voice), "start": 6, "src_in": 0, "src_out": 1, "speed": 1.5, "pitch": 2, "reverse": True}]},
+    ], "master": {"effects": [{"id": "limiter"}]}, "ducking": {"amount_db": 18, "threshold_db": -40}}
+    p = P.save(proj)
+    assert P.get(p["id"])["tracks"][1]["clips"][0]["loop"] == 2 and P.length(p) == 8
+    out = tmp_path / "mix.wav"
+    P.mixdown(p, out)
+    x = _read(out)
+    assert abs(len(x) / 48000 - 8) < 0.05
+    def level(a, b, f=1234):     # the music tone's level in a window
+        seg = x[int(a * 48000):int(b * 48000), 0]
+        hz = np.fft.rfftfreq(seg.size, 1 / 48000)
+        return np.abs(np.fft.rfft(seg))[(hz > f - 3) & (hz < f + 3)].max() / seg.size
+    assert level(2.5, 4.5) < level(0.2, 1.8) * 0.6          # the music goes down while the voice speaks
+    # no ducking without a voice track
+    p2 = P.clean({**proj, "tracks": [proj["tracks"][1]]})
+    P.mixdown(p2, tmp_path / "m2.wav")
+    # a part, and the full export with loudness
+    assert P.preview(proj, 1.0, 2.0)[:4] == b"RIFF"
+    from sx_engine.core.jobs import jobs
+    j = P.start_export(proj, {"format": "mp3", "lufs": -14, "folder": str(tmp_path)})
+    import time as _t
+    while j.status in ("queued", "running"):
+        _t.sleep(0.2)
+    assert j.status == "done", j.error
+    assert abs(j.result["after"]["input_i"] + 14) < 1.0
+    P.delete(p["id"])
+    with pytest.raises(ValueError):
+        P.clean({"tracks": [{"clips": [{"path": str(tmp_path / "missing.wav")}]}]})
+
+
+def test_beat_detection(tmp_path):
+    from sx_engine.audio import tools as T
+    sr = 22050
+    x = np.zeros(sr * 10)
+    for i in range(20):                                  # 120 BPM clicks
+        s = int(i * 0.5 * sr) + 1000
+        x[s:s + 300] = np.hanning(300) * np.sin(np.arange(300) * 0.6)
+    p = tmp_path / "beat.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes((x * 30000).astype("<i2").tobytes())
+    r = T.beats(str(p), 0, 10)
+    assert abs(r["bpm"] - 120) < 3 and len(r["beats"]) >= 15

@@ -1225,6 +1225,10 @@ def create_app() -> FastAPI:
             return jobs.submit("audio-clean", f"Clean audio of {p.name}", run, target=f"audio:{body.asset_id}").to_dict()
         return _cap_errors(go)
 
+    # ---------------- Shared SX Audio Engine (Audio Studio + Voice Studio) ----------------
+    from sx_engine.audio import api as audio_api
+    audio_api.mount(app, auth, _cap_errors)
+
     # ---------------- Jobs ----------------
     @app.get("/jobs", dependencies=auth)
     def list_jobs() -> list[dict]:
