@@ -1,8 +1,9 @@
+import { canToolBack, canToolForward, onToolSteps, toolBack, toolForward } from "../lib/toolSteps";
 import { canRedo, canUndo, onHistory, sendUndoKey } from "../lib/fieldHistory";
 import { ArrowLeft, ArrowRight, Bell, Redo2, Undo2, ChevronDown, Home, Moon, RotateCw, Search, Sun } from "lucide-react";
 import profilePhoto from "../assets/profile.png";
 import { useT } from "../i18n";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../stores/app";
 
 function useClickAway(onAway: () => void) {
@@ -19,7 +20,10 @@ export function TopBar() {
   const t = useT();
   const { lang, setLang } = useApp();
   const { page, go, theme, toggleTheme, userName, notices, markNoticesRead, clearNotices, setSearchOpen } = useApp();
-  const { backStack, fwdStack, goBack, goForward } = useApp();
+  const { backStack, fwdStack, goBack: goBackTool, goForward: goForwardTool } = useApp();
+  // inside a tool first (open file → choose a file …), then to the previous / next tool
+  const goBack = useCallback(() => { if (!toolBack()) goBackTool(); }, [goBackTool]);
+  const goForward = useCallback(() => { if (!toolForward()) goForwardTool(); }, [goForwardTool]);
   // Alt+Left / Alt+Right and the mouse's side buttons move Back / Forward, like a web browser.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -37,6 +41,7 @@ export function TopBar() {
   }, [goBack, goForward]);
   const [, bump] = useState(0);
   useEffect(() => onHistory(() => bump((n) => n + 1)), []);
+  useEffect(() => onToolSteps(() => bump((n) => n + 1)), []);
   const ownHistory = page === "caption-studio" || page === "srt-editor" || page === "motion-graphics";   // editors with their own undo
   const [bellOpen, setBellOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -59,9 +64,9 @@ export function TopBar() {
         <Home size={20} />
       </button>
       <div className="glass !rounded-full flex items-center p-1">
-        <button onClick={goBack} disabled={!backStack.length} title="Back to the previous tool (Alt+←)"
+        <button onClick={goBack} disabled={!backStack.length && !canToolBack()} title="Back: the previous screen in this tool, then the previous tool (Alt+←)"
           className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><ArrowLeft size={19} /></button>
-        <button onClick={goForward} disabled={!fwdStack.length} title="Forward again (Alt+→)"
+        <button onClick={goForward} disabled={!fwdStack.length && !canToolForward()} title="Forward again (Alt+→)"
           className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><ArrowRight size={19} /></button>
         <span className="w-px h-6 bg-line mx-1" />
         <button onMouseDown={(e) => e.preventDefault()} onClick={() => sendUndoKey(false)} disabled={!ownHistory && !canUndo()} title="Undo the last change in this tool (Ctrl+Z)"

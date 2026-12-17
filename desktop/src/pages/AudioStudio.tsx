@@ -1,3 +1,4 @@
+import { useToolStep } from "../lib/toolSteps";
 import { AudioLines, FolderOpen, Gauge, Headphones, Play, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EmptyState, GhostButton, Panel, PrimaryButton } from "../components/ui";
@@ -19,6 +20,7 @@ const TARGETS: { label: string; v: number | null }[] = [
 export function AudioStudio() {
   const { notify, go } = useApp();
   const [assetId, setAssetId] = useState<string | null>(() => localStorage.getItem("sx-audio-asset"));
+  useToolStep("audio-asset", assetId, setAssetId);           // Back: file → choose a file
   const { data: assets } = useEngineData(() => Engine.assets(), []);
   const { data: presets } = useEngineData(() => Engine.audioPresets(), []);
   const media = (assets ?? []).filter((a) => a.kind !== "image" && a.has_audio);

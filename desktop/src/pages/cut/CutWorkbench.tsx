@@ -1,3 +1,4 @@
+import { useToolStep } from "../../lib/toolSteps";
 import { Check, ChevronLeft, ChevronRight, CircleHelp, FileCode2, FileJson, FileText, Film, FolderOpen, Minus, Pause, Play, Plus, Redo2, Search, SkipForward, Undo2, X, ZoomIn } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, GhostButton, Panel, PrimaryButton } from "../../components/ui";
@@ -58,6 +59,7 @@ export function CutWorkbench({ module, title, icon, intro, settings, analyze, an
   const { notify, go } = useApp();
   const key = `sx-${module}-asset`;
   const [assetId, setAssetId] = useState<string | null>(() => localStorage.getItem(key));
+  useToolStep(`${module}-asset`, assetId, setAssetId);     // Back: open file → choose a file
   const { data: assets } = useEngineData(() => Engine.assets(), []);
   const media = (assets ?? []).filter((a) => a.kind !== "image" && a.has_audio);
   const asset = media.find((a) => a.id === assetId) ?? null;

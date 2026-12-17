@@ -1,3 +1,4 @@
+import { useToolStep } from "../lib/toolSteps";
 import { ArrowLeft, ArrowRight, Film, FileUp, FolderOpen, MessageSquareText, Sparkles, Subtitles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Dialog, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
@@ -16,6 +17,8 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
   const { notify, go } = useApp();
   const [assetId, setAssetId] = useState<string | null>(() => localStorage.getItem("sx-cap-asset"));
   const [trackId, setTrackId] = useState<string | null>(() => localStorage.getItem("sx-cap-track"));
+  useToolStep(`${mode}-asset`, assetId, setAssetId);     // Back: editor → captions list → choose a file
+  useToolStep(`${mode}-track`, trackId, setTrackId);
   /** What was open when Back was pressed: the start screen offers to go straight back to it. */
   const [last, setLast] = useState<{ assetId: string; trackId: string; label: string } | null>(() => {
     try { return JSON.parse(localStorage.getItem("sx-cap-last") ?? "null"); } catch { return null; }

@@ -1,3 +1,4 @@
+import { useToolStep } from "../lib/toolSteps";
 import { AlertTriangle, AudioLines, Film, FolderOpen, FolderSearch, Image as ImageIcon, Link2, Plus, Scissors, Search, Trash2, Upload, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, EmptyState, ErrorNote, GhostButton, Panel, PrimaryButton } from "../components/ui";
@@ -23,6 +24,7 @@ export function Assets() {
   const [q, setQ] = useState("");
   const [project, setProject] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  useToolStep("assets-selected", selected, setSelected);     // Back: file details → library
   const [drag, setDrag] = useState(false);
   const [pathInput, setPathInput] = useState("");
   const [lastImport, setLastImport] = useState<ImportResult | null>(null);

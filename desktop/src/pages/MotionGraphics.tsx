@@ -1,3 +1,4 @@
+import { useToolStep } from "../lib/toolSteps";
 import { useEffect, useState } from "react";
 import { Engine, type MgComp } from "../services/engine";
 import { useApp } from "../stores/app";
@@ -21,6 +22,7 @@ export function readPendingTemplate<T>(category: "captions" | "motion"): { name:
 export function MotionGraphics() {
   const { notify } = useApp();
   const [open, setOpen] = useState<{ comp: MgComp; id: string | null; n: number } | null>(null);
+  useToolStep("mg-open", open, setOpen);                     // Back: editor → library
   // a motion template chosen in Templates (old form-style ones are turned into layers by the engine)
   const [pending] = useState(() => readPendingTemplate<Record<string, unknown>>("motion"));
   useEffect(() => {
