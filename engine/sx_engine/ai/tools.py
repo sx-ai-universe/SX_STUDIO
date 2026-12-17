@@ -14,8 +14,9 @@ from sx_engine.core import user_settings
 from sx_engine.gpu import detect
 from sx_engine.projects import service
 
-PAGES = Literal["dashboard", "projects", "settings", "typography", "font-manager", "ai-models", "caption-studio",
-                "srt-editor", "silence-cut", "auto-cut", "render-export", "assets", "help"]
+PAGES = Literal["dashboard", "projects", "settings", "typography", "font-manager", "ai-models", "download-library",
+                "caption-studio", "srt-editor", "silence-cut", "auto-cut", "text-animation", "motion-graphics",
+                "audio-studio", "voice-studio", "sound-effects", "templates", "assets", "help"]
 
 
 class _Args(BaseModel):

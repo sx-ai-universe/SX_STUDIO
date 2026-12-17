@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 import logging
 
 from sx_engine.ai import tools
@@ -68,8 +69,82 @@ You can use exactly one of these tools per answer, or "none":
 Rules:
 - Use a tool only when the user clearly asks for that action or information. Otherwise tool = "none".
 - Never claim an action happened; the app runs tools and reports results.
-- Features that do not exist yet (captions, cutting, export, voice) are being built; say so honestly.
+- Questions about SX Studio (what a tool does, how to use it, a problem): answer from the GUIDE below, step by step,
+  with the exact button names as written there. To solve a problem, give the fix from the GUIDE. Never invent buttons,
+  tools or features that are not in the GUIDE; if it is not there, say you are not sure.
+- Tools marked SOON are not built yet; say so honestly.
 Answer ONLY as JSON: {{"reply": "...", "tool": "<tool name or none>", "arguments": {{...}}}}"""
+
+
+_GUIDE_FILE = Path(__file__).with_name("app_guide.md")
+
+
+def _guide() -> list[dict]:
+    """Every section of app_guide.md: id, title, keywords, en and bn text."""
+    out = []
+    for part in _GUIDE_FILE.read_text(encoding="utf-8").split("\n## ")[1:]:
+        head, _, body = part.partition("\n")
+        pid, title, keys = (x.strip() for x in (head.split("|") + ["", ""])[:3])
+        en, _, bn = body.partition("[bn]")
+        out.append({"id": pid, "title": title, "keys": [k.strip().lower() for k in keys.split(",") if k.strip()] + [title.lower()],
+                    "en": en.replace("[en]", "").strip(), "bn": bn.strip()})
+    return out
+
+
+def _hit(key: str, t: str) -> bool:
+    """English / Banglish keys match whole words; Bangla keys match anywhere (ক্যাপশনের, ক্যাপশনে…)."""
+    return bool(re.search(rf"(?<![a-z]){re.escape(key)}(?![a-z])", t)) if key.isascii() else key in t
+
+
+def guide_match(question: str) -> list[tuple[int, dict]]:
+    """Sections that match the question, best first: (score, section). A problem ("fix-") section beats a tool section."""
+    t = " ".join(question.lower().split())
+    res = []
+    for sec in _guide():
+        sc = sum(len(k) for k in sec["keys"] if _hit(k, t))
+        if sc:
+            # a problem beats a tool; the overview of the whole app only when no tool is named
+            res.append((sc + (100 if sec["id"].startswith("fix-") else -100 if sec["id"] == "overview" else 0), sec))
+    return sorted(res, key=lambda x: -x[0])
+
+
+_ACTION = ("open", "khulo", "khol", "খোলো", "খুলো", "খুলুন", "খোল ", "খুলে দাও", "নিয়ে যাও", "niye jao", "go to", "যাও",
+           "create", "banao", "বানাও", "বানিয়ে দাও", "change", "set ", "চালু করো", "বদলাও", "status", "স্ট্যাটাস",
+           "list my", "আমার প্রজেক্ট", "amar project")
+
+
+def guide_answer(history: list[dict], bn: bool) -> str | None:
+    """A question about how SX Studio works or a problem in it → the written guide text, word for word.
+    An action ("open Caption Studio", "create a project") → None, so the model can use a tool."""
+    q = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+    asks = _has(q, "how", "what", "why", "kivabe", "kibhabe", "kemne", "kemon", "ki ", "kaj ki", "keno", "কিভাবে", "কীভাবে",
+                "কেমনে", "কেমন", "কী", "কি ", "কি?", "কাজ", "কেন", "সমস্যা", "হচ্ছে না", "হয় না", "?")
+    if _has(q, *_ACTION) and not asks:
+        return None
+    hits = guide_match(q)
+    if not hits:
+        return None
+    best = hits[0][1]
+    return best["bn" if bn else "en"]
+
+
+_OPEN = ("open", "khulo", "kholo", "khol ", "খোলো", "খুলো", "খুলুন", "খুলে দাও", "খুলে দিন", "নিয়ে যাও", "niye jao", "go to", "এ যাও", "তে যাও")
+
+
+def page_to_open(question: str) -> str | None:
+    """The page asked to be opened ("Caption Studio খোলো", "open settings"), or None."""
+    if not _has(question, *_OPEN):
+        return None
+    pages = set(tools.PAGES.__args__)
+    hit = next((s["id"] for _, s in guide_match(question) if s["id"] in pages), None)
+    return hit
+
+
+def guide_context(question: str) -> str:
+    """For the model: the two best-matching sections (English), or the overview."""
+    hits = guide_match(question)[:2]
+    secs = [s for _, s in hits] or [s for s in _guide() if s["id"] == "overview"]
+    return "\n\n".join(f"### {s['title']}\n{s['en']}" for s in secs)
 
 
 def _schema() -> dict:
@@ -112,9 +187,11 @@ def _boss_answer(history: list[dict], bn: bool) -> str | None:
     q = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
     prev = next((m["content"] for m in reversed(history[:-1]) if m["role"] == "assistant"), "")
     name, name_bn = c.get("name") or "Najmus Sakib", c.get("name_bn") or c.get("name") or "নাজমুস সাকিব"
-    about_boss = _has(q, "boss", "owner", "creator", "founder", "maker", "malik", "বস", "মালিক", "নির্মাতা", "প্রতিষ্ঠাতা",
+    about_boss = _has(q, "boss", "owner", "creator", "founder", "maker", "malik", "মালিক", "নির্মাতা", "প্রতিষ্ঠাতা",
                       "made you", "created you", "built you", "make you", "create you", "baniyeche", "banaise", "banaiche",
                       "banalo", "toiri", "বানিয়েছে", "বানাইছে", "তৈরি করেছে", "বানিয়েছেন", "তৈরি করেছেন")
+    # "বস" only as its own word (বস, বসের, বসকে), not inside অবস্থা, বসানো…
+    about_boss = about_boss or bool(re.search(r"(?<![\u0980-\u09ff])বস(?:ের|কে|ে)?(?![\u0980-\u09ff])", q))
     pronoun = _has(f" {q.lower()} ", " tar ", " tar?", " his ", " him ", " he ", " onar ", " uni ", " তার ", " তাঁর ",
                    " ওনার ", " উনি ", " তিনি ", " তাকে ")
     follow = pronoun and (name in prev or name_bn in prev)
@@ -191,11 +268,23 @@ def chat(history: list[dict]) -> dict:
     boss = _boss_answer(history, bn)
     if boss is not None:  # questions about the boss are answered from creator.json, word for word
         return {"reply": boss, "tool_call": None, "model": runtime.model_id}
+    page = page_to_open(last)
+    if page:  # "open Caption Studio" → open it directly (small models garble this)
+        tool, parsed = tools.validate("open_page", {"page": page})
+        call = {"name": "open_page", "arguments": parsed.model_dump(), "valid": True, "description": tool.description,
+                "needs_confirmation": False, "result": tool.fn(parsed)}
+        return {"reply": OPEN_TEXT[bn], "tool_call": call, "model": runtime.model_id}
+    howto = guide_answer(history, bn)
+    if howto is not None:  # how SX Studio works / a problem in it: the written guide, word for word
+        return {"reply": howto, "tool_call": None, "model": runtime.model_id}
     lang_rule = ("The user wrote in Bangla (maybe in English letters): write \"reply\" in Bangla (বাংলা) script." if bn
                  else "The user wrote in English: write \"reply\" in English.")
     tool_lines = "\n".join(f"- {t['name']}: {t['description']} Arguments: {json.dumps(t['arguments'], ensure_ascii=False)}"
                            for t in tools.describe())
-    messages = [{"role": "system", "content": SYSTEM.format(tools=tool_lines) + "\n" + _creator() + "\n" + lang_rule}, *history]
+    prev_q = next((m["content"] for m in reversed(history[:-1]) if m["role"] == "user"), "")
+    guide = "GUIDE (SX Studio, the parts that match the question):\n" + guide_context(last + " " + prev_q)
+    messages = [{"role": "system", "content": SYSTEM.format(tools=tool_lines) + "\n" + guide + "\n" + _creator() + "\n" + lang_rule},
+                *history[-8:]]
     raw = runtime.chat(messages, json_schema=_schema())
     try:
         data = parse_json(raw)
