@@ -458,6 +458,19 @@ export const BN_UI: Record<string, string> = {
   "Bangla and English caption fonts built into the app": "অ্যাপের ভেতরেই বাংলা আর ইংরেজি ক্যাপশন ফন্ট",
   "Recommended · Bangla caption AI": "রেকমেন্ডেড · বাংলা ক্যাপশনের AI",
   "Recommended · Bangla caption check": "রেকমেন্ডেড · বাংলা ক্যাপশন যাচাই",
+  "Which models for which PC": "কোন পিসিতে কোন মডেল",
+  "The card above is already chosen for this PC. On another PC, pick the column that matches it.": "উপরের কার্ডটা এই পিসির জন্য আগেই বাছা আছে। অন্য পিসিতে, সেই পিসির সাথে মেলে এমন কলামটা বাছুন।",
+  "Laptop / no graphics card": "ল্যাপটপ / গ্রাফিক্স কার্ড নেই",
+  "No NVIDIA graphics card, or an office laptop. Everything runs on the CPU: it works, only slower.": "NVIDIA গ্রাফিক্স কার্ড নেই, বা সাধারণ অফিস ল্যাপটপ। সব CPU-তে চলে: কাজ হবে, শুধু একটু ধীরে।",
+  "With 16 GB RAM or more, take Qwen3 4B instead of 1.7B. Skip Gemma 3 12B and Whisper Large v3: far too slow without a graphics card.": "১৬ GB বা বেশি RAM থাকলে 1.7B-এর বদলে Qwen3 4B নিন। Gemma 3 12B আর Whisper Large v3 নেবেন না: গ্রাফিক্স কার্ড ছাড়া এগুলো অনেক ধীরে চলে।",
+  "Medium graphics card (4–8 GB)": "মাঝারি গ্রাফিক্স কার্ড (৪–৮ GB)",
+  "NVIDIA GTX 1650, RTX 2060, RTX 3050 / 4050 / 4060 and most gaming laptops.": "NVIDIA GTX 1650, RTX 2060, RTX 3050 / 4050 / 4060 আর বেশিরভাগ গেমিং ল্যাপটপ।",
+  "If the NVIDIA driver is old, the app uses the CUDA 12 runtime instead. Gemma 3 12B is too big for these cards.": "NVIDIA ড্রাইভার পুরোনো হলে অ্যাপ নিজেই CUDA 12 রানটাইম নেয়। Gemma 3 12B এই কার্ডগুলোর জন্য খুব বড়।",
+  "Strong graphics card (10 GB or more)": "শক্তিশালী গ্রাফিক্স কার্ড (১০ GB বা বেশি)",
+  "NVIDIA RTX 3060 12 GB (like this studio PC), RTX 3080, 4070, 4080, 4090 and better.": "NVIDIA RTX 3060 12 GB (এই স্টুডিও পিসির মতো), RTX 3080, 4070, 4080, 4090 আর এর চেয়ে ভালো।",
+  "Everything: the best AI assistant and the Bangla caption AI (English words in English, spelling fixes).": "সবকিছু: সেরা AI সহকারী আর বাংলা ক্যাপশনের AI (ইংরেজি শব্দ ইংরেজিতে, বানান ঠিক করা)।",
+  "This PC": "এই পিসি",
+  "Downloading this set": "এই সেট ডাউনলোড হচ্ছে",
 };
 // changing parts (numbers, names) — [English pattern, Bangla]
 export const BN_PATTERNS: [RegExp, string][] = [
@@ -471,4 +484,5 @@ export const BN_PATTERNS: [RegExp, string][] = [
   [/^(\d+) sound\(s\) made and added to the library$/, "$1টি সাউন্ড বানানো হয়ে লাইব্রেরিতে যোগ হয়েছে"], [/^"(.+)" placed on (.+) at (.+)$/, "\"$1\" বসানো হয়েছে $2-এ, $3-তে"],
   [/^Download all \((\d+)\)$/, "সব ডাউনলোড করুন ($1)"], [/^Install all \((\d+)\)$/, "সব ইনস্টল করুন ($1)"], [/^Recommended · (.+)$/, "রেকমেন্ডেড · $1"], [/^(\d+) fonts? downloaded — ready in Caption Studio$/, "$1টি ফন্ট ডাউনলোড হয়েছে — ক্যাপশন স্টুডিওতে তৈরি"], [/^Downloading (.+)… \((\d+)\/(\d+)\)$/, "ডাউনলোড হচ্ছে: $1… ($2/$3)"], [/^(\d+) recommended models? (?:are|is) not installed: (.+)$/, "$1টি রেকমেন্ডেড মডেল ইনস্টল করা নেই: $2"],
   [/^Built into the app · (\d+)$/, "অ্যাপের ভেতরেই আছে · $1টি"],
+  [/^Install this set \((\d+)\)$/, "এই সেট ইনস্টল করুন ($1)"], [/^About (.+) in all$/, "মোট প্রায় $1"],
 ];
