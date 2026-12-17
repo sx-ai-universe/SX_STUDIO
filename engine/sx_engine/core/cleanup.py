@@ -23,7 +23,7 @@ log = logging.getLogger("sx.cleanup")
 # what each part is, for the UI (the UI shows its own words; these are for the log / history)
 PARTS = {
     "cache": "Previews, thumbnails, waveforms, transcripts and cut analysis (made again when needed)",
-    "library": "The Assets library list (your original files stay on disk)",
+    "library": "The Assets library list and your sounds in the Sound library (your original files stay on disk)",
     "projects": "Projects and caption tracks",
     "motion": "Motion Graphics compositions",
     "presets": "Your saved Motion Graphics presets",
@@ -219,6 +219,9 @@ def reset(parts: list[str]) -> dict:
             c.execute(text("DELETE FROM projects"))
         if "activity" in parts:
             c.execute(text("DELETE FROM activity"))
+    if "library" in parts:                          # the Sound Effects library too: your sounds leave the list
+        from sx_engine.audio import sounds as SND
+        SND.reset()
     with engine.connect() as c:                     # give the space back
         c.execute(text("PRAGMA wal_checkpoint(TRUNCATE)"))
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:

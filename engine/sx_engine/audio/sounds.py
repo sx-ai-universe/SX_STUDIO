@@ -90,9 +90,10 @@ def listing() -> dict:
     fixed = False
     for x in items:
         x["missing"] = not Path(x["path"]).exists()
-        # the media library was cleared (Settings ▸ Reset) → put the sound back so it can play and be placed
-        if not x["missing"] and (not x.get("asset_id") or library.get(x["asset_id"], details=False) is None):
-            x["asset_id"] = A.add_to_library(Path(x["path"]))
+        # the media library was cleared (Settings ▸ Reset): forget the old link. The sound is put back in the
+        # library only when it is played, edited or placed (ensure_asset), so a reset leaves every list empty.
+        if x.get("asset_id") and library.get(x["asset_id"], details=False) is None:
+            x["asset_id"] = None
             fixed = True
     if fixed:
         _save([{k: v for k, v in x.items() if k != "missing"} for x in items])
@@ -101,12 +102,37 @@ def listing() -> dict:
             "tags": sorted({t for x in items for t in x["tags"]})}
 
 
+def ensure_asset(sid: str) -> str:
+    """The sound's media-library id, adding the file to the library the first time it is used."""
+    from sx_engine.media import library
+    items = _load()
+    x = next((i for i in items if i["id"] == sid), None)
+    if x is None:
+        raise KeyError(sid)
+    if x.get("asset_id") and library.get(x["asset_id"], details=False) is not None:
+        return x["asset_id"]
+    if not Path(x["path"]).exists():
+        raise FileNotFoundError("This sound's file cannot be found any more.")
+    x["asset_id"] = A.add_to_library(Path(x["path"]))
+    _save(items)
+    return x["asset_id"]
+
+
+def reset() -> int:
+    """Settings ▸ Reset: the user's own sounds leave the library list (their files stay on disk); the SX sounds that
+    come with the app stay, unlinked from the cleared media library."""
+    items = _load()
+    keep = [{**x, "asset_id": None} for x in items if x["source"] == "sx"]
+    _save(keep)
+    return len(items) - len(keep)
+
+
 def _entry(path: Path, category: str, source: str, licence: str, name: str | None = None, info: str = "", h: str | None = None) -> dict:
     meta = A.info_of(path)
     return {"id": uuid.uuid4().hex[:12], "name": name or path.stem, "path": str(path), "category": category if category in CATEGORIES else "Other",
             "source": source, "licence": licence, "source_info": info, "favorite": False, "duration": meta["duration"],
             "format": path.suffix.lstrip(".").upper(), "codec": meta.get("codec"), "sample_rate": meta.get("sample_rate"), "channels": meta.get("channels"),
-            "size": path.stat().st_size, "hash": h or _hash(path), "peaks": _peaks(path), "asset_id": A.add_to_library(path),
+            "size": path.stat().st_size, "hash": h or _hash(path), "peaks": _peaks(path), "asset_id": None,
             "bpm": None, "beats": None, "tags": [], "folder": "", "project": "", "last_used": None, "added": time.strftime("%Y-%m-%d %H:%M")}
 
 

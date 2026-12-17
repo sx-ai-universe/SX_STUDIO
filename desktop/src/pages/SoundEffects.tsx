@@ -136,7 +136,7 @@ function Generator({ preset, onDone }: { preset: { text: string; category: strin
     else if (j.status === "failed") notify(j.error ?? "Generation failed", "error");
   });
   const audio = useRef<HTMLAudioElement>(null);
-  const play = async (s: Sound) => { const a = s.asset_id && (await Engine.asset(s.asset_id).catch(() => null)); const u = a && mediaUrl(a.urls.original); if (u) { audio.current!.src = u; audio.current!.play(); } };
+  const play = async (s: Sound) => { const id = await Audio.soundAsset(s.id).catch(() => null); const a = id && (await Engine.asset(id).catch(() => null)); const u = a && mediaUrl(a.urls.original); if (u) { audio.current!.src = u; audio.current!.play(); } };
   const el = prov?.elevenlabs;
   const inp = "bg-chip border border-line rounded-lg h-9 px-2 text-sm outline-none";
   return (
@@ -211,7 +211,7 @@ function Assistant({ project, onPlace, onGenerate }: { project: AudioProject | n
                 <div className="text-xs text-muted mt-1">{it.volume_db} dB · fade {it.fade_in}s / {it.fade_out}s · {it.effects}{it.layer_with ? ` · layer: ${it.layer_with}` : ""}</div>
                 <div className="text-xs text-faint mt-0.5">{it.why}</div>
                 <div className="flex gap-2 mt-2">
-                  {s?.asset_id ? <button className={btn} onClick={() => onPlace(s.asset_id!, it.start, { gain_db: it.volume_db, fade_in: it.fade_in, fade_out: it.fade_out })}><Plus size={13} /> Place “{s.name}” at {tcs(it.start)}</button>
+                  {s && !s.missing ? <button className={btn} onClick={async () => onPlace(await Audio.soundAsset(s.id), it.start, { gain_db: it.volume_db, fade_in: it.fade_in, fade_out: it.fade_out })}><Plus size={13} /> Place “{s.name}” at {tcs(it.start)}</button>
                     : <span className="text-xs text-amber-300">No matching sound in your library.</span>}
                   <button className={btn} onClick={() => onGenerate(it.sound, it.category)}><Sparkles size={13} /> Generate it</button>
                 </div>

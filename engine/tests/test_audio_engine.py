@@ -188,7 +188,8 @@ def test_sound_library(tmp_path, monkeypatch, voice):
     from sx_engine.audio import sounds as SND
     monkeypatch.setattr(SND, "_dir", lambda: tmp_path)
     pack = SND.make_sx_pack()
-    assert len(pack) == 24 and all(Path(x["path"]).exists() and x["duration"] > 0.05 and x["asset_id"] for x in pack)
+    assert len(pack) == 24 and all(Path(x["path"]).exists() and x["duration"] > 0.05 and not x["asset_id"] for x in pack)
+    assert SND.ensure_asset(pack[0]["id"])                               # joins the media library when first used
     assert SND.make_sx_pack() == []                                      # not made twice
     for x in pack:                                                       # real sound, not silence, no clipping
         a = _read(Path(x["path"]))

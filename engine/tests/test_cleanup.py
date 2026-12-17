@@ -89,3 +89,20 @@ def test_reset_media_takes_every_file_out_of_every_tool(client, tmp_path):
     assert client.get("/assets", headers=H).json() == []
     assert client.get("/system/cleanup", headers=H).json()["parts"]["media"] == {"bytes": 0, "items": 0, "captions": 0}
     assert hashlib.sha256(clip.read_bytes()).hexdigest() == digest   # the original on disk is untouched
+
+
+@need_ff
+def test_reset_clears_sounds_from_every_list(client):
+    """Sound Effects sounds join the media library only when used; a reset takes them out of every picker
+    and opening the Sound library afterwards does not put them back."""
+    pack = client.post("/audio/v2/sounds/sx-pack", headers=H).json()
+    sx = next(x for x in pack if x["source"] == "sx")
+    names = lambda: {a["name"] for a in client.get("/assets", headers=H).json()}
+    client.get("/audio/v2/sounds", headers=H)
+    assert not any(n.endswith(".wav") and n.startswith(sx["name"]) for n in names())   # listing adds nothing
+    aid = client.post(f"/audio/v2/sounds/{sx['id']}/asset", headers=H).json()["asset_id"]
+    assert client.get(f"/assets/{aid}", headers=H).status_code == 200                  # used → in the library
+    assert client.post("/system/reset", headers=H, json={"parts": ["media"], "confirm": "RESET"}).status_code == 200
+    lib = client.get("/audio/v2/sounds", headers=H).json()["sounds"]
+    assert client.get("/assets", headers=H).json() == []                                # gone from every list
+    assert all(x["source"] == "sx" and not x["asset_id"] for x in lib)                 # SX sounds stay, unlinked

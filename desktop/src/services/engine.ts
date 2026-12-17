@@ -434,6 +434,8 @@ export const Audio = {
   importSounds: (paths: string[], category: string, folder = "", project = "") =>
     api<{ added: Sound[]; duplicates: { path: string; same_as: string }[]; not_audio: string[] }>("/audio/v2/sounds/import", { method: "POST", body: JSON.stringify({ paths, category, folder, project }) }),
   makeSxPack: () => api<Sound[]>("/audio/v2/sounds/sx-pack", { method: "POST" }),
+  // the sound's media-library id: the sound is added to the library only when it is first used
+  soundAsset: (id: string) => api<{ asset_id: string }>(`/audio/v2/sounds/${id}/asset`, { method: "POST" }).then((r) => r.asset_id),
   updateSound: (id: string, patch: Partial<Sound> & { used?: boolean }) => api<Sound>(`/audio/v2/sounds/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteSound: (id: string) => api<void>(`/audio/v2/sounds/${id}`, { method: "DELETE" }),
   soundBeats: (id: string) => api<Sound>(`/audio/v2/sounds/${id}/beats`, { method: "POST" }),

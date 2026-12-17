@@ -42,8 +42,8 @@ export function Sounds({ onSendToMix, onEdit }: { onSendToMix: (assetId: string,
   const play = async (s: Sound) => {
     const a = audio.current!;
     if (playing === s.id) { a.pause(); setPlaying(null); return; }
-    if (!s.asset_id) return;
-    const asset = await Engine.asset(s.asset_id).catch(() => null);
+    const id = await Audio.soundAsset(s.id).catch(() => null);
+    const asset = id && await Engine.asset(id).catch(() => null);
     const u = asset && mediaUrl(asset.urls.original);
     if (!u) { notify("This file cannot be found any more", "error"); return; }
     a.src = u; a.play(); setPlaying(s.id);
@@ -161,9 +161,9 @@ export function Sounds({ onSendToMix, onEdit }: { onSendToMix: (assetId: string,
                 {s.bpm ? <span className="text-xs text-emerald-300" title={`${s.beats?.length} beats found, confidence ${s.beat_confidence}`}>{s.bpm} BPM</span>
                   : s.duration > 3 && <button className={btn} title="Find tempo and beats" onClick={async () => { setBusy(`Finding the beat of ${s.name}…`); try { await Audio.soundBeats(s.id); load(); } catch (e) { notify(errText(e), "error"); } finally { setBusy(null); } }}><Activity size={13} /> Beats</button>}
                 <button className={btn} title="Tags (comma separated)" onClick={() => { const t = prompt("Tags, separated by commas", s.tags.join(", ")); if (t !== null) patch(s, { tags: t.split(",").map((x) => x.trim()).filter(Boolean) }); }}><Tag size={13} /></button>
-                {onEdit && s.asset_id && <button className={btn} onClick={() => { Audio.updateSound(s.id, { used: true }).catch(() => {}); onEdit(s); }} title="Trim, fade, pitch, speed, reverb, EQ… (makes a new file)"><Pencil size={13} /> Edit</button>}
+                {onEdit && !s.missing && <button className={btn} onClick={async () => { Audio.updateSound(s.id, { used: true }).catch(() => {}); try { onEdit({ ...s, asset_id: await Audio.soundAsset(s.id) }); } catch (e) { notify(errText(e), "error"); } }} title="Trim, fade, pitch, speed, reverb, EQ… (makes a new file)"><Pencil size={13} /> Edit</button>}
                 <button className={btn} disabled={s.missing || isActive(bjob)} onClick={() => exportSound(s)} title="Save a copy of this sound in a folder you choose"><Download size={13} /> Export</button>
-                {s.asset_id && <button className={btn} onClick={() => { Audio.updateSound(s.id, { used: true }).catch(() => {}); onSendToMix(s.asset_id!, s.beats); }} title={s.beats ? "Adds the sound and its beat markers to the open mix" : "Adds the sound to the open mix"}><Layers size={13} /> Mix</button>}
+                {!s.missing && <button className={btn} onClick={async () => { Audio.updateSound(s.id, { used: true }).catch(() => {}); try { onSendToMix(await Audio.soundAsset(s.id), s.beats); } catch (e) { notify(errText(e), "error"); } }} title={s.beats ? "Adds the sound and its beat markers to the open mix" : "Adds the sound to the open mix"}><Layers size={13} /> Mix</button>}
                 <button title="Remove from library (your file is kept)" className="text-faint hover:text-rose-400" onClick={async () => { await Audio.deleteSound(s.id); load(); }}><Trash2 size={13} /></button>
               </div>
             ))}

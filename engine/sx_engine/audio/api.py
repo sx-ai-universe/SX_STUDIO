@@ -284,6 +284,10 @@ def mount(app: FastAPI, auth: list, wrap: Callable) -> None:
     def sounds_patch(sid: str, body: dict) -> dict:
         return ok(lambda: SND.update(sid, body))
 
+    @app.post("/audio/v2/sounds/{sid}/asset", dependencies=auth)
+    def sounds_asset(sid: str) -> dict:
+        return ok(lambda: {"asset_id": SND.ensure_asset(sid)})
+
     @app.delete("/audio/v2/sounds/{sid}", dependencies=auth, status_code=204, response_class=Response)
     def sounds_del(sid: str) -> Response:
         SND.remove(sid)
