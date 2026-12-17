@@ -452,6 +452,8 @@ export const BN_UI: Record<string, string> = {
   "GitHub token (only if the backup is private)": "GitHub টোকেন (শুধু ব্যাকআপ প্রাইভেট হলে)",
   "The Bangla fonts are kept in your SX_STUDIO backup on GitHub. If that repository is public they download with no token. If it is private, paste a GitHub token that can read it once; it is kept encrypted on this PC only.": "বাংলা ফন্টগুলো GitHub-এ আপনার SX_STUDIO ব্যাকআপে রাখা আছে। repository পাবলিক থাকলে টোকেন ছাড়াই নামবে। প্রাইভেট থাকলে ওটা পড়তে পারে এমন একটা GitHub টোকেন একবার দিন; এটা শুধু এই পিসিতে এনক্রিপ্ট করে রাখা হয়।",
   "Your GitHub backup is private: add your GitHub token first (or make the backup public).": "আপনার GitHub ব্যাকআপ প্রাইভেট: আগে GitHub টোকেন দিন (অথবা ব্যাকআপ পাবলিক করুন)।",
+  "GitHub did not accept this token: it is wrong, expired or deleted. Make a new one and paste it again.": "GitHub এই টোকেন মানেনি: টোকেনটা ভুল, মেয়াদ শেষ বা মুছে ফেলা। নতুন একটা বানিয়ে আবার পেস্ট করুন।",
+  "This token works but cannot see the SX_STUDIO repository. Make a classic token with the “repo” box ticked (a fine-grained token must have sx-ai-universe as its owner and access to SX_STUDIO).": "টোকেনটা ঠিক আছে, কিন্তু এটা দিয়ে SX_STUDIO repository দেখা যায় না। “repo” বক্সে টিক দিয়ে একটা classic টোকেন বানান (fine-grained টোকেন হলে তার owner হতে হবে sx-ai-universe, আর SX_STUDIO-তে access থাকতে হবে)।",
 };
 // changing parts (numbers, names) — [English pattern, Bangla]
 export const BN_PATTERNS: [RegExp, string][] = [

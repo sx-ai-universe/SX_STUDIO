@@ -15,6 +15,7 @@ export function DownloadLibrary() {
   const { data, error, reload } = useEngineData(Engine.fontLibrary, []);
   const { data: models, reload: reloadModels } = useEngineData(Engine.models, [], 3000);
   const [token, setToken] = useState("");
+  const [tokenErr, setTokenErr] = useState("");
   const [job, setJob] = useJob((j) => {
     const r = j.result as { downloaded: string[]; failed: { name: string; error: string }[] } | null;
     if (j.status === "done" && r) {
@@ -115,10 +116,15 @@ export function DownloadLibrary() {
           <div className="flex gap-2 mt-3">
             <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="github_pat_… or ghp_…"
               className="flex-1 bg-black/30 rounded-lg px-3 h-9 outline-none text-sm" />
-            <PrimaryButton disabled={token.trim().length < 10} onClick={() => act(async () => { await Engine.setGithubToken(token.trim()); setToken(""); reload(); }, "Token saved")}>Save</PrimaryButton>
+            <PrimaryButton disabled={token.trim().length < 10} onClick={async () => {
+              setTokenErr("");
+              try { await Engine.setGithubToken(token.trim()); setToken(""); notify("Token saved", "success"); reload(); }
+              catch (e) { setTokenErr(e instanceof Error ? e.message : String(e)); }
+            }}>Save</PrimaryButton>
           </div>
         )}
         {data.github.error && <p className="text-xs text-amber-400 mt-2">{data.github.error}</p>}
+        {tokenErr && <p className="text-sm text-red-400 mt-2">{tokenErr}</p>}
       </Panel>
 
       {fontPanel("Bangla caption fonts", Languages, bn, "Downloaded from your GitHub backup into the Bangla list of Caption Studio's fonts.")}

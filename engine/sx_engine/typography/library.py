@@ -118,8 +118,11 @@ def check_token(token: str) -> None:
     g = library()["github"]
     r = httpx.get(f"https://api.github.com/repos/{g['repo']}/branches/{g['ref']}",
                   headers={**UA, "Authorization": f"Bearer {token.strip()}"}, timeout=20)
+    if r.status_code == 401:
+        raise ValueError("GitHub did not accept this token: it is wrong, expired or deleted. Make a new one and paste it again.")
     if r.status_code != 200:
-        raise ValueError("This token cannot read your SX_STUDIO backup on GitHub (check it has read access to the repository).")
+        raise ValueError("This token works but cannot see the SX_STUDIO repository. Make a classic token with the “repo” box ticked "
+                         "(a fine-grained token must have sx-ai-universe as its owner and access to SX_STUDIO).")
 
 
 class Ids(BaseModel):
