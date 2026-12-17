@@ -236,15 +236,14 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     if (play) v.play();
   };
 
-  /* ---- keyboard: Space play/pause, Ctrl+Z / Ctrl+Y outside text fields ---- */
+  /* ---- keyboard: Space play/pause, Ctrl+Z / Ctrl+Shift+Z outside text fields ---- */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement)?.closest?.("input,textarea,select");
       if (typing) return;
       if (e.code === "Space") { e.preventDefault(); const v = video.current; if (v) { if (v.paused) v.play(); else v.pause(); } }
       else if (e.key === "," || e.key === ".") { e.preventDefault(); seek(time + (e.key === "," ? -1 : 1) / fps); }
-      else if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
-      else if (e.ctrlKey && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -429,7 +428,7 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
         <span className={`text-xs ${saved === "error" ? "text-red-400" : "text-faint"}`}>{saved === "saving" ? "Saving…" : saved === "error" ? "Not saved" : "Saved"}</span>
         <Sep />
         <IconBtn title="Undo (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 size={16} /></IconBtn>
-        <IconBtn title="Redo (Ctrl+Y)" disabled={!future.length} onClick={redo}><Redo2 size={16} /></IconBtn>
+        <IconBtn title="Redo (Ctrl+Shift+Z)" disabled={!future.length} onClick={redo}><Redo2 size={16} /></IconBtn>
         <Sep />
         <GhostButton onClick={checkSpelling}><SpellCheck size={15} /> Fix spelling</GhostButton>
         <GhostButton onClick={async () => { try { setFixList((await Engine.spellingFixes()).fixes); } catch (e) { notify(String(e), "error"); } }}><BookCheck size={15} /> My word fixes</GhostButton>

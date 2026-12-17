@@ -228,8 +228,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
       const typing = (e.target as HTMLElement)?.closest?.("input,textarea,select");
       if (e.ctrlKey && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
       if (typing) return;
-      if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); doUndo(); }
-      else if (e.ctrlKey && e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
+      if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
       else if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); }
       else if (e.key === "ArrowRight") seek(t + dt);
       else if (e.key === "ArrowLeft") seek(t - dt);
@@ -266,7 +265,7 @@ export function Editor({ initial, id, onBack }: { initial: MgComp; id: string | 
         </label>
         <div className="flex-1" />
         <button title="Undo (Ctrl+Z)" onClick={doUndo} disabled={!undo.current.length} className="p-2 rounded-full hover:bg-chip disabled:opacity-40"><Undo2 size={17} /></button>
-        <button title="Redo (Ctrl+Y)" onClick={doRedo} disabled={!redo.current.length} className="p-2 rounded-full hover:bg-chip disabled:opacity-40"><Redo2 size={17} /></button>
+        <button title="Redo (Ctrl+Shift+Z)" onClick={doRedo} disabled={!redo.current.length} className="p-2 rounded-full hover:bg-chip disabled:opacity-40"><Redo2 size={17} /></button>
         <button title="See this frame exactly as the export draws it" onClick={async () => { try { setExact(await mgFrame(comp, t, 1280)); } catch (e) { err(e); } }} className="flex items-center gap-1 px-3 h-9 rounded-full hover:bg-chip"><ScanEye size={16} /> Exact frame</button>
         <div className="relative">
           <GhostButton className="!h-9 !px-4" onClick={() => setPresetOpen((v) => !v)}>Save as preset</GhostButton>

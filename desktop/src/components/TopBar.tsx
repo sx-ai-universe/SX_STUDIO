@@ -66,7 +66,7 @@ export function TopBar() {
         <span className="w-px h-6 bg-line mx-1" />
         <button onMouseDown={(e) => e.preventDefault()} onClick={() => sendUndoKey(false)} disabled={!ownHistory && !canUndo()} title="Undo the last change in this tool (Ctrl+Z)"
           className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><Undo2 size={18} /></button>
-        <button onMouseDown={(e) => e.preventDefault()} onClick={() => sendUndoKey(true)} disabled={!ownHistory && !canRedo()} title="Redo (Ctrl+Y)"
+        <button onMouseDown={(e) => e.preventDefault()} onClick={() => sendUndoKey(true)} disabled={!ownHistory && !canRedo()} title="Redo (Ctrl+Shift+Z)"
           className="w-10 h-10 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30 disabled:hover:bg-transparent"><Redo2 size={18} /></button>
       </div>
       <nav className="glass !rounded-full flex items-center p-1">

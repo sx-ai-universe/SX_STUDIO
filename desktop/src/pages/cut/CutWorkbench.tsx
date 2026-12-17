@@ -119,7 +119,7 @@ export function CutWorkbench({ module, title, icon, intro, settings, analyze, an
       const z = e.key.toLowerCase();
       // the review history goes first; settings sliders still use the app-wide field undo when it is empty
       if (z === "z" && !e.shiftKey && hist.current.past.length) { e.preventDefault(); undo(); }
-      else if ((z === "y" || (z === "z" && e.shiftKey)) && hist.current.future.length) { e.preventDefault(); redo(); }
+      else if (z === "z" && e.shiftKey && hist.current.future.length) { e.preventDefault(); redo(); }
     };
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
@@ -191,7 +191,7 @@ export function CutWorkbench({ module, title, icon, intro, settings, analyze, an
         {job && isActive(job) && <div className="flex-1 min-w-[220px] flex items-center gap-2"><div className="flex-1 -mt-3"><JobBar j={job} /></div><button className="text-xs underline text-muted" onClick={() => Engine.cancelJob(job.id)}>Cancel</button></div>}
         <div className="ml-auto flex items-center gap-1">
           <button title="Undo (Ctrl+Z)" disabled={!hist.current.past.length} onClick={undo} className="w-9 h-9 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30"><Undo2 size={17} /></button>
-          <button title="Redo (Ctrl+Y)" disabled={!hist.current.future.length} onClick={redo} className="w-9 h-9 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30"><Redo2 size={17} /></button>
+          <button title="Redo (Ctrl+Shift+Z)" disabled={!hist.current.future.length} onClick={redo} className="w-9 h-9 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30"><Redo2 size={17} /></button>
         </div>
       </div>
       {!asset && <Panel title={title}><p className="text-sm text-muted">{intro}</p><p className="text-xs text-faint mt-2">Choose a file above. Your original is never changed: every result is a new file.</p></Panel>}
