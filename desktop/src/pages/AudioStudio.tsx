@@ -1,7 +1,8 @@
 import { useToolStep } from "../lib/toolSteps";
 import { AudioLines, FolderOpen, Gauge, Headphones, Play, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { EmptyState, GhostButton, Panel, PrimaryButton } from "../components/ui";
+import { GhostButton, Panel, PrimaryButton } from "../components/ui";
+import { ChooseMedia } from "../components/ChooseMedia";
 import { useEngineData } from "../hooks/useEngineData";
 import { isActive, useJob } from "../hooks/useJob";
 import { audioPreview, Engine, type AudioSettings, type Loudness } from "../services/engine";
@@ -18,10 +19,10 @@ const TARGETS: { label: string; v: number | null }[] = [
 ];
 
 export function AudioStudio() {
-  const { notify, go } = useApp();
+  const { notify } = useApp();
   const [assetId, setAssetId] = useState<string | null>(() => localStorage.getItem("sx-audio-asset"));
   useToolStep("audio-asset", assetId, setAssetId);           // Back: file → choose a file
-  const { data: assets } = useEngineData(() => Engine.assets(), []);
+  const { data: assets, reload: reloadAssets } = useEngineData(() => Engine.assets(), []);
   const { data: presets } = useEngineData(() => Engine.audioPresets(), []);
   const media = (assets ?? []).filter((a) => a.kind !== "image" && a.has_audio);
   const asset = media.find((a) => a.id === assetId) ?? null;
@@ -64,9 +65,10 @@ export function AudioStudio() {
     else if (j.status === "failed") notify(`Audio clean-up failed: ${j.error}`, "error");
   });
 
-  if (assets && media.length === 0) {
-    return <Panel title="Audio Studio"><EmptyState icon={<AudioLines size={28} />} title="Import a video or audio file first" text="Audio Studio cleans the voice of a file from your Assets library."
-      action={<PrimaryButton onClick={() => go("assets")}>Open Assets</PrimaryButton>} /></Panel>;
+  // first screen: import or pick a file (Back from an open file comes here)
+  if (assets && !asset) {
+    return <ChooseMedia title="Audio Studio" icon={<AudioLines size={18} className="text-violet-400" />} media={media} onPick={(id) => setAssetId(id)} onImported={reloadAssets}
+      intro="Cleans the voice: removes hiss and hum, makes speech clearer and even, and sets YouTube / Facebook loudness. The picture is copied untouched." />;
   }
 
   return (

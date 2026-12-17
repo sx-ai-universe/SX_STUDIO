@@ -1,7 +1,8 @@
 import { useToolStep } from "../../lib/toolSteps";
 import { Check, ChevronLeft, ChevronRight, CircleHelp, FileCode2, FileJson, FileText, Film, FolderOpen, Minus, Pause, Play, Plus, Redo2, Search, SkipForward, Undo2, X, ZoomIn } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EmptyState, GhostButton, Panel, PrimaryButton } from "../../components/ui";
+import { GhostButton, Panel, PrimaryButton } from "../../components/ui";
+import { ChooseMedia } from "../../components/ChooseMedia";
 import { useEngineData } from "../../hooks/useEngineData";
 import { canRedo, canUndo, onHistory, sendUndoKey } from "../../lib/fieldHistory";
 import { isActive, useJob } from "../../hooks/useJob";
@@ -56,11 +57,11 @@ export function CutWorkbench({ module, title, icon, intro, settings, analyze, an
   side?: (edl: CutEdl, seek: (t: number, play?: boolean) => void) => React.ReactNode;
   jumpZoom?: { value: number; set: (v: number) => void };
 }) {
-  const { notify, go } = useApp();
+  const { notify } = useApp();
   const key = `sx-${module}-asset`;
   const [assetId, setAssetId] = useState<string | null>(() => localStorage.getItem(key));
   useToolStep(`${module}-asset`, assetId, setAssetId);     // Back: open file → choose a file
-  const { data: assets } = useEngineData(() => Engine.assets(), []);
+  const { data: assets, reload: reloadAssets } = useEngineData(() => Engine.assets(), []);
   const media = (assets ?? []).filter((a) => a.kind !== "image" && a.has_audio);
   const asset = media.find((a) => a.id === assetId) ?? null;
   useEffect(() => { if (assetId) localStorage.setItem(key, assetId); }, [assetId, key]);
@@ -160,9 +161,9 @@ export function CutWorkbench({ module, title, icon, intro, settings, analyze, an
     } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
   };
 
-  if (assets && media.length === 0) {
-    return <Panel title={title}><EmptyState icon={<Film size={28} />} title="Import a video first" text={`${title} works on a video or audio file with sound from your Assets library.`}
-      action={<PrimaryButton onClick={() => go("assets")}>Open Assets</PrimaryButton>} /></Panel>;
+  // first screen: import or pick a file (Back from an open file comes here)
+  if (assets && !asset) {
+    return <ChooseMedia title={title} icon={icon} intro={intro} media={media} onPick={(id) => setAssetId(id)} onImported={reloadAssets} />;
   }
   const src = asset ? (asset.playable ? asset.urls.original : asset.urls.proxy) : undefined;
   const selected = edits.find((e) => e.id === sel) ?? null;
@@ -186,7 +187,6 @@ export function CutWorkbench({ module, title, icon, intro, settings, analyze, an
           <button title="Redo (Ctrl+Shift+Z)" disabled={!canRedo()} onMouseDown={(e) => e.preventDefault()} onClick={() => sendUndoKey(true)} className="w-9 h-9 rounded-full grid place-items-center hover:bg-chip disabled:opacity-30"><Redo2 size={17} /></button>
         </div>
       </div>
-      {!asset && <Panel title={title}><p className="text-sm text-muted">{intro}</p><p className="text-xs text-faint mt-2">Choose a file above. Your original is never changed: every result is a new file.</p></Panel>}
 
       {asset && (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
