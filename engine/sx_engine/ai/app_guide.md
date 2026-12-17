@@ -247,13 +247,13 @@ Font Manager-এ SX Studio যেসব ফন্ট ব্যবহার ক�
 [en]
 AI Model Manager downloads, checks and runs the local AI models. Three groups:
 * AI Runtime — the engine that runs language models (CUDA for NVIDIA cards, CPU otherwise).
-* Speech to Text (Whisper) — turns speech into text with word timings; used by Caption Studio, Video to SRT, Silence & Cut and Auto Cut. Whisper Bangla for Bangla, English Whisper for English.
+* Speech to Text (Whisper) — turns speech into text with word timings; used by Caption Studio, Video to SRT, Silence & Cut and Auto Cut. Whisper Bangla for Bangla, English Whisper for English. "GPU speed-up for captions (NVIDIA)" makes them many times faster on an NVIDIA card; without it they run on the CPU.
 * Language Models — the brain of SX AI Assistant (Qwen3), plus Gemma 3 12B for Bangla caption checks on strong graphics cards.
 Each card: Install (pause / resume), Verify (checks every file), Remove. "Install all recommended" installs what this PC needs; "Recommended" is chosen from this PC's graphics card and RAM. "Try transcription" tests a Whisper model. "Stop AI" frees the assistant's memory.
 [bn]
 AI Model Manager-এ লোকাল AI মডেল ডাউনলোড, যাচাই আর চালানো হয়। তিনটা ভাগ:
 * AI Runtime — ভাষার মডেল চালানোর ইঞ্জিন (NVIDIA কার্ডে CUDA, না থাকলে CPU)।
-* Speech to Text (Whisper) — কথাকে শব্দের সময়সহ লেখায় রূপান্তর করে; Caption Studio, Video to SRT, Silence & Cut আর Auto Cut এটা ব্যবহার করে। বাংলার জন্য Whisper Bangla, ইংরেজির জন্য English Whisper।
+* Speech to Text (Whisper) — কথাকে শব্দের সময়সহ লেখায় রূপান্তর করে; Caption Studio, Video to SRT, Silence & Cut আর Auto Cut এটা ব্যবহার করে। বাংলার জন্য Whisper Bangla, ইংরেজির জন্য English Whisper। NVIDIA কার্ডে "GPU speed-up for captions (NVIDIA)" ইনস্টল করলে এগুলো অনেক গুণ দ্রুত হয়; না থাকলে CPU-তে চলে।
 * Language Models — SX AI Assistant-এর মস্তিষ্ক (Qwen3); শক্তিশালী গ্রাফিক্স কার্ডে বাংলা ক্যাপশন যাচাইয়ের জন্য Gemma 3 12B।
 প্রতিটা কার্ডে: Install (থামানো / আবার চালানো যায়), Verify (প্রতিটা ফাইল যাচাই), Remove। "Install all recommended" এই পিসির দরকারি সব মডেল নামায়; কোনটা "Recommended" তা এই পিসির গ্রাফিক্স কার্ড আর RAM দেখে ঠিক হয়। "Try transcription" দিয়ে Whisper পরীক্ষা করা যায়। "Stop AI" সহকারীর মেমরি খালি করে।
 
@@ -380,7 +380,7 @@ If the content differs, the app warns you; "Use it anyway" only if it is really 
 If the app is slow or runs out of memory:
 1. Settings ▸ Clean up & reset ▸ "Make the app lighter" frees engine and GPU memory.
 2. AI Model Manager ▸ "Stop AI" when you are not using the assistant.
-3. With an NVIDIA card, install the CUDA runtime and the recommended GPU models; on a laptop use the "Laptop / no graphics card" set in Download Library.
+3. With an NVIDIA card, install "GPU speed-up for captions (NVIDIA)", the CUDA runtime and the recommended GPU models; on a laptop use the "Laptop / no graphics card" set in Download Library.
 4. Choose a smaller model, or Fast mode in Caption Studio.
 5. Close other heavy apps (games, browsers with many tabs, other editors).
 6. If a job is stuck, cancel it in its tool and start again; if nothing responds, close SX Studio and open it again.
@@ -388,7 +388,7 @@ If the app is slow or runs out of memory:
 অ্যাপ ধীর হলে বা মেমরি ভরে গেলে:
 ১. Settings ▸ Clean up & reset ▸ "Make the app lighter" চাপুন — ইঞ্জিন আর GPU মেমরি খালি হবে।
 ২. সহকারী ব্যবহার না করলে AI Model Manager ▸ "Stop AI" দিন।
-৩. NVIDIA কার্ড থাকলে CUDA রানটাইম আর রেকমেন্ডেড GPU মডেল ইনস্টল করুন; ল্যাপটপে Download Library-র "Laptop / no graphics card" সেটটা নিন।
+৩. NVIDIA কার্ড থাকলে "GPU speed-up for captions (NVIDIA)", CUDA রানটাইম আর রেকমেন্ডেড GPU মডেল ইনস্টল করুন; ল্যাপটপে Download Library-র "Laptop / no graphics card" সেটটা নিন।
 ৪. ছোট মডেল বাছুন, বা Caption Studio-তে Fast mode দিন।
 ৫. অন্য ভারী অ্যাপ বন্ধ করুন (গেম, অনেক ট্যাবওয়ালা ব্রাউজার, অন্য এডিটর)।
 ৬. কোনো কাজ আটকে গেলে সেই টুলে Cancel করে আবার শুরু করুন; কিছুই সাড়া না দিলে SX Studio বন্ধ করে আবার খুলুন।

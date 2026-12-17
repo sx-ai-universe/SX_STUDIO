@@ -180,8 +180,8 @@ async function startEngine() {
     engineProc = null;
   });
 
-  // Wait until /health answers (max ~20 s).
-  for (let i = 0; i < 80; i++) {
+  // Wait until /health answers. The first start on a new PC is slow: Windows Defender checks every file once.
+  for (let i = 0; i < 480; i++) {
     try {
       const res = await fetch(`${engine.url}/health`);
       if (res.ok) {
@@ -193,7 +193,7 @@ async function startEngine() {
     await new Promise((r) => setTimeout(r, 250));
   }
   engine.status = "error";
-  engine.error = "SX Engine did not start within 20 seconds.";
+  engine.error = "SX Engine did not start within 2 minutes.";
 }
 
 // ---------------- Auto-update (installed app only) ----------------
@@ -332,15 +332,17 @@ else {
   });
   app.whenReady().then(async () => {
     if (DATA_DIR) fs.mkdirSync(path.join(DATA_DIR, "tmp"), { recursive: true });
-    else {
-      // first start after this update: ask once where everything should live
-      const a = await dialog.showMessageBox({ type: "question", buttons: ["Choose folder…", "Later"], defaultId: 0, cancelId: 1,
-        title: "SX Studio", message: "Where should SX Studio keep its files?",
-        detail: "Database, fonts, cache, AI models, exports and temp files will all go to the folder you choose — nothing to C:.\nYour current files are moved there. You can change it later in Settings ▸ Storage." });
-      if (a.response === 0) { const r = await chooseDataFolder(null); if (r.changed) return; }
-    }
     cleanOldCaches();
     createWindow();
+    if (!DATA_DIR) {
+      // First start on this PC: the window is shown first and the question sits on top of it. A question with no
+      // window behind it could open behind other windows: the app looked dead and a second double-click did nothing.
+      await new Promise((res) => mainWindow.once("ready-to-show", res));
+      const a = await dialog.showMessageBox(mainWindow, { type: "question", buttons: ["Choose folder…", "Later"], defaultId: 0, cancelId: 1,
+        title: "SX Studio", message: "Where should SX Studio keep its files?",
+        detail: "Database, fonts, cache, AI models, exports and temp files will all go to the folder you choose (a drive other than C: is best: AI models take several GB).\nYou can change it later in Settings ▸ Storage." });
+      if (a.response === 0) { const r = await chooseDataFolder(mainWindow); if (r.changed) return; }
+    }
     await startEngine();
     setupAutoUpdate();
   });

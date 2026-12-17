@@ -455,6 +455,41 @@
      "extract": true
     }
    ]
+  },
+  {
+   "id": "whisper-gpu",
+   "kind": "runtime",
+   "name": "GPU speed-up for captions (NVIDIA)",
+   "license": "NVIDIA CUDA / cuDNN redistributable licence",
+   "description": "NVIDIA cuBLAS, cuDNN and NVRTC for Whisper on the graphics card: captions, Video to SRT and Auto Cut many times faster. Without it they run on the CPU.",
+   "source": "pypi.org (nvidia-cublas-cu12, nvidia-cudnn-cu12, nvidia-cuda-nvrtc-cu12)",
+   "revision": "cu12.9-cudnn9.29",
+   "requires": {
+    "cuda_min": 12.0
+   },
+   "files": [
+    {
+     "url": "https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+     "path": "nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+     "size": 553162896,
+     "sha256": "623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661",
+     "extract": true
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/52/de/823919be3b9d0ccbf1f784035423c5f18f4267fb0123558d58b813c6ec86/nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-win_amd64.whl",
+     "path": "nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-win_amd64.whl",
+     "size": 76408187,
+     "sha256": "72972ebdcf504d69462d3bcd67e7b81edd25d0fb85a2c46d3ea3517666636349",
+     "extract": true
+    },
+    {
+     "url": "https://files.pythonhosted.org/packages/3e/fe/ed733d2337cdde5af83f6520778c90d5fe6bd5e5cbca16e368e8392ae5f8/nvidia_cudnn_cu12-9.29.0.40-py3-none-win_amd64.whl",
+     "path": "nvidia_cudnn_cu12-9.29.0.40-py3-none-win_amd64.whl",
+     "size": 698319054,
+     "sha256": "69e3b98a4307d9981cdb9503e252a9c7d1d760ded838b5728db98b714ba97088",
+     "extract": true
+    }
+   ]
   }
  ]
 }

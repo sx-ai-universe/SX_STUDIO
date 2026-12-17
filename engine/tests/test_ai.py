@@ -30,8 +30,10 @@ def test_catalog_is_pinned_and_hashed():
         for f in m["files"]:
             assert re.fullmatch(r"[0-9a-f]{64}", f["sha256"]), (m["id"], f["path"])
             assert f["size"] > 0 and f["url"].startswith("https://")
-            # pinned: a commit hash (Hugging Face) or a fixed release tag (GitHub) — never "main"/"latest"
-            assert re.search(r"/resolve/[0-9a-f]{40}/|/releases/download/b\d+/", f["url"]), f["url"]
+            # pinned: a commit hash (Hugging Face), a fixed release tag (GitHub) or one exact PyPI wheel file
+            # (a versioned file name, and the sha256 is checked) — never "main"/"latest"
+            assert re.search(r"/resolve/[0-9a-f]{40}/|/releases/download/b\d+/|^https://files\.pythonhosted\.org/packages/"
+                             r"[0-9a-f/]+/[\w.]+-\d[\w.]*-py3-none-win_amd64\.whl$", f["url"]), f["url"]
 
 
 def test_model_dir_cannot_escape():

@@ -24,8 +24,9 @@ def _add_cuda_dll_dirs() -> None:
     if sys.platform != "win32":
         return
     roots = set(site.getsitepackages()) | {os.path.join(sys.prefix, "Lib", "site-packages")}
-    if getattr(sys, "frozen", False):  # packaged SXEngine.exe keeps the DLLs in its own folder
+    if getattr(sys, "frozen", False):  # packaged SXEngine.exe (older builds kept the DLLs in its own folder)
         roots.add(getattr(sys, "_MEIPASS", os.path.dirname(sys.executable)))
+    roots.add(str(manager.model_dir(GPU_PACK)))  # "GPU speed-up for captions", downloaded in the AI Model Manager
     for root in roots:
         for d in glob.glob(os.path.join(root, "nvidia", "*", "bin")):
             try:
@@ -35,6 +36,17 @@ def _add_cuda_dll_dirs() -> None:
                 pass
 
 
+def cuda_ready() -> bool:
+    """The NVIDIA DLLs Whisper needs on the GPU can be found (picks up a GPU speed-up installed since start)."""
+    if sys.platform != "win32":
+        return True
+    _add_cuda_dll_dirs()
+    return any(os.path.exists(os.path.join(d, "cublas64_12.dll")) and
+               any(os.path.exists(os.path.join(e, "cudnn64_9.dll")) for e in os.environ.get("PATH", "").split(os.pathsep))
+               for d in os.environ.get("PATH", "").split(os.pathsep))
+
+
+GPU_PACK = "whisper-gpu"
 _add_cuda_dll_dirs()
 
 _lock = threading.Lock()  # one model in memory at a time (VRAM)
@@ -87,6 +99,8 @@ def _load(model_id: str, device: str, compute_type: str):
     key = (model_id, device, compute_type)
     if _loaded["key"] == key:
         return _loaded["model"]
+    if device == "cuda" and not cuda_ready():
+        raise RuntimeError("GPU speed-up for captions is not installed (AI Model Manager)")
     unload()
     path = manager.installed_path(model_id)
     if path is None:

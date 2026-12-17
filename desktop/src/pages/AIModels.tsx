@@ -22,8 +22,8 @@ export function AIModels() {
   const groups = useMemo(() => {
     const by = (k: ModelInfo["kind"]) => (data?.models ?? []).filter((m) => m.kind === k);
     return [
-      { kind: "runtime" as const, title: "AI Runtime", icon: Cpu, text: "The engine that runs language models. Install the one marked Recommended for your PC.", items: by("runtime") },
-      { kind: "asr" as const, title: "Speech to Text (Whisper)", icon: AudioLines, text: "Turns speech in your videos into text with word timings — used for captions.", items: by("asr") },
+      { kind: "runtime" as const, title: "AI Runtime", icon: Cpu, text: "The engine that runs language models. Install the one marked Recommended for your PC.", items: by("runtime").filter((m) => m.id !== "whisper-gpu") },
+      { kind: "asr" as const, title: "Speech to Text (Whisper)", icon: AudioLines, text: "Turns speech in your videos into text with word timings — used for captions.", items: [...by("asr"), ...by("runtime").filter((m) => m.id === "whisper-gpu")] },
       { kind: "llm" as const, title: "Language Models (SX AI Assistant)", icon: Brain, text: "The brain of the SX AI Assistant. Runs fully on this PC; nothing is sent to the internet.", items: by("llm") },
     ];
   }, [data]);
@@ -48,6 +48,8 @@ export function AIModels() {
   // what to download on a new PC: one model for each job, with what it is for
   const recFor: Record<string, string> = { [rec.runtime]: "for SX AI", [rec.llm]: "SX AI Assistant", [rec.asr]: "captions",
     "whisper-bn-medium": "Bangla captions", "whisper-en-distil": "English captions" };
+  // NVIDIA card: the GPU files that make captions many times faster (not inside the installer, to keep it small)
+  if (info?.gpus?.length) recFor["whisper-gpu"] = "fast captions";
   // the two heavy caption AI models only on a strong graphics card (same rule as the Download Library)
   if ((info?.gpus?.[0]?.vram_total_mb ?? 0) / 1024 >= 9.5) {
     recFor["gemma3-12b"] = "Bangla caption AI";

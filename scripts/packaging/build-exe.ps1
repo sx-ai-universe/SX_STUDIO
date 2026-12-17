@@ -1,5 +1,6 @@
 # Builds the SX Studio installer: release\SX-Studio-Setup-<version>.exe
-#   1. SX Engine -> one folder with SXEngine.exe (PyInstaller), incl. the NVIDIA CUDA DLLs for GPU captions
+#   1. SX Engine -> one folder with SXEngine.exe (PyInstaller). The NVIDIA CUDA DLLs (2 GB) are NOT included:
+#      NVIDIA PCs download them in the app ("GPU speed-up for captions", AI Model Manager / Download Library).
 #   2. FFmpeg (ffmpeg.exe + ffprobe.exe) from this computer
 #   3. The desktop app + both of the above -> NSIS installer (electron-builder)
 # Run from anywhere:  powershell -ExecutionPolicy Bypass -File scripts\packaging\build-exe.ps1
@@ -13,11 +14,6 @@ New-Item -ItemType Directory -Force $build | Out-Null
 
 if (-not $InstallerOnly) {
 Write-Host "== 1/3 SX Engine (PyInstaller)"
-$cuda = @()
-foreach ($bin in Get-ChildItem (Join-Path $site "nvidia\*\bin") -Directory) {
-  $rel = "nvidia\" + $bin.Parent.Name + "\bin"
-  $cuda += @("--add-binary", "$($bin.FullName)\*.dll;$rel")
-}
 Push-Location (Join-Path $root "engine")
 & $py -m PyInstaller --noconfirm --clean --onedir --console --name SXEngine `
   --distpath (Join-Path $build "engine-dist") --workpath (Join-Path $build "engine-work") --specpath $build `
@@ -28,7 +24,6 @@ Push-Location (Join-Path $root "engine")
   --collect-all uharfbuzz --collect-all freetype --collect-all av --collect-all tokenizers `
   --hidden-import pynvml `
   --exclude-module pytest --exclude-module tkinter `
-  @cuda `
   packaging\sxengine_entry.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 Pop-Location

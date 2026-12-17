@@ -1,0 +1,98 @@
+SX Studio — How to install
+==========================
+
+Inside this zip:
+  * SX-Studio-Setup-1.0.0.exe   — the installer
+  * READ ME FIRST - How to install.txt   — this file
+  * আগে পড়ুন - কিভাবে ইনস্টল করবেন.txt   — the same in Bangla
+
+You need:
+  * Windows 10 or 11 (64-bit)
+  * 8 GB RAM at least (16 GB is better)
+  * About 3 GB for the app, plus 5–20 GB for AI models (a drive other than C: is best)
+  * Internet to download the models (first time only)
+  * An NVIDIA graphics card makes everything much faster; without one it still works, slower
+
+
+Step 1 — Unzip
+--------------
+Right-click the zip ▸ "Extract All…" ▸ Extract.
+(Do not run the setup from inside the zip.)
+
+
+Step 2 — Run the setup
+----------------------
+Double-click SX-Studio-Setup-1.0.0.exe.
+
+A blue "Windows protected your PC" box may appear. This is normal for a new app that Windows
+does not know yet.
+  1. Click "More info"
+  2. Click "Run anyway"
+
+If Windows asks "Do you want to allow this app…", click "Yes".
+
+If nothing shows for 1–2 minutes after the double-click, wait: Windows Defender checks the file
+the first time. Do not double-click again and again.
+
+
+Step 3 — Install
+----------------
+  * Choose where to install (or keep the default) ▸ Install
+  * Keep "Run SX Studio" ticked ▸ Finish
+  * "SX Studio" shortcuts are on the desktop and in the Start menu
+
+
+Step 4 — First start
+--------------------
+The app asks "Where should SX Studio keep its files?"
+  * "Choose folder…" and pick a drive other than C: (e.g. D:). An "SX Studio Data" folder is made
+    there for your projects, models and exports.
+  * If the PC only has C:, choose "Use C: anyway".
+  * "Later" is fine too — change it in Settings ▸ Storage folders.
+The first start can take 30 seconds to 1 minute.
+
+
+Step 5 — Download the AI models (inside the app)
+------------------------------------------------
+Left menu ▸ "Download Library".
+  * Under "Which models for which PC", your PC's column is marked "This PC".
+  * Press "Install this set" in that column — or "Install all" at the top.
+  * When the downloads finish, every tool works.
+
+Which PC gets what:
+  * Laptop / no graphics card:
+      AI Runtime (CPU), Qwen3 1.7B (Qwen3 4B with 16 GB RAM), Whisper Small,
+      Whisper Bangla, English Whisper
+  * Medium NVIDIA card (4–8 GB):
+      AI Runtime (CUDA), GPU speed-up for captions, Qwen3 4B, Whisper Large v3 Turbo,
+      Whisper Bangla, English Whisper
+  * Strong NVIDIA card (10 GB or more):
+      all of the above + Qwen3 8B, Gemma 3 12B, Whisper Large v3
+
+"GPU speed-up for captions (NVIDIA)" is only for NVIDIA cards and makes captions many times faster.
+Without it captions still work, on the CPU.
+
+Every model is also in AI Model Manager (install / remove / verify).
+
+
+Step 6 — Start
+--------------
+  * Captions: Caption Studio ▸ Import video ▸ Make captions with AI ▸ Generate captions
+  * Questions about any tool: press "Start AI" in the SX AI Assistant on the right and ask,
+    e.g. "What does Caption Studio do?" or "My video does not play, what do I do?"
+
+
+Problems
+--------
+  * Nothing happens after double-clicking the setup: wait 1–2 minutes. If still nothing, open
+    Task Manager, end "SX Studio" if it is there, and run it again.
+  * "Windows protected your PC": More info ▸ Run anyway.
+  * An antivirus blocks it: allow SX Studio / add an exclusion in the antivirus.
+  * The engine does not start: close the app completely and open it again.
+  * A video does not play in the app: Assets ▸ select it ▸ "Create preview copy".
+  * A model download stopped: press Install again; it continues where it stopped.
+
+SX Studio never changes your original video / audio files — every result is a new file.
+Everything runs on your PC; your videos are not sent to the internet.
+
+SX Studio — created by Najmus Sakib

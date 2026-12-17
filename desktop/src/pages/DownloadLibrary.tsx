@@ -19,11 +19,11 @@ const TIERS = [
     note: "With 16 GB RAM or more, take Qwen3 4B instead of 1.7B. Skip Gemma 3 12B and Whisper Large v3: far too slow without a graphics card." },
   { id: "mid", icon: Gauge, title: "Medium graphics card (4–8 GB)",
     who: "NVIDIA GTX 1650, RTX 2060, RTX 3050 / 4050 / 4060 and most gaming laptops.",
-    models: ["llama-cuda13", "qwen3-4b", "whisper-large-v3-turbo", "whisper-bn-medium", "whisper-en-distil"],
+    models: ["llama-cuda13", "whisper-gpu", "qwen3-4b", "whisper-large-v3-turbo", "whisper-bn-medium", "whisper-en-distil"],
     note: "If the NVIDIA driver is old, the app uses the CUDA 12 runtime instead. Gemma 3 12B is too big for these cards." },
   { id: "high", icon: Cpu, title: "Strong graphics card (10 GB or more)",
     who: "NVIDIA RTX 3060 12 GB (like this studio PC), RTX 3080, 4070, 4080, 4090 and better.",
-    models: ["llama-cuda13", "qwen3-8b", "whisper-large-v3-turbo", "whisper-bn-medium", "whisper-en-distil", "gemma3-12b", "whisper-large-v3"],
+    models: ["llama-cuda13", "whisper-gpu", "qwen3-8b", "whisper-large-v3-turbo", "whisper-bn-medium", "whisper-en-distil", "gemma3-12b", "whisper-large-v3"],
     note: "Everything: the best AI assistant and the Bangla caption AI (English words in English, spelling fixes)." },
 ] as const;
 
@@ -46,7 +46,7 @@ export function DownloadLibrary() {
   // this PC: the hardware-picked runtime / assistant / captions model, the caption models, and the two heavy
   // caption AI models only when the graphics card is strong enough to run them at a useful speed
   const rec = models ? [models.recommended.runtime, models.recommended.llm, models.recommended.asr,
-    ...REC_ASR.filter((id) => tier === "high" || !HEAVY.includes(id))] : [];
+    ...(tier !== "cpu" ? ["whisper-gpu"] : []), ...REC_ASR.filter((id) => tier === "high" || !HEAVY.includes(id))] : [];
   const byId = (id: string) => models?.models.find((m) => m.id === id);
   // a GPU set on this PC takes the runtime that fits its driver (CUDA 13 or 12)
   const runtime = models?.recommended.runtime;
