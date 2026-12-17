@@ -73,7 +73,16 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
   useEffect(() => { remember("sx-cap-asset", assetId); }, [assetId]);
   useEffect(() => { remember("sx-cap-track", trackId); }, [trackId]);
   useEffect(() => { if (tracks && trackId && !tracks.some((t) => t.id === trackId)) setTrackId(null); }, [tracks, trackId]);
-  useEffect(() => { if (!model && asr.length) setModel(asr.find((m) => m.id === "whisper-bn-medium")?.id ?? asr.find((m) => m.id === "whisper-large-v3")?.id ?? asr.find((m) => m.id === "whisper-large-v3-turbo")?.id ?? asr[0].id); }, [asr, model]);
+  // A Bangla-only model writes English speech in Bangla letters and the English-only one cannot write Bangla:
+  // each language lists only the models that can write it, best first.
+  const ONLY: Record<string, string> = { "whisper-bn-medium": "bn", "whisper-en-distil": "en" };
+  const asrFor = asr.filter((m) => !ONLY[m.id] || ONLY[m.id] === lang);
+  const bestFor = (l: string) => {
+    const order = l === "en" ? ["whisper-en-distil", "whisper-large-v3", "whisper-large-v3-turbo"]
+      : ["whisper-bn-medium", "whisper-large-v3", "whisper-large-v3-turbo"];
+    return order.map((id) => asrFor.find((m) => m.id === id)).find(Boolean)?.id ?? asrFor[0]?.id ?? "";
+  };
+  useEffect(() => { if (asrFor.length && !asrFor.some((m) => m.id === model)) setModel(bestFor(lang)); }, [asr, model, lang]);
 
   const [job, setJob] = useJob((j) => {
     if (j.status === "done") {
@@ -202,14 +211,16 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
                   ) : (<>
                     <div className="grid grid-cols-2 gap-2 text-sm">
                       <label><span className="text-muted text-xs">Language</span>
-                        <select value={lang} onChange={(e) => setLang(e.target.value as typeof lang)} className="mt-1 w-full bg-black/30 rounded-lg px-2 h-9 outline-none">
+                        <select value={lang} onChange={(e) => { setLang(e.target.value as typeof lang); setModel(""); }} className="mt-1 w-full bg-black/30 rounded-lg px-2 h-9 outline-none">
                           <option value="bn">বাংলা</option><option value="en">English</option><option value="auto">Detect</option>
                         </select></label>
                       <label><span className="text-muted text-xs">Model</span>
                         <select value={model} onChange={(e) => setModel(e.target.value)} className="mt-1 w-full bg-black/30 rounded-lg px-2 h-9 outline-none">
-                          {asr.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                          {asrFor.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                         </select></label>
                     </div>
+                    {lang === "en" && !asr.some((m) => m.id === "whisper-en-distil") && (
+                      <div className="text-xs text-muted">For the best English captions install <b>English Whisper</b> in <button className="underline" onClick={() => go("ai-models")}>AI Model Manager</button>.</div>)}
                     <label className="flex items-center gap-2 text-sm"><span className="text-muted text-xs w-28">Max letters / line</span>
                       <input type="range" min={16} max={80} value={maxChars} onChange={(e) => setMaxChars(+e.target.value)} className="flex-1 accent-violet-500" /><span className="w-8 text-right">{maxChars}</span></label>
                     <label className="flex items-start gap-2 text-sm cursor-pointer">

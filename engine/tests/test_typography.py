@@ -176,3 +176,12 @@ def test_english_font_missing_a_comma_keeps_its_design(monkeypatch):
     assert used[5] != primary_info.id                                     # the comma
     bn = shaping.shape("কৃষ্ণ", shaping.load(next(f for f in fonts.scan() if f.bengali_shaping).id, 48, None))
     assert len({g.font.info.id for g in bn}) == 1
+
+
+def test_squeezed_words_are_dropped():
+    from sx_engine.ai.asr import drop_squeezed
+    W = lambda t, a, b: {"word": " " + t, "start": a, "end": b}
+    seg = {"start": 0, "end": 3, "text": "x", "words": [W("My", 0, 0.4), W("accent", 0.5, 1)] + [W(x, 1.2, 1.21) for x in "a b c d e".split()]}
+    assert drop_squeezed([seg])[0]["text"] == "My accent"
+    ok = {"start": 0, "end": 1, "text": "a b", "words": [W("a", 0, 0.01), W("b", 0.2, 0.5)]}
+    assert drop_squeezed([ok]) == [ok]

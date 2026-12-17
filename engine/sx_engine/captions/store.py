@@ -123,6 +123,10 @@ def transcriber(asset_id: str, rec: dict, language: str = "auto", model_id: str 
             raise RuntimeError(f"{model_id} is not installed.")
         t = rec["transcription"]
         mid, device, ct = model_id, t["device"], t["compute_type"]
+        only = (manager.spec(model_id) or {}).get("language")
+        if only and language in ("bn", "en") and only != language:
+            # a Bangla-only model on English speech (or the other way) writes the wrong script: use the right one
+            mid, device, ct = asr.pick_model(rec, asr.LANGS[language])
     else:
         mid, device, ct = asr.pick_model(rec, asr.LANGS[language])
     cache = cache_of(asset_id) / f"transcript-v{asr.PIPELINE}-{mid}-{language}{'-fast' if fast else ''}-{a.fingerprint or 'x'}.json"

@@ -41,7 +41,7 @@ _lock = threading.Lock()  # one model in memory at a time (VRAM)
 _loaded: dict = {"key": None, "model": None}
 
 
-PIPELINE = 5  # bump when transcription output changes: old cached transcripts are not reused
+PIPELINE = 6  # bump when transcription output changes: old cached transcripts are not reused
 SR = 16000
 LEAD = 1           # seconds of silence put before the audio
 HOLE_MIN = 0.6     # speech this long with no words gets a second listen
@@ -50,6 +50,7 @@ LONG_EDGE = 0.4    # of such a word only this much at each end is taken as real
 MAX_LENGTH = 880   # CTranslate2 >= 4.9 lets Whisper write max_length/2 tokens: 440 + a 3-token prompt < 448 positions
 CLIP_SECONDS = 10.0
 CHUNK_SECONDS = 15   # batched decoding: 15 s pieces cut at pauses. 30 s pieces made Bangla repeat itself at the end
+EN_MODEL = "whisper-en-distil"  # distil-large-v3.5: English only, never writes another script
 BN_MODEL = "whisper-bn-medium"  # Bengali.AI's Bangla fine-tune: far fewer wrong words than large-v3 on Bangla
 
 
@@ -121,6 +122,8 @@ def pick_model(rec: dict, language: str | None = None) -> tuple[str, str, str]:
     Bangla (or not yet known) speech gets large-v3 when it is installed: on Bangla, large-v3-turbo leaves out
     and garbles far more words (measured on a 3-minute Bangla review), and accuracy matters more than speed."""
     t = rec["transcription"]
+    if language == "en" and manager.is_installed(EN_MODEL):
+        return EN_MODEL, t["device"], t["compute_type"]
     if language in (None, "bn") and manager.is_installed(BN_MODEL):
         return BN_MODEL, t["device"], t["compute_type"]
     if language in (None, "bn") and t["device"] == "cuda" and manager.is_installed("whisper-large-v3"):
@@ -159,8 +162,9 @@ def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: 
         # One second of silence in front: without it Whisper drops the very first words ("Assalamu alaikum").
         padded = np.concatenate([np.zeros(LEAD * SR, dtype=audio.dtype), audio])
 
-        if (manager.spec(model_id) or {}).get("language") == "bn":
-            language = "bn"  # a Bangla-only model: never let it guess another language
+        only = (manager.spec(model_id) or {}).get("language")
+        if only:
+            language = only  # a one-language model: never let it guess another language
         # Batched: several 15 s pieces decoded at once on the GPU, about 20x faster than real time on an RTX 3060
         # (a 1-hour video in about 3 minutes) and no lost or repeated words at piece ends.
         job.update(0.0, "Transcribing…")
@@ -186,7 +190,7 @@ def _transcribe(job: Job, path: Path, model_id: str, device: str, compute_type: 
                     model = _load(model_id, device, compute_type)
                     batch = 4
                 job.update(0.0, f"GPU memory was full; continuing with smaller batches ({device.upper()})…")
-        out = _fill_holes(job, model, audio, out, language, batch)
+        out = _fill_holes(job, model, audio, drop_squeezed(out), language, batch)
         took = time.time() - t0
     duration = len(audio) / SR
     return {"file": str(path), "model_id": model_id, "device": device, "compute_type": compute_type,
@@ -229,6 +233,29 @@ def find_holes(speech: list[tuple[float, float]], words: list[tuple[float, float
         if e - cur >= min_len:
             holes.append((round(cur, 2), round(e, 2)))
     return holes
+
+
+def drop_squeezed(out: list[dict], run: int = 4, tiny: float = 0.04) -> list[dict]:
+    """Words the model wrote with almost no time each (4+ in a row): it lost the timing of that stretch, and the
+    same words are heard again at their real time by the second listen. Kept, they would show twice."""
+    res = []
+    for seg in out:
+        ws, keep, i = seg["words"], [], 0
+        while i < len(ws):
+            j = i
+            while j < len(ws) and ws[j]["end"] - ws[j]["start"] <= tiny:
+                j += 1
+            if j - i >= run:
+                i = j
+                continue
+            keep.extend(ws[i:max(j, i + 1)])
+            i = max(j, i + 1)
+        if len(keep) == len(ws):
+            res.append(seg)
+        elif keep:
+            res.append({**seg, "start": keep[0]["start"], "end": keep[-1]["end"], "words": keep,
+                        "text": "".join(w["word"] for w in keep).strip()})
+    return res
 
 
 def _fill_holes(job: Job, model, audio, out: list[dict], language: str | None, batch: int = 8) -> list[dict]:
