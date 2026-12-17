@@ -211,6 +211,15 @@ def test_caption_api_flow(client, clip):
     assert "সম্পাদিত লাইন" in e.content.decode("utf-8") and "attachment" in e.headers["content-disposition"]
     saved = Path(client.post(f"/captions/{tid}/save?format=srt", headers=H).json()["path"])
     assert saved.read_bytes().startswith(b"\xef\xbb\xbf") and saved.parent == settings.exports_dir
+    ass = client.get(f"/captions/{tid}/export?format=ass", headers=H).content.decode("utf-8")
+    assert "Dialogue: 0,0:00:00.50,0:00:01.50,Default,,0,0,0,,সম্পাদিত লাইন" in ass
+    csv_ = client.get(f"/captions/{tid}/export?format=csv", headers=H).content.decode("utf-8")
+    assert "2,2.000,3.000,দ্বিতীয় লাইন" in csv_
+    for fmt in ("mp3", "wav"):
+        r = client.post(f"/captions/{tid}/audio?format={fmt}", headers=H)
+        assert r.status_code == 200, r.text
+        au = Path(r.json()["path"])
+        assert au.suffix == f".{fmt}" and au.stat().st_size > 1000 and au != clip
     # preview frame
     p = client.post(f"/captions/{tid}/preview", headers=H, json={"t": 0.8, "width": 640})
     assert p.headers["content-type"] == "image/jpeg" and p.content[:2] == b"\xff\xd8"

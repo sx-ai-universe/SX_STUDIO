@@ -119,7 +119,7 @@ function wordFixes(before: string, after: string): { from: string; to: string }[
   return out.length <= 3 ? out : [];
 }
 
-export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack; asset: Asset; onChanged: () => void }) {
+export function CaptionEditor({ track, asset, onChanged, quickExport = false }: { track: CaptionTrack; asset: Asset; onChanged: () => void; quickExport?: boolean }) {
   const { notify } = useApp();
   const [cues, setCues] = useState<Cue[]>(track.cues ?? []);
   const [style, setStyle] = useState<CaptionStyle>(track.style);
@@ -433,6 +433,17 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
     if (j.status === "done") { const r = j.result as { output: string; xml?: string }; setExported(r.xml ? `${r.xml}\n${r.output}` : r.output); notify(r.xml ? "Transparent captions + XML ready — import the XML in Premiere" : "Transparent captions video ready", "success"); }
     else if (j.status === "failed") notify(`Export failed: ${j.error}`, "error");
   });
+  /** Video to SRT & JSON: one button per format; each asks where to save */
+  const quickSave = async (fmt: string) => {
+    let folder: string | null = null;
+    if (window.sx) { folder = await window.sx.pickFolder(); if (!folder) return; }
+    try {
+      if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style, layers });
+      const r = ["mp3", "wav", "m4a"].includes(fmt) ? await Engine.exportCaptionAudio(track.id, fmt as "mp3", folder)
+        : await Engine.exportCaptionsFile(track.id, fmt as "srt", folder);
+      setExported(r.path); notify(`${fmt.toUpperCase()} saved`, "success");
+    } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
+  };
   const saveFile = async (fmt: "srt" | "vtt" | "json" | "txt", folder: string | null) => {
     try {
       if (dirty && saved !== "saved") await Engine.saveCaptions(track.id, { cues, style, layers });
@@ -477,6 +488,16 @@ export function CaptionEditor({ track, asset, onChanged }: { track: CaptionTrack
           <PrimaryButton disabled={burning || !cues.length} onClick={() => setExportOpen(true)}><Download size={15} /> Export</PrimaryButton>
           {burning && <GhostButton onClick={() => { const j = isActive(burnJob) ? burnJob : alphaJob; if (j) Engine.cancelJob(j.id); }}>Cancel</GhostButton>}
         </div>
+        {quickExport && (
+          <div className="w-full flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted mr-1">Export:</span>
+            {([["srt", "SRT"], ["json", "JSON"], ["vtt", "VTT (web)"], ["txt", "TXT"], ["ass", "ASS"], ["csv", "CSV"], ["mp3", "MP3"], ["wav", "WAV"], ["m4a", "M4A"]] as const).map(([f, l]) => (
+              <button key={f} disabled={!cues.length || (["mp3", "wav", "m4a"].includes(f) && asset.has_audio === false)} onClick={() => quickSave(f)}
+                title={["mp3", "wav", "m4a"].includes(f) ? "The video's sound as an audio file" : "Subtitle / text file"}
+                className="px-3 h-8 rounded-full bg-chip border border-line text-xs hover:border-violet-400 disabled:opacity-40 flex items-center gap-1"><Download size={12} /> {l}</button>
+            ))}
+          </div>
+        )}
         {burnJob && isActive(burnJob) && <div className="w-full"><JobBar j={burnJob} /></div>}
         {alphaJob && isActive(alphaJob) && <div className="w-full"><JobBar j={alphaJob} /></div>}
         {exported && (

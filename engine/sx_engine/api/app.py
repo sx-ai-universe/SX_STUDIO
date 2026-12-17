@@ -818,15 +818,19 @@ def create_app() -> FastAPI:
         return _cap_errors(lambda: captions.start_transparent(track_id, folder, xml).to_dict())
 
     @app.get("/captions/{track_id}/export", dependencies=auth)
-    def export_captions(track_id: str, format: Literal["srt", "vtt", "json", "txt"] = "srt") -> Response:
+    def export_captions(track_id: str, format: Literal["srt", "vtt", "json", "txt", "ass", "csv"] = "srt") -> Response:
         body, filename = _cap_errors(lambda: captions.export_text(track_id, format))
         from urllib.parse import quote
-        return Response(body.encode("utf-8"), media_type={"srt": "application/x-subrip", "vtt": "text/vtt", "json": "application/json", "txt": "text/plain"}[format],
+        return Response(body.encode("utf-8"), media_type={"srt": "application/x-subrip", "vtt": "text/vtt", "json": "application/json", "txt": "text/plain", "ass": "text/plain", "csv": "text/csv"}[format],
                         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
 
     @app.post("/captions/{track_id}/save", dependencies=auth)
-    def save_captions(track_id: str, format: Literal["srt", "vtt", "json", "txt"] = "srt", folder: str | None = None) -> dict:
+    def save_captions(track_id: str, format: Literal["srt", "vtt", "json", "txt", "ass", "csv"] = "srt", folder: str | None = None) -> dict:
         return {"path": _cap_errors(lambda: captions.save_text(track_id, format, folder))}
+
+    @app.post("/captions/{track_id}/audio", dependencies=auth)
+    def save_caption_audio(track_id: str, format: Literal["mp3", "wav", "m4a"] = "mp3", folder: str | None = None) -> dict:
+        return {"path": _cap_errors(lambda: captions.save_audio(track_id, format, folder))}
 
     @app.post("/captions/{track_id}/preview", dependencies=auth)
     def preview_captions(track_id: str, body: CaptionPreview) -> Response:

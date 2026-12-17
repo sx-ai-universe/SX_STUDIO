@@ -411,6 +411,10 @@ export const BN_UI: Record<string, string> = {
   "Fantasy": "ফ্যান্টাসি",
   "Save a copy of this sound in a folder you choose": "এই সাউন্ডের একটি কপি আপনার বাছাই করা ফোল্ডারে সেভ করুন",
   "Choosing a folder works in the desktop app": "ফোল্ডার বাছাই ডেস্কটপ অ্যাপে কাজ করে",
+  "Video to SRT & JSON": "ভিডিও থেকে SRT ও JSON", "Video to SRT, JSON and every main subtitle / audio format": "ভিডিও থেকে SRT, JSON আর সব মূল সাবটাইটেল / অডিও ফরম্যাট",
+  "Bangla / English transcription from a video": "ভিডিও থেকে বাংলা / ইংরেজি লেখা", "Export SRT, VTT, JSON, TXT, ASS, CSV, MP3, WAV": "SRT, VTT, JSON, TXT, ASS, CSV, MP3, WAV এক্সপোর্ট",
+  "Choose where each file is saved": "প্রতিটি ফাইল কোথায় সেভ হবে বেছে নিন", "Edit, retime, split, merge, search & replace": "এডিট, সময় ঠিক, ভাগ, জোড়া, খুঁজে বদল",
+  "Export:": "এক্সপোর্ট:", "VTT (web)": "VTT (ওয়েব)", "The video's sound as an audio file": "ভিডিওর শব্দ অডিও ফাইল হিসেবে", "Subtitle / text file": "সাবটাইটেল / টেক্সট ফাইল",
 };
 // changing parts (numbers, names) — [English pattern, Bangla]
 export const BN_PATTERNS: [RegExp, string][] = [

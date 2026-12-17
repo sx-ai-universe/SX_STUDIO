@@ -648,8 +648,10 @@ export const Engine = {
   addSpellingFix: (wrong: string, right: string) => api<{ fixes: Record<string, string> }>("/captions-spelling", { method: "POST", body: JSON.stringify({ wrong, right }) }),
   removeSpellingFix: (wrong: string) => api<{ fixes: Record<string, string> }>(`/captions-spelling/${encodeURIComponent(wrong)}`, { method: "DELETE" }),
   fixSpelling: (id: string, apply: boolean) => api<{ changes: SpellingChange[]; count: number; applied: boolean }>(`/captions/${id}/fix-spelling?apply=${apply}`, { method: "POST" }),
-  exportCaptionsFile: (id: string, format: "srt" | "vtt" | "json" | "txt", folder?: string | null) =>
+  exportCaptionsFile: (id: string, format: "srt" | "vtt" | "json" | "txt" | "ass" | "csv", folder?: string | null) =>
     api<{ path: string }>(`/captions/${id}/save?format=${format}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST" }),
+  exportCaptionAudio: (id: string, format: "mp3" | "wav" | "m4a", folder?: string | null) =>
+    api<{ path: string }>(`/captions/${id}/audio?format=${format}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST" }),
   burnCaptions: (id: string, folder?: string | null) => api<JobInfo>(`/captions/${id}/burn${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST" }),
   transparentCaptions: (id: string, folder: string | null, xml: boolean) =>
     api<JobInfo>(`/captions/${id}/transparent?xml=${xml}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST" }),

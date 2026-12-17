@@ -92,7 +92,7 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
     } catch (e) { notify(e instanceof Error ? e.message : String(e), "error"); }
   };
 
-  const title = mode === "srt" ? "SRT Editor" : "Caption Studio";
+  const title = mode === "srt" ? "Video to SRT & JSON" : "Caption Studio";
   const Icon = mode === "srt" ? Subtitles : MessageSquareText;
 
   const importCard = (
@@ -192,8 +192,9 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
           </div>
 
           {asset && (
-            <div className={`grid gap-3 ${mode === "srt" ? "" : "md:grid-cols-2"} min-w-0`}>
-              {mode === "captions" && (
+            <div className="grid gap-3 md:grid-cols-2 min-w-0">
+              {(
+
                 <div className="rounded-2xl bg-chip border border-line p-4 space-y-3">
                   <div className="font-medium flex items-center gap-2"><Sparkles size={16} className="text-fuchsia-400" /> Make captions with AI</div>
                   {asr.length === 0 ? (
@@ -238,7 +239,7 @@ export function CaptionStudio({ mode = "captions" }: { mode?: "captions" | "srt"
 
       {trackErr && <ErrorNote message={trackErr} />}
       {open && asset && track && (
-        <div className="xl:flex-1 xl:min-h-0"><CaptionEditor key={track.id} track={track} asset={asset} onChanged={reloadTracks} /></div>
+        <div className="xl:flex-1 xl:min-h-0"><CaptionEditor key={track.id} track={track} asset={asset} onChanged={reloadTracks} quickExport={mode === "srt"} /></div>
       )}
 
       <Dialog open={!!confirmDel} onClose={() => setConfirmDel(null)} title="Delete caption track?">

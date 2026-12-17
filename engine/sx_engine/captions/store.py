@@ -262,6 +262,22 @@ def export_text(track_id: str, fmt: str) -> tuple[str, str]:
         body = C.to_json(t["cues"], t["name"])
     elif fmt == "txt":
         body = "\n".join(c["text"] for c in t["cues"]) + "\n"
+    elif fmt == "ass":
+        def ts(x: float) -> str:
+            cs = int(round(x * 100)); return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+        body = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n[V4+ Styles]\n"
+                "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
+                "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                "Style: Default,Noto Sans Bengali,64,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,3,1,2,60,60,60,1\n\n"
+                "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                + "".join(f"Dialogue: 0,{ts(c['start'])},{ts(c['end'])},Default,,0,0,0,,{c['text'].replace(chr(10), chr(92) + 'N')}\n" for c in t["cues"]))
+    elif fmt == "csv":
+        import csv, io
+        buf = io.StringIO(); w = csv.writer(buf)
+        w.writerow(["#", "start", "end", "text"])
+        for i, c in enumerate(t["cues"], 1):
+            w.writerow([i, f"{c['start']:.3f}", f"{c['end']:.3f}", c["text"]])
+        body = buf.getvalue()
     else:
         body = C.to_srt(t["cues"]) if fmt == "srt" else C.to_vtt(t["cues"])
     return body, f"{stem}.{fmt}"
@@ -278,8 +294,21 @@ def out_folder(folder: str | None) -> Path:
 def save_text(track_id: str, fmt: str, folder: str | None = None) -> str:
     body, filename = export_text(track_id, fmt)
     p = unique_path(out_folder(folder), Path(filename).stem, f".{fmt}")
-    p.write_text(body, encoding="utf-8-sig" if fmt == "srt" else "utf-8")  # BOM: Premiere reads Bangla SRT correctly
+    p.write_text(body, encoding="utf-8-sig" if fmt in ("srt", "csv") else "utf-8")  # BOM: Premiere reads Bangla SRT correctly
     return str(p)
+
+
+def save_audio(track_id: str, fmt: str, folder: str | None = None) -> str:
+    """The sound of the captioned video as MP3 / WAV / M4A (a new file; the video is not changed)."""
+    from sx_engine.media import ff
+    tr = get(track_id)
+    p, info, a = _source(tr["asset_id"])
+    if not info.get("has_audio"):
+        raise ValueError("This file has no audio.")
+    codec = {"mp3": ["-c:a", "libmp3lame", "-b:a", "320k"], "wav": ["-c:a", "pcm_s16le"], "m4a": ["-c:a", "aac", "-b:a", "256k"]}[fmt]
+    out = unique_path(out_folder(folder), Path(a.name or p.name).stem, f".{fmt}")
+    ff.run(["-i", str(p), "-vn", "-map", "0:a:0", *codec, str(out)])
+    return str(out)
 
 
 def preview(track_id: str, t: float, text: str | None = None, style: dict | None = None, width: int = 960) -> bytes:
