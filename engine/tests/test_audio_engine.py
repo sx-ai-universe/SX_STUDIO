@@ -58,13 +58,13 @@ def test_every_effect_changes_the_sound(eid, voice, tmp_path):
     params |= {"eq3": {"b1": 6}, "eq5": {"b2": 6}, "eq7": {"b3": 6}, "eq10": {"b5": 6}, "parametric": {"g2": 6},
                "gain": {"gain": -6}, "speed": {"speed": 1.25}, "pitch": {"semitones": 3},
                "fade": {"fade_in": 0.5, "fade_out": 0.5}, "stereo": {"width": 0.2},
-               "gate": {"threshold": -8}, "expander": {"threshold": -8}}.get(eid, {})
+               "gate": {"threshold": -8}, "expander": {"threshold": -8}, "trim": {"start": 0.3}}.get(eid, {})
     out = tmp_path / f"{eid}.wav"
     A.write(voice, info, [{"id": eid, "params": params}], A.clean_out({"format": "wav"}), out)
     a, b = _read(voice), _read(out)
     assert np.abs(b).max() > 0.01, "silent output"
     n = min(len(a), len(b))
-    diff = np.abs(a[:n] - b[:n]).mean() if eid != "speed" else abs(len(a) - len(b))
+    diff = np.abs(a[:n] - b[:n]).mean() if eid not in ("speed", "trim", "loop") else abs(len(a) - len(b))
     assert diff > 1e-4, f"{eid} did not change the sound"
 
 
@@ -188,15 +188,53 @@ def test_sound_library(tmp_path, monkeypatch, voice):
     from sx_engine.audio import sounds as SND
     monkeypatch.setattr(SND, "_dir", lambda: tmp_path)
     pack = SND.make_sx_pack()
-    assert len(pack) == 12 and all(Path(x["path"]).exists() and x["duration"] > 0.05 and x["asset_id"] for x in pack)
+    assert len(pack) == 24 and all(Path(x["path"]).exists() and x["duration"] > 0.05 and x["asset_id"] for x in pack)
     assert SND.make_sx_pack() == []                                      # not made twice
     for x in pack:                                                       # real sound, not silence, no clipping
         a = _read(Path(x["path"]))
         assert 0.01 < np.abs(a).max() <= 0.9, x["name"]
-    mine = SND.import_sounds([str(voice), str(tmp_path / "nope.wav")], "Podcast")
-    assert len(mine) == 1 and mine[0]["source"] == "user"
-    SND.update(mine[0]["id"], {"favorite": True})
-    lst = SND.listing()["sounds"]
-    assert any(x["favorite"] for x in lst) and len(lst) == 13
+    r = SND.import_sounds([str(voice), str(tmp_path / "nope.wav")], "Podcast", folder="Mine")
+    mine = r["added"]
+    assert len(mine) == 1 and mine[0]["source"] == "user" and mine[0]["folder"] == "Mine" and mine[0]["peaks"]
+    assert SND.import_sounds([str(voice)], "Podcast")["duplicates"]       # same content → reported, not added
+    SND.update(mine[0]["id"], {"favorite": True, "tags": ["voice", "test"], "used": True})
+    lst = SND.listing()
+    assert any(x["favorite"] for x in lst["sounds"]) and len(lst["sounds"]) == 25 and lst["tags"] == ["test", "voice"]
+    from sx_engine.core.config import settings
+    monkeypatch.setenv("SX_EXPORTS_DIR", str(tmp_path / "exp"))
+    job = SND.start_batch([pack[0]["id"], pack[1]["id"]], {"format": "mp3", "lufs": -16}, rename="{n} {name}", metadata={"artist": "SX"})
+    res = _wait(job)
+    assert res["ok"] == 2 and all(Path(f["output"]).name.startswith("00") and Path(f["output"]).suffix == ".mp3" for f in res["files"])
     SND.remove(mine[0]["id"])
     assert voice.exists()                                                 # your file is never deleted
+
+
+def _wait(j):
+    import time as _t
+    while j.status in ("queued", "running"):
+        _t.sleep(0.2)
+    assert j.status == "done", j.error
+    return j.result
+
+
+def test_sound_design_export(tmp_path, monkeypatch, voice):
+    """Mix + one stem per track at full length, and a NEW video copy with the mix (source untouched)."""
+    from sx_engine.audio import project as P, sfx
+    from sx_engine.core.config import settings
+    import subprocess
+    monkeypatch.setenv("SX_EXPORTS_DIR", str(tmp_path))
+    vid = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=160x90:d=3", "-f", "lavfi", "-i", "sine=200:d=3",
+                    "-shortest", "-c:v", "libx264", "-c:a", "aac", str(vid)], check=True)
+    before = vid.read_bytes()
+    proj = {"id": "sdtest1234", "name": "SD test", "tracks": [
+        {"id": "t1", "name": "Voice", "volume_db": 0, "pan": 0, "mute": False, "solo": False, "clips": [
+            {"id": "c1", "path": str(voice), "name": "v", "start": 0, "src_in": 0, "src_out": 1.5, "gain_db": 0, "fade_in": 0, "fade_out": 0, "speed": 1, "loop": 1}]},
+        {"id": "t2", "name": "SFX", "volume_db": -6, "pan": 0, "mute": False, "solo": False, "clips": [
+            {"id": "c2", "path": str(voice), "name": "s", "start": 1.0, "src_in": 0, "src_out": 1.0, "gain_db": 0, "fade_in": 0, "fade_out": 0, "speed": 1, "loop": 1}]}]}
+    res = _wait(sfx.start_design_export(proj, {"format": "wav"}, str(vid)))
+    assert [f["label"] for f in res["files"]] == ["Mix", "Voice", "SFX"]
+    lens = {round(A.info_of(Path(f["output"]))["duration"], 1) for f in res["files"]}
+    assert len(lens) == 1                                                  # every stem lines up with the mix
+    assert Path(res["video"]).exists() and vid.read_bytes() == before
+    P.delete("sdtest1234")

@@ -379,8 +379,24 @@ async function apiBlob(path: string, body?: unknown): Promise<string> {
   return URL.createObjectURL(await res.blob());
 }
 
-export type Sound = { id: string; name: string; path: string; category: string; source: "user" | "sx"; licence: string; favorite: boolean;
-  duration: number; asset_id: string | null; bpm: number | null; beats: number[] | null; beat_confidence?: number; missing?: boolean };
+export type Sound = { id: string; name: string; path: string; category: string; source: "user" | "sx" | "ai"; licence: string; favorite: boolean;
+  duration: number; asset_id: string | null; bpm: number | null; beats: number[] | null; beat_confidence?: number; missing?: boolean;
+  format?: string; codec?: string; sample_rate?: number; channels?: number; size?: number; peaks?: number[]; tags: string[]; folder: string;
+  project: string; last_used: string | null; added?: string; source_info?: string };
+export type SoundLib = { groups: Record<string, string[]>; categories: string[]; sounds: Sound[]; folders: string[]; projects: string[]; tags: string[] };
+export type SfxPlanItem = { moment: string; sound: string; category: string; library_id: string; start: number; volume_db: number;
+  fade_in: number; fade_out: number; effects: string; layer_with: string; why: string };
+export const Sfx = {
+  providers: () => api<{ elevenlabs: { available: boolean; max_seconds: number; licence: string; cost: string; prompts: string };
+    local: { available: boolean; checked: { name: string; why: string }[] }; styles: string[] }>("/sfx/providers"),
+  generate: (b: { text: string; style?: string | null; intensity: number; duration?: number | null; variations: number; loop: boolean; influence: number; category: string }) =>
+    api<JobInfo>("/sfx/generate", { method: "POST", body: JSON.stringify(b) }),
+  assist: (scene: string, duration?: number | null) => api<{ summary: string; items: SfxPlanItem[]; model: string }>("/sfx/assist", { method: "POST", body: JSON.stringify({ scene, duration }) }),
+  designExport: (project: AudioProject, out: AudioOut, video_path: string | null, stems: boolean) =>
+    api<JobInfo>("/sfx/design-export", { method: "POST", body: JSON.stringify({ project, out, video_path, stems }) }),
+  batch: (ids: string[], out: Partial<AudioOut>, rename: string, metadata: Record<string, string>, chain: Fx[] = []) =>
+    api<JobInfo>("/audio/v2/sounds/batch", { method: "POST", body: JSON.stringify({ ids, out, rename, metadata, chain }) }),
+};
 
 export const Audio = {
   effects: () => api<{ groups: Record<string, string>; effects: FxDef[] }>("/audio/v2/effects"),
@@ -414,10 +430,11 @@ export const Audio = {
     return res.json() as Promise<{ path: string; asset_id: string; duration: number }>;
   },
   status: () => api<{ cuda: boolean; gpu: { name: string; vram_used_mb: number; vram_total_mb: number; util: number } | null; dsp: string; note: string }>("/audio/v2/status"),
-  sounds: () => api<{ categories: string[]; sounds: Sound[] }>("/audio/v2/sounds"),
-  importSounds: (paths: string[], category: string) => api<Sound[]>("/audio/v2/sounds/import", { method: "POST", body: JSON.stringify({ paths, category }) }),
+  sounds: () => api<SoundLib>("/audio/v2/sounds"),
+  importSounds: (paths: string[], category: string, folder = "", project = "") =>
+    api<{ added: Sound[]; duplicates: { path: string; same_as: string }[]; not_audio: string[] }>("/audio/v2/sounds/import", { method: "POST", body: JSON.stringify({ paths, category, folder, project }) }),
   makeSxPack: () => api<Sound[]>("/audio/v2/sounds/sx-pack", { method: "POST" }),
-  updateSound: (id: string, patch: Partial<Sound>) => api<Sound>(`/audio/v2/sounds/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  updateSound: (id: string, patch: Partial<Sound> & { used?: boolean }) => api<Sound>(`/audio/v2/sounds/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteSound: (id: string) => api<void>(`/audio/v2/sounds/${id}`, { method: "DELETE" }),
   soundBeats: (id: string) => api<Sound>(`/audio/v2/sounds/${id}/beats`, { method: "POST" }),
   stems: () => api<unknown>("/audio/v2/stems"),

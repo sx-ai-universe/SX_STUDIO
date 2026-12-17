@@ -39,6 +39,9 @@ function doText(n: Text, bn: boolean) {
   if (key && !tr) for (const [re, bnText] of BN_PATTERNS) if (re.test(key)) { tr = key.replace(re, bnText); break; }
   if (key && !tr && key.includes(", ")) { const parts = key.split(", "); if (parts.every((x) => ALL[x])) tr = parts.map((x) => ALL[x]).join(", "); }
   if (!tr || skip(n.parentElement)) return;
+  // an <option> without a value uses its text as the value: keep the English value so the tool still gets it
+  const opt = n.parentElement;
+  if (opt?.tagName === "OPTION" && !opt.hasAttribute("value")) opt.setAttribute("value", v);
   const out = v.replace(key, tr);
   textOrig.set(n, { en: v, bn: out });
   n.nodeValue = out;

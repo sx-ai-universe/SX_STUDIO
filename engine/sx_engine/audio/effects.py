@@ -494,6 +494,36 @@ def _reverse(p, c):
     return "areverse"
 
 
+@effect("trim", "Trim / crop", "utility", {
+    "start": num("Start", 0, 3600, 0, 0.01, "s"), "end": num("End (0 = to the end)", 0, 3600, 0, 0.01, "s"),
+}, "Keeps only the part between start and end.")
+def _trim(p, c):
+    end = p["end"] if p["end"] > p["start"] else 0
+    if end and c.duration:
+        end = min(end, c.duration)
+    if c.duration:
+        c.duration = (end or c.duration) - p["start"]          # later effects (fades) see the new length
+    return f"atrim=start={p['start']:g}" + (f":end={end:g}" if end else "") + ",asetpts=PTS-STARTPTS"
+
+
+@effect("loop", "Loop", "utility", {"times": num("Play times", 1, 32, 2, 1, "x")}, "Repeats the whole sound.")
+def _loop(p, c):
+    n = int(p["times"])
+    if c.duration:
+        c.duration *= n
+    return f"aloop=loop={n - 1}:size={max(1, int((c.duration / n if c.duration else 600) * c.sr) + c.sr)}" if n > 1 else "anull"
+
+
+@effect("distortion", "Distortion", "dynamics", {
+    "drive": num("Drive", 0, 40, 12, 0.5, "dB"), "tone": num("Tone (low-pass)", 1000, 20000, 9000, 100, "Hz"), "mix": num("Mix", 0, 1, 1, 0.01),
+}, "Hard, gritty clipping for impacts, robots and lo-fi sounds.", graph=True)
+def _distortion(p, c):
+    x, y = c.label("ds"), c.label("ds")
+    k = 10 ** (p["drive"] / 20)
+    return (f"[{{i}}]asplit=2[{x}][{y}];[{y}]volume={k:.3f},aeval=tanh(val(ch)*1.5)/1.1:c=same,lowpass=f={p['tone']:g}[{y}d];"
+            f"[{x}][{y}d]amix=inputs=2:normalize=0:weights={1 - p['mix']:.2f} {p['mix']:.2f}[{{o}}]")
+
+
 # ---------------------------------------------------------------- checking and composing
 def defaults(eid: str) -> dict:
     return {k: v["default"] for k, v in EFFECTS[eid]["params"].items()}

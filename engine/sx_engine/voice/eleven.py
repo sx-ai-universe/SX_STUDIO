@@ -132,3 +132,15 @@ def delete_voice(voice_id: str) -> None:
 
 def history_note() -> str:
     return time.strftime("%Y-%m-%d %H:%M")
+
+
+def sound(text: str, out: Path, duration: float | None = None, influence: float = 0.3, loop: bool = False) -> Path:
+    """ElevenLabs text-to-sound-effects (official /v1/sound-generation). duration None = the model decides (0.5–30 s)."""
+    body: dict = {"text": text, "prompt_influence": float(influence), "model_id": "eleven_text_to_sound_v2"}
+    if duration:
+        body["duration_seconds"] = float(duration)
+    if loop:
+        body["loop"] = True
+    r = _req("POST", "/v1/sound-generation", params={"output_format": "mp3_44100_128"}, json=body, timeout=180)
+    out.write_bytes(r.content)
+    return out

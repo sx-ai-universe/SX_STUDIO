@@ -108,8 +108,41 @@ class StemsRun(BaseModel):
 
 
 class SoundImport(BaseModel):
-    paths: list[str] = Field(..., max_length=500)
-    category: str = "Foley"
+    paths: list[str] = Field(..., max_length=2000)
+    category: str = "Other"
+    folder: str = ""
+    project: str = ""
+
+
+class SoundBatch(BaseModel):
+    ids: list[str] = Field(..., max_length=2000)
+    out: dict = Field(default_factory=dict)
+    rename: str = Field("", max_length=120)
+    metadata: dict = Field(default_factory=dict)
+    chain: list[dict] = Field(default_factory=list)
+
+
+class SfxGenerate(BaseModel):
+    text: str = Field(..., min_length=1, max_length=450)
+    style: str | None = None
+    intensity: int = Field(3, ge=1, le=5)
+    duration: float | None = Field(None, ge=0.5, le=30)
+    variations: int = Field(2, ge=1, le=4)
+    loop: bool = False
+    influence: float = Field(0.3, ge=0, le=1)
+    category: str = "Other"
+
+
+class SfxAssist(BaseModel):
+    scene: str = Field(..., min_length=2, max_length=3000)
+    duration: float | None = None
+
+
+class DesignExport(BaseModel):
+    project: dict
+    out: dict = Field(default_factory=dict)
+    video_path: str | None = None
+    stems: bool = True
 
 
 class ProjExport(BaseModel):
@@ -218,8 +251,30 @@ def mount(app: FastAPI, auth: list, wrap: Callable) -> None:
         return SND.listing()
 
     @app.post("/audio/v2/sounds/import", dependencies=auth)
-    def sounds_import(body: SoundImport) -> list[dict]:
-        return ok(lambda: SND.import_sounds(body.paths, body.category))
+    def sounds_import(body: SoundImport) -> dict:
+        return ok(lambda: SND.import_sounds(body.paths, body.category, body.folder, body.project))
+
+    @app.post("/audio/v2/sounds/batch", dependencies=auth)
+    def sounds_batch(body: SoundBatch) -> dict:
+        return ok(lambda: SND.start_batch(body.ids, body.out, body.rename, body.metadata, body.chain).to_dict())
+
+    from sx_engine.audio import sfx as SFX
+
+    @app.get("/sfx/providers", dependencies=auth)
+    def sfx_providers() -> dict:
+        return SFX.providers()
+
+    @app.post("/sfx/generate", dependencies=auth)
+    def sfx_generate(body: SfxGenerate) -> dict:
+        return ok(lambda: SFX.start_generate(body.text, body.style, body.intensity, body.duration, body.variations, body.loop, body.influence, body.category).to_dict())
+
+    @app.post("/sfx/assist", dependencies=auth)
+    def sfx_assist(body: SfxAssist) -> dict:
+        return ok(lambda: SFX.assist(body.scene, body.duration))
+
+    @app.post("/sfx/design-export", dependencies=auth)
+    def sfx_design_export(body: DesignExport) -> dict:
+        return ok(lambda: SFX.start_design_export(body.project, body.out, body.video_path, body.stems).to_dict())
 
     @app.post("/audio/v2/sounds/sx-pack", dependencies=auth)
     def sounds_pack() -> list[dict]:

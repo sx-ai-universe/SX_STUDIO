@@ -13,6 +13,7 @@ import { Assets } from "./pages/Assets";
 import { CaptionStudio } from "./pages/CaptionStudio";
 import { SilenceCut } from "./pages/SilenceCut";
 import { AudioStudio } from "./pages/AudioStudio";
+import { SoundEffects } from "./pages/SoundEffects";
 import { VoiceStudio } from "./pages/VoiceStudio";
 import { AutoCut } from "./pages/AutoCut";
 import { TextAnimation } from "./pages/TextAnimation";
@@ -44,6 +45,7 @@ function Page() {
   if (page === "silence-cut") return <SilenceCut />;
   if (page === "audio-studio") return <AudioStudio />;
   if (page === "voice-studio") return <VoiceStudio />;
+  if (page === "sound-effects") return <SoundEffects />;
   if (page === "auto-cut") return <AutoCut />;
   if (page === "text-animation") return <TextAnimation />;
   if (page === "motion-graphics") return <MotionGraphics />;
