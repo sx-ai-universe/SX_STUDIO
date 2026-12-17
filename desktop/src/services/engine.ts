@@ -171,7 +171,7 @@ export type CutEdl = {
   report: { counts: Record<string, number>; speech_seconds?: number; words?: number; words_per_minute?: number; shots?: number;
     model_id?: string; transcript_reused?: boolean; suggestions?: { text: string; confidence: number }[] };
 };
-export type CleanupPart = "cache" | "library" | "projects" | "motion" | "presets" | "activity" | "temp";
+export type CleanupPart = "cache" | "library" | "projects" | "motion" | "presets" | "activity" | "temp" | "media";
 export type EngineMemory = { whisper: { model_id: string; device: string } | null; assistant: string | null; process_mb: number | null; gpu_used_mb: number | null; gpu_total_mb: number | null };
 export type ResetEntry = { at: string; parts: CleanupPart[]; freed_bytes: number; items: Record<string, number>; seconds: number };
 export type CleanupReport = {

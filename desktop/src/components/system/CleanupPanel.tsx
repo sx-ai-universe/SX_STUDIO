@@ -15,6 +15,7 @@ const PARTS: { id: CleanupPart; label: string; hint: string; on: boolean }[] = [
   { id: "activity", label: "Creative Growth history", hint: "The work chart on the Dashboard starts from zero", on: true },
   { id: "temp", label: "Temporary files & old logs", hint: "Left-overs from renders", on: true },
   { id: "presets", label: "My saved Motion presets", hint: "Presets you saved yourself (off by default)", on: false },
+  { id: "media", label: "All videos & audio in every tool", hint: "Every file you worked on leaves the app: Assets, Caption Studio, SRT Editor, Silence & Cut, Auto Cut, Audio Studio… with their captions, cut analysis and previews. Your original files on disk and your exports stay. Off by default", on: false },
 ];
 /** Browser-side work (not settings): last opened files, recent items, the work clock. */
 const WORK_KEYS = ["sx-work-minutes", "sx-cap-last", "sx-cap-asset", "sx-cap-track", "sx-audio-asset", "sx-silence-asset", "sx-autocut-asset", "sx-mg-recent", "sx-pending-template"];
@@ -61,9 +62,10 @@ export function CleanupPanel() {
     if (id === "library") return `${p.items ?? 0} files`;
     if (id === "projects") return `${p.items ?? 0} projects · ${p.captions ?? 0} captions`;
     if (id === "activity") return `${p.items ?? 0} entries`;
+    if (id === "media") return `${p.items ?? 0} files · ${fmt(p.bytes)}`;
     return fmt(p.bytes);
   };
-  const total = [...pick].reduce((s, id) => s + (data?.parts[id]?.bytes ?? 0), 0) + (pick.has("library") && !pick.has("cache") ? data?.parts.cache.bytes ?? 0 : 0);
+  const total = [...pick].filter((id) => id !== "media").reduce((s, id) => s + (data?.parts[id]?.bytes ?? 0), 0) + ((pick.has("library") || pick.has("media")) && !pick.has("cache") ? data?.parts.cache.bytes ?? 0 : 0);
 
   return (
     <Panel title="Clean up & reset" action={<span className="text-xs text-muted flex items-center gap-1"><ShieldCheck size={13} className="text-ok" /> Originals, exports, AI models, fonts and settings are never touched</span>}>

@@ -29,6 +29,7 @@ PARTS = {
     "presets": "Your saved Motion Graphics presets",
     "activity": "Creative Growth history (activity log)",
     "temp": "Temporary files and old logs",
+    "media": "Every video / audio in every tool: the library, their captions, cut analysis, previews (originals stay on disk)",
 }
 
 
@@ -117,6 +118,7 @@ def report() -> dict:
     parts["library"] = {"bytes": 0, "items": rows["assets"]}
     parts["projects"] = {"bytes": 0, "items": rows["projects"], "captions": rows["caption_tracks"]}
     parts["activity"] = {"bytes": 0, "items": rows["activity"]}
+    parts["media"] = {"bytes": parts["cache"]["bytes"], "items": rows["assets"], "captions": rows["caption_tracks"]}
     db = settings.db_path
     return {"parts": parts, "database_bytes": sum(_size(Path(str(db) + s))[0] for s in ("", "-wal", "-shm")),
             "memory": memory(), "history": history()}
@@ -193,6 +195,8 @@ def reset(parts: list[str]) -> dict:
     rep = report()["parts"]
     free_memory()                                   # nothing may hold a file we delete
     freed = 0
+    if "media" in parts:                            # every video / audio out of every tool
+        parts = [*parts, *(p for p in ("library", "cache") if p not in parts)]
     if "library" in parts and "cache" not in parts:
         parts = [*parts, "cache"]                   # previews of removed library items are useless
     dirs = _dirs()
@@ -220,7 +224,7 @@ def reset(parts: list[str]) -> dict:
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
         c.execute(text("VACUUM"))
     entry = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "parts": sorted(set(parts)), "freed_bytes": freed,
-             "items": {k: rep[k].get("items", rep[k].get("files", 0)) for k in set(parts)},
+             "items": {k: rep[k].get("items", rep[k].get("files", 0)) for k in set(parts) if k in rep},
              "seconds": round(time.time() - t0, 1)}
     _remember(entry)
     log.info("Reset %s: freed %.1f MB", entry["parts"], freed / 2**20)

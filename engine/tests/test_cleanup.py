@@ -71,3 +71,21 @@ def test_reset_work_keeps_originals_and_settings(client, tmp_path):
     # the app still works after a reset: the same file imports again
     _wait(client, client.post("/assets/import", headers=H, json={"paths": [str(clip)]}).json())
     assert len(client.get("/assets", headers=H).json()) == 1
+
+
+
+@need_ff
+def test_reset_media_takes_every_file_out_of_every_tool(client, tmp_path):
+    clip = tmp_path / "work.mp4"
+    subprocess.run([settings.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "testsrc2=s=320x180:r=25:d=2", "-f", "lavfi", "-i", "sine=d=2", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(clip)], check=True, creationflags=ff.NO_WINDOW)
+    digest = hashlib.sha256(clip.read_bytes()).hexdigest()
+    _wait(client, client.post("/assets/import", headers=H, json={"paths": [str(clip)]}).json())
+    rep = client.get("/system/cleanup", headers=H).json()["parts"]["media"]
+    assert rep["items"] >= 1 and rep["bytes"] > 0
+    r = client.post("/system/reset", headers=H, json={"parts": ["media"], "confirm": "RESET"}).json()
+    assert {"media", "library", "cache"} <= set(r["parts"])
+    assert client.get("/assets", headers=H).json() == []
+    assert client.get("/system/cleanup", headers=H).json()["parts"]["media"] == {"bytes": 0, "items": 0, "captions": 0}
+    assert hashlib.sha256(clip.read_bytes()).hexdigest() == digest   # the original on disk is untouched
