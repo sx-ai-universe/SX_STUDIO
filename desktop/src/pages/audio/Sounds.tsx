@@ -164,7 +164,7 @@ export function Sounds({ onSendToMix, onEdit }: { onSendToMix: (assetId: string,
                 {onEdit && !s.missing && <button className={btn} onClick={async () => { Audio.updateSound(s.id, { used: true }).catch(() => {}); try { onEdit({ ...s, asset_id: await Audio.soundAsset(s.id) }); } catch (e) { notify(errText(e), "error"); } }} title="Trim, fade, pitch, speed, reverb, EQ… (makes a new file)"><Pencil size={13} /> Edit</button>}
                 <button className={btn} disabled={s.missing || isActive(bjob)} onClick={() => exportSound(s)} title="Save a copy of this sound in a folder you choose"><Download size={13} /> Export</button>
                 {!s.missing && <button className={btn} onClick={async () => { Audio.updateSound(s.id, { used: true }).catch(() => {}); try { onSendToMix(await Audio.soundAsset(s.id), s.beats); } catch (e) { notify(errText(e), "error"); } }} title={s.beats ? "Adds the sound and its beat markers to the open mix" : "Adds the sound to the open mix"}><Layers size={13} /> Mix</button>}
-                <button title="Remove from library (your file is kept)" className="text-faint hover:text-rose-400" onClick={async () => { await Audio.deleteSound(s.id); load(); }}><Trash2 size={13} /></button>
+                {s.source !== "sx" && <button title="Remove from library (your file is kept)" className="text-faint hover:text-rose-400" onClick={async () => { try { await Audio.deleteSound(s.id); load(); } catch (e) { notify(errText(e), "error"); } }}><Trash2 size={13} /></button>}
               </div>
             ))}
           </div>

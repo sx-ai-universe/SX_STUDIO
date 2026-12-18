@@ -39,6 +39,13 @@ foreach ($n in "ffmpeg", "ffprobe") {
 
 }
 
+# The 24 SX sound effects ship inside the app (assets\sounds\sx). Make them if they are not there yet.
+$sfx = Join-Path $root "assets\sounds\sx"
+if ((Get-ChildItem $sfx -Filter *.wav -ErrorAction SilentlyContinue).Count -lt 24) {
+  & $py (Join-Path $root "scripts\development\make_sx_sounds.py")
+  if ($LASTEXITCODE -ne 0) { throw "could not make the SX sounds" }
+}
+
 Write-Host "== 3/3 Installer (electron-builder)"
 # keep electron-builder's downloads in build\ (not on C:)
 $env:ELECTRON_BUILDER_CACHE = Join-Path $build "eb-cache"

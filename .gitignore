@@ -37,6 +37,8 @@ tmp/
 *.mxf
 *.wav
 *.mp3
+# the SX sound effects ship inside the app: keep them in the repo too
+!assets/sounds/**/*.wav
 
 # --- OS / editor ---
 Thumbs.db

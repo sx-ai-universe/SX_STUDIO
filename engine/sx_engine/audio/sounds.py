@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
+import threading
 import time
 import uuid
 import wave
@@ -84,8 +86,22 @@ def _peaks(p: Path, n: int = 120) -> list[float]:
     return np.round(np.maximum.reduceat(x, e[:-1]), 3).tolist()
 
 
+_pack_lock = threading.Lock()
+
+
+def _ensure_pack() -> None:
+    """The SX sounds ship inside the app (assets/sounds/sx) and are always in the library: on a new data folder (new
+    PC, reinstalled Windows or SX Studio, another data drive) and whenever one of their files has gone missing."""
+    with _pack_lock:
+        try:
+            make_sx_pack()
+        except Exception:  # noqa: BLE001 - the "Add SX sound pack" button still works
+            pass
+
+
 def listing() -> dict:
     from sx_engine.media import library
+    _ensure_pack()
     items = _load()
     fixed = False
     for x in items:
@@ -203,11 +219,10 @@ def update(sid: str, patch: dict) -> dict:
 
 
 def remove(sid: str) -> None:
-    """Removes it from the list. Your own file stays; an SX-made file is deleted (it can be made again)."""
+    """Removes it from the list; your own file stays. The SX sounds come with the app and cannot be removed."""
     items = _load()
-    for x in items:
-        if x["id"] == sid and x["source"] == "sx":
-            Path(x["path"]).unlink(missing_ok=True)
+    if any(x["id"] == sid and x["source"] == "sx" for x in items):
+        raise ValueError("SX sounds come with SX Studio and always stay in the library.")
     _save([x for x in items if x["id"] != sid])
 
 
@@ -461,20 +476,43 @@ def _write(path: Path, x: np.ndarray) -> None:
         w.writeframes(pcm.tobytes())
 
 
-def make_sx_pack() -> list[dict]:
-    """Synthesises the SX sound pack (only the ones not there yet)."""
-    items = _load()
-    have = {x["name"] for x in items if x["source"] == "sx"}
+def bundled_dir() -> Path:
+    """The SX sounds that ship inside the app (scripts/development/make_sx_sounds.py writes them)."""
+    return settings.assets_dir / "sounds" / "sx"
+
+
+def _sx_file(key: str, fn) -> Path:
+    """The sound's file in the data folder: copied from the app's own copy, or synthesised if the app has none."""
     d = _dir() / "sx"
     d.mkdir(exist_ok=True)
-    added = []
-    for name, (cat, fn) in _sx_sounds().items():
-        if name in have:
+    p = d / f"{key}.wav"
+    if not p.exists():
+        src = bundled_dir() / f"{key}.wav"
+        if src.exists():
+            shutil.copyfile(src, p)
+        else:
+            _write(p, fn())
+    return p
+
+
+def make_sx_pack() -> list[dict]:
+    """Puts every SX sound in the library and brings back any whose file is missing. Your renames, tags, folders and
+    favourites are kept (a sound is known by its sx_key, not by its name)."""
+    items = _load()
+    have = {x.get("sx_key") or Path(x["path"]).stem: x for x in items if x["source"] == "sx"}
+    added, changed = [], False
+    for key, (cat, fn) in _sx_sounds().items():
+        x = have.get(key)
+        if x is not None:
+            if not Path(x["path"]).exists():
+                x["path"], x["asset_id"], changed = str(_sx_file(key, fn)), None, True
+            if x.get("sx_key") != key:
+                x["sx_key"], changed = key, True
             continue
-        p = d / f"{name}.wav"
-        _write(p, fn())
-        e = _entry(p, cat, "sx", SX_LICENCE, name)
+        e = _entry(_sx_file(key, fn), cat, "sx", SX_LICENCE, key)
+        e["sx_key"] = key
         items.append(e)
         added.append(e)
-    _save(items)
+    if added or changed or not _db().exists():
+        _save(items)
     return added

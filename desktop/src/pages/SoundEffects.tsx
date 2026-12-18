@@ -49,6 +49,12 @@ export function SoundEffects() {
     Audio.project(projId).then(setProject).catch(() => setProjId(null));
   }, [projId]);
 
+  const editAsset = (assets ?? []).find((a) => a.id === editId) ?? null;
+  // a sound opened with Edit may have been added to the library after the list was loaded: load it again.
+  // Every hook must stay above the `if (!mode) return` below: a hook after it crashes the page (React error #310)
+  // the first time a mode is picked — which is what happens on a fresh install, when no mode is remembered yet.
+  useEffect(() => { if (mode === "edit" && editId && assets && !editAsset) reloadAssets(); }, [mode, editId, assets]);
+
   /** put a library sound on the sound-design timeline (a free SFX track, or the one asked for) */
   const place = async (assetId: string, at?: number, opts?: Partial<{ gain_db: number; fade_in: number; fade_out: number; track: string }>) => {
     const list = assets ?? (await Engine.assets());
@@ -97,9 +103,6 @@ export function SoundEffects() {
     );
   }
 
-  const editAsset = (assets ?? []).find((a) => a.id === editId) ?? null;
-  // a sound opened with Edit may have been added to the library after the list was loaded: load it again
-  useEffect(() => { if (mode === "edit" && editId && assets && !editAsset) reloadAssets(); }, [mode, editId, assets]);
   return (
     <div className="space-y-4">
       <Panel title={title} action={tabs}><p className="text-xs text-muted">{MODES.find((m) => m.id === mode)?.text}</p></Panel>

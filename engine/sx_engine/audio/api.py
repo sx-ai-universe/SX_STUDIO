@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from sx_engine.audio import analyzer, effects as E, engine as A, project as P, tools as T
@@ -290,7 +290,10 @@ def mount(app: FastAPI, auth: list, wrap: Callable) -> None:
 
     @app.delete("/audio/v2/sounds/{sid}", dependencies=auth, status_code=204, response_class=Response)
     def sounds_del(sid: str) -> Response:
-        SND.remove(sid)
+        try:
+            SND.remove(sid)
+        except ValueError as e:  # an SX sound: it comes with the app and always stays
+            raise HTTPException(422, str(e))
         return Response(status_code=204)
 
     @app.post("/audio/v2/sounds/{sid}/beats", dependencies=auth)

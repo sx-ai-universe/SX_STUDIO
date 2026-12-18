@@ -208,6 +208,28 @@ def test_sound_library(tmp_path, monkeypatch, voice):
     assert res["ok"] == 2 and all(Path(f["output"]).name.startswith("00") and Path(f["output"]).suffix == ".mp3" for f in res["files"])
     SND.remove(mine[0]["id"])
     assert voice.exists()                                                 # your file is never deleted
+    # the SX sounds always stay: they cannot be removed, a lost file comes back, a renamed one is not added twice
+    with pytest.raises(ValueError):
+        SND.remove(pack[0]["id"])
+    Path(pack[1]["path"]).unlink()
+    SND.update(pack[2]["id"], {"name": "My whoosh"})
+    sx = [x for x in SND.listing()["sounds"] if x["source"] == "sx"]
+    assert len(sx) == 24 and all(Path(x["path"]).exists() for x in sx) and any(x["name"] == "My whoosh" for x in sx)
+
+
+def test_sx_sounds_from_app(tmp_path, monkeypatch):
+    """A new data folder gets the copies that ship inside the app (assets/sounds/sx), byte for byte."""
+    from sx_engine.audio import sounds as SND
+    app_copy = tmp_path / "app"
+    app_copy.mkdir()
+    key = next(iter(SND._sx_sounds()))
+    SND._write(app_copy / f"{key}.wav", SND._sx_sounds()[key][1]())
+    monkeypatch.setattr(SND, "_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(SND, "bundled_dir", lambda: app_copy)
+    (tmp_path / "data").mkdir()
+    SND.listing()
+    got = next(x for x in SND._load() if x.get("sx_key") == key)
+    assert Path(got["path"]).read_bytes() == (app_copy / f"{key}.wav").read_bytes()
 
 
 def _wait(j):
