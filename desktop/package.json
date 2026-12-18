@@ -79,7 +79,7 @@
       "shortcutName": "SX Studio",
       "installerIcon": "resources/icon.ico",
       "uninstallerIcon": "resources/icon.ico",
-      "artifactName": "SX-Studio-Setup-${version}.exe",
+      "artifactName": "${productName} Setup.${ext}",
       "deleteAppDataOnUninstall": false
     },
     "compression": "maximum",
@@ -87,7 +87,7 @@
       {
         "provider": "github",
         "owner": "sx-ai-universe",
-        "repo": "SX_STUDIO",
+        "repo": "SX_STUDIO-releases",
         "releaseType": "release"
       }
     ]

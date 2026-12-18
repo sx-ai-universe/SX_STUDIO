@@ -23,4 +23,5 @@ try {
   Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
   Pop-Location
 }
-Write-Host "Done: https://github.com/sx-ai-universe/SX_STUDIO/releases/tag/v$version"
+# Installers go to the PUBLIC repo SX_STUDIO-releases (no code there): a private repo cannot serve updates.
+Write-Host "Done: https://github.com/sx-ai-universe/SX_STUDIO-releases/releases/tag/v$version"
