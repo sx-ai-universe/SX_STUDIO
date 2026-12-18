@@ -1,0 +1,124 @@
+SX Studio — Claude দিয়ে আবার কাজ করার নির্দেশিকা
+====================================================
+(নতুন PC, PC reset, বা অনেকদিন পর আবার কাজ শুরু করলে এটা আগে পড়ুন।
+ Claude-কে বলুন: "HOW TO WORK ON SX STUDIO - Claude.txt পড়ে কাজ শুরু করো")
+
+
+১. যা install করতে হবে (একবারই)
+---------------------------------
+PowerShell-এ এই কমান্ডগুলো চালান (বা Claude-কে বলুন চালাতে, আপনি শুধু Allow দেবেন):
+
+  winget install --id Python.Python.3.11 --version 3.11.9 -e --scope user
+  winget install --id OpenJS.NodeJS -e
+  winget install --id Git.Git -e
+  winget install --id Gyan.FFmpeg -e
+
+  * Python 3.11.9   — SX Engine এই version-এ বানানো ও পরীক্ষা করা। নতুন version (3.12, 3.13) দেবেন না।
+  * Node.js         — অ্যাপের UI আর installer বানাতে লাগে (এখন v26 দিয়ে চলছে)।
+  * Git             — GitHub-এ code রাখতে / আনতে।
+  * FFmpeg          — ভিডিও/অডিওর কাজ, test আর installer-এর জন্য লাগে।
+
+Install শেষে PowerShell বন্ধ করে আবার খুলুন (PATH নতুন করে পড়ার জন্য)।
+
+
+২. Code কোথায়
+--------------
+  * GitHub (private, code):      https://github.com/sx-ai-universe/SX_STUDIO
+  * GitHub (public, শুধু update): https://github.com/sx-ai-universe/SX_STUDIO-releases
+      — auto-update এখান থেকে নামে। এই repo-তে কোনো code রাখবেন না।
+  * এই PC-তে:                    I:\SX STUDIO
+
+নতুন PC-তে code আনতে:
+  git clone https://github.com/sx-ai-universe/SX_STUDIO.git "I:\SX STUDIO"
+প্রথমবার push / clone-এর সময় GitHub-এ browser দিয়ে sign in করতে বলবে — নিজে sign in করুন।
+
+
+৩. প্রথমবার setup (একবারই)
+---------------------------
+  cd "I:\SX STUDIO"
+  powershell -ExecutionPolicy Bypass -File scripts\development\setup-dev.ps1
+
+এটা engine\.venv (Python-এর জায়গা) বানায় আর desktop-এর Node package নামায়।
+PC reset-এর পর যদি engine\.venv থেকে যায় কিন্তু Python মুছে যায়, তাহলে শুধু
+Python 3.11.9 আবার install করলেই .venv আবার কাজ করে।
+
+
+৪. কাজ করার সময়
+----------------
+  * অ্যাপ dev mode-এ চালানো:   cd desktop;  npm run dev
+  * Engine-এর test:            cd engine;   .\.venv\Scripts\python.exe -m pytest -q
+  * UI-এর check:               cd desktop;  npx tsc -b --noEmit;  npm run lint
+
+নিয়ম: কোনো কাজ শেষ মানে সব test pass। Build-এর আগে "npm run lint" নিজে থেকেই চলে —
+এটা "Something went wrong" (React error #310) ধরনের ভুল installer-এ ঢুকতে দেয় না।
+
+
+৫. Installer বানানো (SX Studio Setup.exe)
+-----------------------------------------
+  powershell -ExecutionPolicy Bypass -File scripts\packaging\build-exe.ps1
+
+  * ফল: release\SX Studio Setup.exe (প্রায় 300 MB)
+  * শুধু UI বদলালে দ্রুত build:  ...build-exe.ps1 -InstallerOnly   (engine আবার বানায় না)
+  * Engine (Python) বদলালে -InstallerOnly দেবেন না।
+
+Setup-এর নামে version থাকে না। Version থাকে desktop\package.json-এ ("version": "1.0.0")।
+
+
+৬. ২৪টা SX sound effect (অ্যাপের ভিতরেই থাকে)
+----------------------------------------------
+  * ফাইলগুলো: assets\sounds\sx\  (২৪টা .wav, GitHub-এও আছে)
+  * Font-এর মতো installer-এর ভিতরে যায়। নতুন install / PC reset / file হারালে অ্যাপ নিজেই ফিরিয়ে আনে।
+  * Library থেকে মুছা যায় না; নাম, tag, folder, favourite বদলানো যায়।
+  * হারিয়ে গেলে আবার বানাতে (হুবহু একই sound হয়):
+      engine\.venv\Scripts\python.exe scripts\development\make_sx_sounds.py
+  * Code: engine\sx_engine\audio\sounds.py (_sx_sounds)
+  * License: SX Studio-র নিজের বানানো — সব জায়গায় ফ্রি, ব্যবসার কাজেও।
+
+
+৭. Password দেওয়া zip (মানুষকে দেওয়ার জন্য)
+---------------------------------------------
+ভিতরে ৩টা file: SX Studio Setup.exe + scripts\packaging\zip\-এর দুটো txt (বাংলা ও English)।
+তালা: ZipCrypto — Windows-এর নিজের "Extract All" দিয়েই খোলে, password চায়।
+(AES-256 দেবেন না: Windows নিজে খুলতে পারে না, WinRAR / 7-Zip লাগে।)
+
+  $z = "desktop\node_modules\7zip-bin\win\x64\7za.exe"
+  & $z a -tzip -mem=ZipCrypto -mx=5 "-p<আপনার password>" "release\SX Studio Setup.zip" `
+      "release\SX Studio Setup.exe" "scripts\packaging\zip\*.txt"
+
+Password কোনো file-এ বা GitHub-এ লিখে রাখবেন না — Claude-কে chat-এ বলে দিন।
+
+
+৮. Auto-update (নতুন version সবার PC-তে পাঠানো)
+-----------------------------------------------
+  ১. desktop\package.json-এ version বাড়ান (যেমন 1.0.0 → 1.0.1)।
+     version না বাড়ালে কোনো PC update পাবে না।
+  ২. build-exe.ps1 চালান।
+  ৩. powershell -ExecutionPolicy Bypass -File scripts\packaging\publish-release.ps1
+     (Git-এ GitHub login থাকতে হবে; SX_STUDIO-releases repo PUBLIC হতে হবে)
+  Install করা অ্যাপ চালু হলে আর প্রতি ৬ ঘণ্টায় update খোঁজে, জিজ্ঞেস করে তারপর নামায়।
+
+
+৯. নতুন PC-র মতো পরীক্ষা (Windows Sandbox)
+------------------------------------------
+  * Windows Sandbox চালু থাকতে হবে (একবার, admin লাগে, তারপর restart):
+      Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -All
+  * Desktop-এর "SX Studio test.wsb" double-click → একদম ফাঁকা Windows খোলে,
+    Desktop-এ "SX Studio Setup" folder-এ setup আর zip থাকে (I:\sxtest\setup থেকে)।
+  * Sandbox বন্ধ করলে সব মুছে যায় — প্রতিবার নতুন PC-র মতো।
+  * Sandbox-এ GPU নেই, শুধু C: drive, Windows 10 নয় — তাই আসল আরেকটা PC-তেও একবার দেখা ভালো।
+
+
+১০. ব্যবহারকারীর data কোথায় থাকে
+---------------------------------
+  * অ্যাপ প্রথমবার জিজ্ঞেস করে কোথায় রাখবে; এই PC-তে: J:\SX STUDIO\SX Studio Data
+    (database, project, font, AI model, export, sound library, log)
+  * কোথায় আছে তা লেখা থাকে: <install folder>\sx-storage.json আর %APPDATA%\SX Studio\sx-storage.json
+  * Log: <data folder>\logs\engine.log
+  * Uninstall করলে data মুছে না।
+
+
+১১. Claude-কে মনে করিয়ে দেবেন
+------------------------------
+  * সব উত্তর বাংলায়।
+  * কাজ শুরুর আগে কী করবে আগে বলবে; বড় কিছু (install, push, release) আমার অনুমতি নিয়ে।
+  * আরও বিস্তারিত: README.md, docs\ARCHITECTURE.md, docs\BUILD_PLAN.md, CHANGELOG.md
